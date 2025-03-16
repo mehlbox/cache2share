@@ -7,12 +7,12 @@ import mimetypes
 from datetime import datetime
 from urllib.parse import unquote
 import diskcache
-cache = diskcache.Cache('./filecache', size_limit= 124**3)  # 124MB limit
+cache = diskcache.Cache('./filecache', size_limit= 32 * 1024**3)  # 32 GB limit
 
 app = Flask(__name__)
 
 # Use a raw string for the UNC path.
-app.config['MP3_ROOT'] = r'\\REDACTED-IP\docker2\sync-share\syncfiles\folders'
+app.config['MP3_ROOT'] = r'/mp3_root'
 app.config['SECRET_KEY'] = os.urandom(24) 
 app.config['ALLOWED_SECRETS'] = {
     'test': datetime(2026, 3, 31, 23, 59, 59),
