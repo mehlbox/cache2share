@@ -2,3 +2,4 @@
 /filecache
 /__pycache__
 /access_log.db
+/allowed_secrets.json
