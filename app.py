@@ -4,45 +4,63 @@ from PIL import Image
 import io
 from functools import wraps
 import mimetypes
-from datetime import datetime
+from datetime import datetime, date
 from urllib.parse import unquote
 import diskcache
+import json
 cache = diskcache.Cache('./filecache', size_limit= 32 * 1024**3)  # 32 GB limit
 
 app = Flask(__name__)
 
-# Use a raw string for the UNC path.
-app.config['MP3_ROOT'] = r'/mp3_root'
-# app.config['MP3_ROOT'] = r'\\REDACTED-IP\docker2\sync-share\syncfiles\folders'
-app.config['SECRET_KEY'] = os.urandom(24) 
-app.config['ALLOWED_SECRETS'] = {
-    'test': datetime(2026, 3, 31, 23, 59, 59),
-    'another_secret': datetime(2024, 4, 30, 23, 59, 59)
-}
+# Use a raw string for the default FILE_ROOT path.
+app.config['FILE_ROOT'] = r'/mp3_root'
+app.config['SECRET_KEY'] = '85c1117eb3a5f2c79f0ff395bada8ff8d9a257b99ef5e143'
+
+def load_allowed_secrets(filename='allowed_secrets.json'):
+    with open(filename) as f:
+        secrets = json.load(f)
+    for key, value in secrets.items():
+        if 'expiry' in value:
+            value['expiry'] = datetime.strptime(value['expiry'], '%d.%m.%Y').date()
+    return secrets
+
+app.config['ALLOWED_SECRETS'] = load_allowed_secrets()
 
 def require_secret(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         allowed_secrets = app.config['ALLOWED_SECRETS']
         current_secret = session.get('secret')
-        now = datetime.now()
+        today = date.today()
+        # be nice if somebody hit you without a secret (no error)
+        if current_secret is None:
+            return render_template('index.html')
 
-        def is_valid(secret):
-            expiry_date = allowed_secrets.get(secret)
-            return expiry_date and now <= expiry_date
 
-        # Check if secret from session is still valid
-        if current_secret and is_valid(current_secret):
-            return f(*args, **kwargs)
+        def is_valid(secret_data):
+            expiry_date = secret_data.get('expiry')
+            return expiry_date and today <= expiry_date
+
+        # Check if the secret stored in session is still valid
+        if current_secret:
+            secret_data = allowed_secrets.get(current_secret)
+            if secret_data and is_valid(secret_data):
+                # Update FILE_ROOT based on the secret's configuration
+                app.config['FILE_ROOT'] = secret_data.get('file_root')
+                return f(*args, **kwargs)
 
         # Check secret from GET parameter
         secret = request.args.get('secret')
-        if secret and is_valid(secret):
-            session['secret'] = secret
-            return f(*args, **kwargs)
+        if secret:
+            secret_data = allowed_secrets.get(secret)
+            if secret_data and is_valid(secret_data):
+                session['secret'] = secret
+                app.config['FILE_ROOT'] = secret_data.get('file_root')
+                return f(*args, **kwargs)
 
-        # If secret invalid or expired
+        # If the secret is invalid or expired, show an error
         return render_template('error.html', message="Invalid or expired secret."), 403
+
     return decorated_function
 
 @app.route('/static/icons/<string:size>.png')
@@ -156,8 +174,8 @@ def generate_breadcrumbs(subpath):
 @app.route('/api/path/<path:subpath>')
 @require_secret
 def api_browse(subpath):
-    mp3_root = app.config['MP3_ROOT']
-    directory = os.path.join(mp3_root, subpath.replace('/', os.sep))
+    file_root = app.config['FILE_ROOT']
+    directory = os.path.join(file_root, subpath.replace('/', os.sep))
     
     if not os.path.isdir(directory):
         return jsonify({'error': 'Directory not found'}), 404
@@ -175,7 +193,7 @@ def api_browse(subpath):
 @require_secret
 def serve_file(filename):
     decoded_filename = unquote(filename).replace('/', os.sep)
-    full_path = os.path.normpath(os.path.join(app.config['MP3_ROOT'], decoded_filename))
+    full_path = os.path.normpath(os.path.join(app.config['FILE_ROOT'], decoded_filename))
     
     if not os.path.isfile(full_path):
         app.logger.error(f"File not found: {full_path}")
@@ -228,7 +246,7 @@ def serve_file(filename):
 @require_secret
 def get_transcript(filename):
     fs_filename = filename.replace('/', os.sep)
-    full_path = os.path.join(app.config['MP3_ROOT'], fs_filename)
+    full_path = os.path.join(app.config['FILE_ROOT'], fs_filename)
     
     if not os.path.isfile(full_path):
         return "Transcription not found", 404
@@ -242,7 +260,6 @@ def get_transcript(filename):
 @app.route('/<path:path>')
 @require_secret
 def index(path):
-    # The SPA template (browse.html) will read the current URL and load the correct directory.
     return render_template("browse.html")
 
 if __name__ == "__main__":

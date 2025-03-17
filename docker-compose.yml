@@ -1,3 +1,5 @@
+version: "3"
+
 services:
   flask-app:
     image: python:3.11-slim
@@ -14,7 +16,38 @@ services:
       - FLASK_RUN_HOST=0.0.0.0
       - FLASK_ENV=production
       - MP3_ROOT=/mp3_root
-    ports:
-      - "5000:5000"
+    networks:
+      - traefik
+    labels:
+      - "traefik.enable=true"
+
+      # ----------------------------------------------------
+      #    HTTP router: Listen on entrypoint "web" (port 80)
+      #    and apply a middleware to force redirect to HTTPS
+      # ----------------------------------------------------
+      - "traefik.http.routers.webshare-app.rule=Host(`app.example.com`)"
+      - "traefik.http.routers.webshare-app.entrypoints=web"
+      - "traefik.http.routers.webshare-app.middlewares=redirect-to-https"
+
+      # This is the "redirect-to-https" middleware definition
+      - "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https"
+
+      # -----------------------------------------------------
+      #    HTTPS router: Listen on entrypoint "websecure" 
+      #    using TLS via your ACME (Let's Encrypt) resolver
+      # -----------------------------------------------------
+      - "traefik.http.routers.webshare-app-secure.rule=Host(`app.example.com`)"
+      - "traefik.http.routers.webshare-app-secure.entrypoints=websecure"
+      - "traefik.http.routers.webshare-app-secure.tls=true"
+      - "traefik.http.routers.webshare-app-secure.tls.certresolver=myresolver"
+
+      # The service’s internal port
+      - "traefik.http.services.webshare-app.loadbalancer.server.port=5000"
+
     command: >
       sh -c "pip install -r requirements.txt && flask run"
+
+networks:
+  traefik:
+    external: true
+
