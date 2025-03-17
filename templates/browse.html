@@ -25,21 +25,23 @@
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
-  <div class="container">
-    <h2>Gottesdienste Speyer und Schwegenheim</h2>
-    <div id="breadcrumbs" class="breadcrumb"></div>
-    <div id="content"></div>
-  </div>
-  
-  <!-- Global Audio Player in Footer -->
-  <footer style="display: none;">
-    <div class="audio-player-container">
-      <audio id="globalAudio" controls>
-        Your browser does not support the audio element.
-      </audio>
-      <div id="nowPlayingInfo" class="now-playing-info"></div>
+  <div class="wrapper">
+    <div class="container">
+      <h2>Gottesdienste Speyer und Schwegenheim</h2>
+      <div id="breadcrumbs" class="breadcrumb"></div>
+      <div id="content"></div>
     </div>
-  </footer>
+    
+    <!-- Global Audio Player in Footer -->
+    <footer style="display: none;">
+      <div class="audio-player-container">
+        <audio id="globalAudio" controls preload="auto">
+          Your browser does not support the audio element.
+        </audio>
+        <div id="nowPlayingInfo" class="now-playing-info"></div>
+      </div>
+    </footer>
+  </div>
   
   <!-- Transcript Modal -->
   <div id="transcriptModal">
@@ -64,7 +66,7 @@
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('{{ url_for('static', filename='sw.js') }}')
+        navigator.serviceWorker.register('{{ url_for("static", filename="sw.js") }}')
           .then(reg => console.log('Service worker registered.', reg))
           .catch(err => console.error('Service worker not registered.', err));
       });

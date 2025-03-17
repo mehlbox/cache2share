@@ -1,3 +1,7 @@
+// Define global variables to track music files and the current index.
+let currentMusicFiles = []; // Array of objects with at least { path, index }
+let currentMusicIndex = -1; // Index of the current music file
+
 // Helper function: decode each segment then re-encode to avoid double encoding.
 function encodeSubpath(subpath) {
   if (!subpath) return '';
@@ -46,15 +50,19 @@ function renderContent(data) {
   // Render files.
   if (data.files.length > 0) {
     contentHTML += '<ul>';
-    data.files.forEach(file => {
-      let symbol = '';
+    data.files.forEach((file, idx) => {
+      let symbol = '📄';
       if (file.file_type === 'music') {
-        symbol = '🎵';
+        symbol = '🔊';
+        // Add each music file to currentMusicFiles with its index.
+        currentMusicFiles.push({ path: file.path, index: idx });
       } else if (file.file_type === 'image') {
         symbol = '🖼️';
       }
+      // Add a data-index attribute for music files.
+      const indexAttr = file.file_type === 'music' ? ` data-index="${currentMusicFiles.length - 1}"` : '';
       contentHTML += `<li class="file-item">
-              <a href="#" class="play-file" data-url="${file.path}" data-file-type="${file.file_type}">${symbol} ${file.name}</a>`;
+              <a href="#" class="play-file"${indexAttr} data-url="${file.path}" data-file-type="${file.file_type}">${symbol} ${file.name}</a>`;
       if (file.has_transcript) {
         contentHTML += `<a href="#" class="show-transcript" data-url="${file.transcript_url}" title="Show Transcript">&#128196;</a>`;
       }
@@ -64,7 +72,6 @@ function renderContent(data) {
   }
 
   document.getElementById('content').innerHTML = contentHTML;
-
   // Update global variable for gallery images (only image files).
   currentGalleryImages = data.files
     .filter(f => f.file_type === 'image')
@@ -86,6 +93,21 @@ function loadDirectory(subpath) {
       console.error('Error loading directory:', error);
       document.getElementById('content').innerHTML = '<p>Error loading directory.</p>';
     });
+}
+
+// preload the next audio file
+function preload_audio() {
+  // Prefetch the next file by triggering the backend diskcache.
+  if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
+    const nextFile = currentMusicFiles[currentMusicIndex + 1];
+    const nextMediaUrl = '/media/' + nextFile.path;
+    // Use a HEAD request so that the backend reads and caches the file without returning the full content.
+    fetch(nextMediaUrl, { method: 'HEAD' })
+      .then(response => {
+        console.log('Backend diskcache initiated for next file:', nextFile.path);
+      })
+      .catch(error => console.error('Error initiating backend diskcache for next file:', error));
+  }
 }
 
 // Attach event listeners for directory, breadcrumb, file, and transcript links.
@@ -110,40 +132,80 @@ function attachEventListeners() {
     });
   });
 
-  // File play link clicks.
-  document.querySelectorAll('.play-file').forEach(link => {
-    link.addEventListener('click', function (event) {
-      event.preventDefault();
-      const fileType = this.getAttribute('data-file-type');
-      const relUrl = this.getAttribute('data-url');
-      if (fileType === 'music') {
-        const mediaUrl = '/media/' + relUrl;
-        // Check if the media URL is forbidden
-        fetch(mediaUrl, { method: 'HEAD' })
-          .then(response => {
-            if (response.status === 403) {
-              // Redirect to the root if a 403 status is returned
-              window.location.href = '/';
-            } else {
-              // Otherwise, play the audio
-              const audioPlayer = document.getElementById('globalAudio');
-              audioPlayer.src = mediaUrl;
-              audioPlayer.load();
-              audioPlayer.play();
-              document.getElementById('nowPlayingInfo').textContent = relUrl;
-              document.querySelector('footer').style.display = 'flex';
-            }
-          })
-          .catch(error => {
-            console.error('Error fetching media:', error);
-            // Optionally handle network errors here
-          });
-      } else if (fileType === 'image') {
-        // Open the gallery modal for image files
-        openGalleryModal(relUrl);
-      }
+// Global variable to store the current fetch's AbortController.
+let currentFetchController = null;
+
+document.querySelectorAll('.play-file').forEach(link => {
+  link.addEventListener('click', async function (event) {
+    event.preventDefault();
+    const fileType = this.getAttribute('data-file-type');
+    const relUrl = this.getAttribute('data-url');
+    const nowPlayingInfo = document.getElementById('nowPlayingInfo');
+
+    // Remove the class from all file items.
+    document.querySelectorAll('.file-item').forEach(item => {
+      item.classList.remove('currently-playing');
     });
+
+    if (fileType === 'music') {
+      // Update currentMusicIndex based on the clicked element.
+      const idx = this.getAttribute('data-index');
+      const audioPlayer = document.getElementById('globalAudio');
+      currentMusicIndex = idx !== null ? parseInt(idx) : -1;
+
+      // Add the class to the clicked file item's parent.
+      this.closest('.file-item').classList.add('currently-playing');
+
+      // Abort any previous fetch if it is still running.
+      if (currentFetchController) {
+        currentFetchController.abort();
+      }
+      // Create a new AbortController for the current fetch.
+      currentFetchController = new AbortController();
+
+      audioPlayer.pause();
+      audioPlayer.src = ''; // Clear existing source.
+      nowPlayingInfo.textContent = "Wird geladen...";
+      document.querySelector('footer').style.display = 'flex';
+
+      const mediaUrl = '/media/' + relUrl;
+
+      try {
+        // Pass the signal to the fetch so it can be aborted.
+        const response = await fetch(mediaUrl, { method: 'HEAD', signal: currentFetchController.signal });
+
+        if (response.status === 403) {
+          nowPlayingInfo.textContent = "Fehler: Zugriff verweigert.";
+          window.location.href = '/'; // Redirect if forbidden.
+        } else if (!response.ok) {
+          nowPlayingInfo.textContent = `Fehler: Unerwarteter Status (${response.status}).`;
+          console.error('Unexpected response status:', response.status);
+        } else {
+          audioPlayer.src = mediaUrl;
+          audioPlayer.load();
+          audioPlayer.play();
+          const pathParts = relUrl.split('/');
+          const fileName = pathParts.pop();
+          const pathStr = pathParts.join('/');
+          nowPlayingInfo.innerHTML = pathStr + '<br><span style="font-size: larger; font-weight: bold;">' + fileName + '</span>';
+          preload_audio();
+        }
+      } catch (error) {
+        // If the fetch was aborted, error.name will be 'AbortError'.
+        if (error.name === 'AbortError') {
+          console.log('Previous fetch aborted.');
+        } else {
+          console.error('Error fetching media:', error);
+          nowPlayingInfo.textContent = "Fehler: Netzwerkproblem oder ungültige URL.";
+        }
+      }
+    } else if (fileType === 'image') {
+      // Open the gallery modal for image files.
+      openGalleryModal(relUrl);
+    }
   });
+});
+
 
   // Transcript icon clicks.
   document.querySelectorAll('.show-transcript').forEach(link => {
@@ -193,4 +255,18 @@ document.addEventListener('DOMContentLoaded', function () {
 window.addEventListener('popstate', function (event) {
   const subpath = event.state ? event.state.subpath : '';
   loadDirectory(subpath);
+});
+
+
+// Add an event listener for the audio 'ended' event to auto-play the next music file.
+document.getElementById('globalAudio').addEventListener('ended', () => {
+  // Check if there's a next file in the array.
+  if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
+    const nextFile = currentMusicFiles[currentMusicIndex + 1];
+    // Find the corresponding play link (or directly trigger playback).
+    const nextLink = document.querySelector(`.play-file[data-url="${nextFile.path}"]`);
+    if (nextLink) {
+      nextLink.click();
+    }
+  }
 });
