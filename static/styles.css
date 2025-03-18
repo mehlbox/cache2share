@@ -15,12 +15,12 @@ body {
   display: grid;
   grid-template-rows: auto 1fr auto;
   min-height: 100%;
+  padding-bottom: 200px;
 }
 .container {
   width: 90%;
   max-width: 900px;
   margin: 0 auto;
-  padding-bottom: 200px;
 }
 
 .container a {

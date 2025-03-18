@@ -119,6 +119,8 @@ function attachEventListeners() {
       const newPath = this.getAttribute('data-path');
       loadDirectory(newPath);
       history.pushState({ subpath: newPath }, '', newPath ? '/path/' + newPath : '/');
+      // Scroll to the top of the page after click:
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   });
 
