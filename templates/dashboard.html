@@ -91,35 +91,6 @@
       </div>
     </div>
 
-    <!-- Detailed Table of Top File Accesses -->
-    <div class="card mb-4">
-      <div class="card-header">
-        Detailed File Access Data
-      </div>
-      <div class="card-body">
-        <table class="table table-striped">
-          <thead>
-            <tr>
-              <th>File Path</th>
-              <th>Access Count</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in rows %}
-            <tr>
-              <td>{{ row[0] }}</td>
-              <td>{{ row[1] }}</td>
-            </tr>
-            {% else %}
-            <tr>
-              <td colspan="2">No data available for the selected timeframe.</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
     <!-- New Section: IP Address Access Data -->
     <div class="card">
       <div class="card-header">
@@ -152,13 +123,74 @@
         </table>
       </div>
     </div>
+
+    <!-- New Section: Aggregated City Access Data -->
+    <div class="card">
+      <div class="card-header">
+        City Access Distribution
+      </div>
+      <div class="card-body">
+        <table class="table table-bordered">
+          <thead>
+            <tr>
+              <th>City</th>
+              <th>Access Count</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for city in city_data %}
+            <tr>
+              <td>{{ city.city }}</td>
+              <td>{{ city.count }}</td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="2">No city access data available for the selected timeframe.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Detailed Table of Top File Accesses -->
+    <div class="card mb-4">
+      <div class="card-header">
+        Detailed File Access Data
+      </div>
+      <div class="card-body">
+        <table class="table table-striped">
+          <thead>
+            <tr>
+              <th>File Path</th>
+              <th>Access Count</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+            <tr>
+              <td>{{ row[0] }}</td>
+              <td>{{ row[1] }}</td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="2">No data available for the selected timeframe.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
   </div>
+
   <!-- Load Chart.js from CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script>
     // Data passed from the backend as JSON
     const dailyAccessData = {{ daily_access_data|tojson }};
     const topFilesData = {{ top_files_data|tojson }};
+    // Note: user_agent_data now contains 'device' and 'count'
     const userAgentData = {{ user_agent_data|tojson }};
     const referrerData = {{ referrer_data|tojson }};
 
@@ -208,12 +240,12 @@
       }
     });
 
-    // User Agent Distribution - Pie Chart
+    // User Agent Distribution - Pie Chart (using aggregated device data)
     const ctxUserAgent = document.getElementById('userAgentChart').getContext('2d');
     new Chart(ctxUserAgent, {
       type: 'pie',
       data: {
-        labels: userAgentData.map(item => item.user_agent),
+        labels: userAgentData.map(item => item.device),
         datasets: [{
           data: userAgentData.map(item => item.count)
         }]
@@ -221,7 +253,7 @@
       options: { responsive: true }
     });
 
-    // Referrer Distribution - Pie Chart
+    // Referrer Distribution - Pie Chart (with shortened referrers)
     const ctxReferrer = document.getElementById('referrerChart').getContext('2d');
     new Chart(ctxReferrer, {
       type: 'pie',

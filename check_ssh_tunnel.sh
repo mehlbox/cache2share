@@ -16,11 +16,13 @@ SERVER1_MOUNT_POINTS=(
     "/mnt/webshare/Gottesdienste Speyer"
     "/mnt/webshare/Besondere Gottesdienste"
     "/mnt/webshare/Liedersammlung"
+    "/mnt/app.share"
 )
 SERVER1_NFS_SHARES=(
     "/volume1/Aufnahme-stereo/010 Gottesdienste ARCHIV"
     "/volume1/Aufnahme-stereo/013 Besondere Gottesdienste"
     "/volume1/Aufnahme-stereo/014 Liedersammlung"
+    "/volume1/app.share"
 )
 
 # Server 2 Configuration

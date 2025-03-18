@@ -11,14 +11,18 @@ services:
       - ./GeoLite2-City.mmdb:/app/GeoLite2-City.mmdb:ro
       - type: bind
         source: /mnt/webshare
-        target: /mp3_root
+        target: /main
+        bind:
+          propagation: rshared
+      - type: bind
+        source: /mnt/app.share
+        target: /share
         bind:
           propagation: rshared
     environment:
       - FLASK_APP=app.py
       - FLASK_RUN_HOST=0.0.0.0
       - FLASK_ENV=production
-      - MP3_ROOT=/mp3_root
     networks:
       - traefik
     labels:
