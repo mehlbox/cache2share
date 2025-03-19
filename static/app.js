@@ -14,20 +14,21 @@ function encodeSubpath(subpath) {
 // Global variable for gallery images (updated from current folder)
 let currentGalleryImages = [];
 
-// Render breadcrumbs, directories (grid view when appropriate), and files.
+
 function renderContent(data) {
+
+  // Render breadcrumbs, directories (grid view when appropriate), and files.
   let breadcrumbHTML = '';
   data.breadcrumbs.forEach((crumb, index) => {
-    breadcrumbHTML += `<a href="#" class="breadcrumb-link" data-path="${crumb.path}">${crumb.name}</a>`;
+    breadcrumbHTML += `<a href="#" data-path="${crumb.path}">${crumb.name}</a>`;
     if (index < data.breadcrumbs.length - 1) {
       breadcrumbHTML += `<span>&gt;</span>`;
     }
   });
   document.getElementById('breadcrumbs').innerHTML = breadcrumbHTML;
 
-  let contentHTML = '';
-
   // Render directories.
+  let contentHTML = '';
   if (data.directories.length > 0) {
     contentHTML += '<ul>';
     // Check if every directory name is short (≤15 characters)

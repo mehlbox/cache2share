@@ -4,7 +4,7 @@
     "start_url": "/",
     "display": "fullscreen",
     "background_color": "#ffffff",
-    "theme_color": "#3367D6",
+    "theme_color": "#34495e",
     "icons": [
       {
         "src": "/static/icons/logo-192x192.png",

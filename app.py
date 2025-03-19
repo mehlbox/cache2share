@@ -9,6 +9,7 @@ from datetime import datetime, date, timedelta
 import diskcache
 import json
 import geoip2.database
+from functools import lru_cache
 from urllib.parse import urlparse, unquote
 from werkzeug.middleware.proxy_fix import ProxyFix
 cache = diskcache.Cache('./filecache', size_limit= 48 * 1024**3)  # 32 GB limit
@@ -37,16 +38,12 @@ def require_secret(f):
         today = date.today()
 
         def is_valid(secret_data):
-            print("is_valid:", secret_data)
             expiry_date = secret_data.get('expiry')
             is_valid = expiry_date and today <= expiry_date
-            print("is_valid", is_valid)
             return is_valid
 
         # Check if a secret was provided via GET parameter
         get_secret = request.args.get('secret')
-        print("request.args:", request.args)
-        print("get_secret:", get_secret)
         if get_secret is not None:
             secret_data = allowed_secrets.get(get_secret)
             if secret_data:
@@ -65,7 +62,6 @@ def require_secret(f):
         
         # If no secret provided via GET, check the session
         session_secret = session.get('secret')
-        print("session_secret", session_secret)
         if session_secret is not None:
             secret_data = allowed_secrets.get(session_secret)
             if secret_data:
@@ -82,32 +78,33 @@ def require_secret(f):
 
     return decorated_function
 
-@app.route('/static/icons/<string:size>.png')
-def serve_resized_icon(size):
+@lru_cache(maxsize=10)
+def get_cached_image(size):
     dimensions = tuple(map(int, size.split('-')[1].split('x')))
     original_logo_path = os.path.join(app.root_path, 'static', 'logo.png')
 
     with Image.open(original_logo_path) as img:
         img = img.convert("RGBA")
-        
-        # Original image dimensions
+
         orig_width, orig_height = img.size
-        
-        # Check if requested dimensions exceed original dimensions
+
         if dimensions[0] >= orig_width and dimensions[1] >= orig_height:
-            # Requested size is larger or equal; return original image
-            return send_file(original_logo_path, mimetype='image/png')
+            resized_img = img
+        else:
+            resized_img = img.copy()
+            resized_img.thumbnail(dimensions, Image.LANCZOS)
 
-        # Otherwise, resize
-        resized_img = img.copy()
-        resized_img.thumbnail(dimensions, Image.LANCZOS)
+        img_byte_arr = io.BytesIO()
+        resized_img.save(img_byte_arr, format='PNG')
+        return img_byte_arr.getvalue()
 
-        # Save resized image to bytes
-        resized_bytes = io.BytesIO()
-        resized_img.save(resized_bytes, format='PNG')
-        resized_bytes.seek(0)
-
-        return send_file(resized_bytes, mimetype='image/png')
+@app.route('/static/icons/<string:size>.png')
+def serve_resized_icon(size):
+    cached_image_bytes = get_cached_image(size)
+    return send_file(
+        io.BytesIO(cached_image_bytes),
+        mimetype='image/png'
+    )
 
 @app.route('/sw.js')
 def serve_sw():
@@ -194,7 +191,6 @@ def generate_breadcrumbs(subpath):
 @app.route('/api/path/<path:subpath>')
 @require_secret
 def api_browse(subpath):
-    print("subpath:", subpath)
     file_root = app.config['FILE_ROOT']
     directory = os.path.join(file_root, subpath.replace('/', os.sep))
     
