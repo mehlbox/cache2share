@@ -212,7 +212,7 @@ def process_folder(root_folder):
         print(f"Checked {checked_files} files. Start to transcribe {len(valid_files)} files.")
     
     print("Loading Whisper model...")
-    model = whisper.load_model(model_name)
+    model = whisper.load_model(model_name, device="cuda")
     
     # Use a thread pool to pre-load files concurrently.
     with concurrent.futures.ThreadPoolExecutor() as executor:

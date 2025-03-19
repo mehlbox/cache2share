@@ -91,7 +91,7 @@ function loadDirectory(subpath) {
     })
     .catch(error => {
       console.error('Error loading directory:', error);
-      document.getElementById('content').innerHTML = '<p>Error loading directory.</p>';
+      document.getElementById('content').innerHTML = '<p>Error loading directory!</p><p>'+error+'</p>';
     });
 }
 
@@ -143,6 +143,7 @@ document.querySelectorAll('.play-file').forEach(link => {
     const fileType = this.getAttribute('data-file-type');
     const relUrl = this.getAttribute('data-url');
     const nowPlayingInfo = document.getElementById('nowPlayingInfo');
+    document.getElementById('audioPlayerContainer').style.display = "block"
 
     // Remove the class from all file items.
     document.querySelectorAll('.file-item').forEach(item => {
@@ -154,6 +155,7 @@ document.querySelectorAll('.play-file').forEach(link => {
       const idx = this.getAttribute('data-index');
       const audioPlayer = document.getElementById('globalAudio');
       currentMusicIndex = idx !== null ? parseInt(idx) : -1;
+      const playerButton = document.querySelector('.player-button');
 
       // Add the class to the clicked file item's parent.
       this.closest('.file-item').classList.add('currently-playing');
@@ -167,7 +169,11 @@ document.querySelectorAll('.play-file').forEach(link => {
 
       audioPlayer.pause();
       audioPlayer.src = ''; // Clear existing source.
-      nowPlayingInfo.textContent = "Wird geladen...";
+      // only show this if it takes longer. avoid flicker
+      let loaderTimeout = setTimeout(() => {
+        playerButton.innerHTML = playIcon;
+        nowPlayingInfo.textContent = "Wird geladen...";
+      }, 500);
       document.querySelector('footer').style.display = 'flex';
 
       const mediaUrl = '/media/' + relUrl;
@@ -175,7 +181,7 @@ document.querySelectorAll('.play-file').forEach(link => {
       try {
         // Pass the signal to the fetch so it can be aborted.
         const response = await fetch(mediaUrl, { method: 'HEAD', signal: currentFetchController.signal });
-
+        clearTimeout(loaderTimeout); // done loading. stop timeout
         if (response.status === 403) {
           nowPlayingInfo.textContent = "Fehler: Zugriff verweigert.";
           window.location.href = '/'; // Redirect if forbidden.
@@ -186,6 +192,7 @@ document.querySelectorAll('.play-file').forEach(link => {
           audioPlayer.src = mediaUrl;
           audioPlayer.load();
           audioPlayer.play();
+          playerButton.innerHTML = pauseIcon;
           const pathParts = relUrl.split('/');
           const fileName = pathParts.pop();
           const pathStr = pathParts.join('/');

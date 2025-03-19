@@ -18,8 +18,9 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
 app.config['SECRET_KEY'] = '85c1117eb3a5f2c79f0ff395bada8ff8d9a257b99ef5e143'
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=90)
-app.config['SESSION_COOKIE_SAMESITE'] = 'None'
-app.config['SESSION_COOKIE_SECURE'] = True
+if os.environ.get('FLASK_ENV') == 'production':
+    app.config['SESSION_COOKIE_SAMESITE'] = 'None'
+    app.config['SESSION_COOKIE_SECURE'] = True
 
 def load_allowed_secrets(filename='allowed_secrets.json'):
     with open(filename) as f:
@@ -29,20 +30,23 @@ def load_allowed_secrets(filename='allowed_secrets.json'):
             value['expiry'] = datetime.strptime(value['expiry'], '%d.%m.%Y').date()
     return secrets
 
-app.config['ALLOWED_SECRETS'] = load_allowed_secrets()
-
 def require_secret(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        allowed_secrets = app.config['ALLOWED_SECRETS']
+        allowed_secrets = load_allowed_secrets()
         today = date.today()
 
         def is_valid(secret_data):
+            print("is_valid:", secret_data)
             expiry_date = secret_data.get('expiry')
-            return expiry_date and today <= expiry_date
+            is_valid = expiry_date and today <= expiry_date
+            print("is_valid", is_valid)
+            return is_valid
 
         # Check if a secret was provided via GET parameter
         get_secret = request.args.get('secret')
+        print("request.args:", request.args)
+        print("get_secret:", get_secret)
         if get_secret is not None:
             secret_data = allowed_secrets.get(get_secret)
             if secret_data:
@@ -51,13 +55,17 @@ def require_secret(f):
                     session['secret'] = get_secret
                     session.permanent = True
                     app.config['FILE_ROOT'] = secret_data.get('file_root')
+                    print("session:", session['secret'])
                     return f(*args, **kwargs)
                 else:
                     # Secret provided via URL is expired or invalid
                     return render_template('error.html', message="Invalid or expired secret."), 403
 
+
+        
         # If no secret provided via GET, check the session
         session_secret = session.get('secret')
+        print("session_secret", session_secret)
         if session_secret is not None:
             secret_data = allowed_secrets.get(session_secret)
             if secret_data:
@@ -186,6 +194,7 @@ def generate_breadcrumbs(subpath):
 @app.route('/api/path/<path:subpath>')
 @require_secret
 def api_browse(subpath):
+    print("subpath:", subpath)
     file_root = app.config['FILE_ROOT']
     directory = os.path.join(file_root, subpath.replace('/', os.sep))
     

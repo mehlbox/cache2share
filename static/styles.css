@@ -127,34 +127,6 @@ footer {
   align-items: center;
   justify-content: center;
 }
-footer audio {
-  width: 75%;
-  transform: scale(1.3); /* Default for other devices */
-  padding: 10px 0;
-}
-
-/* Target Safari specifically */
-@supports (-webkit-touch-callout: none) {
-  footer audio {
-    width: 60%;
-    transform: scale(1.6); /* Different scale for Apple devices */
-  }
-}
-.audio-player-container {
-  background-color: #fff;
-  border-radius: 8px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
-  padding: 7px;
-  width: 100%;
-}
-
-/* Now Playing Info */
-.now-playing-info {
-  margin-top: 5px;
-  font-size: 16px;
-  color: #2c3e50;
-  text-align: center;
-}
 
 /* Modal Styles */
 #transcriptModal {
