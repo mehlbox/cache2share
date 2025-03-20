@@ -539,7 +539,7 @@ def crawl_and_cache(start_relative_path):
 @app.route('/<path:path>')
 @require_secret
 def index(path):
-    return render_template("browse.html")
+    return render_template("app.html")
 
 if __name__ == "__main__":
     app.run(debug=True, host='0.0.0.0')
