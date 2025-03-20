@@ -13,6 +13,9 @@ body {
 }
   /* Header styles */
   .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
     display: flex;
     align-items: center;
     padding: 10px 20px;
@@ -74,10 +77,15 @@ li {
   box-shadow: 0 1px 3px rgba(0,0,0,0.1);
 }
 
+/* mouse symbol for links */
+li.directory-item, li.file-item,
+li.directory-item a, li.file-item a {
+  cursor: pointer;
+}
+
 /* Directory Items (in a list) */
 .directory-item {
   padding: 15px;
-  /* Use flex for list items if needed */
 }
 
 /* Grid Layout for Directories */
@@ -100,22 +108,18 @@ li {
   grid-template-columns: 1fr auto;
   align-items: center;
   margin: 10px 0;
-  padding: 15px;
+  padding: 15px 10px;
   background-color: #fff;
   border-radius: 5px;
   box-shadow: 0 1px 3px rgba(0,0,0,0.1);
 }
 
 /* Link Styles */
-a.directory-link,
+.directory-link,
 a.play-file {
   color: #34495e;
   text-decoration: none;
   word-break: break-all;
-}
-a.directory-link:hover,
-a.play-file:hover {
-  color: #34495e;
 }
 a.show-transcript {
   text-decoration: none;
