@@ -78,8 +78,8 @@ li {
 }
 
 /* mouse symbol for links */
-li.directory-item, li.file-item,
-li.directory-item a, li.file-item a {
+div.directory-item, li.directory-item, li.file-item,
+div.directory-item a, li.directory-item a, li.file-item a {
   cursor: pointer;
 }
 

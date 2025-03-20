@@ -27,19 +27,29 @@ function renderContent(data) {
   });
   document.getElementById('breadcrumbs').innerHTML = breadcrumbHTML;
 
-  // Build the HTML for directories and files.
+
+  // Render directories.
   let contentHTML = '';
   if (data.directories.length > 0) {
     contentHTML += '<ul>';
-    data.directories.forEach(dir => {
-      contentHTML += `
-        <li class="directory-item">
-          📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a>
-        </li>`;
-    });
-    contentHTML += '</ul>';
+    // Check if every directory name is short (≤15 characters)
+    const areAllShort = data.directories.every(dir => dir.name.length <= 15);
+    if (areAllShort) {
+      contentHTML += '<div class="directories-grid">';
+      data.directories.forEach(dir => {
+        contentHTML += `<div class="directory-item">📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a></div>`;
+      });
+      contentHTML += '</div>';
+    } else {
+      contentHTML += '<ul>';
+      data.directories.forEach(dir => {
+        contentHTML += `<li class="directory-item">📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a></li>`;
+      });
+      contentHTML += '</ul>';
+    }
   }
 
+  // Render files.
   if (data.files.length > 0) {
     contentHTML += '<ul>';
     data.files.forEach((file, idx) => {
@@ -63,6 +73,19 @@ function renderContent(data) {
 
   // Insert the generated HTML into a container in the DOM.
   document.getElementById('content').innerHTML = contentHTML;
+
+  // Now attach the event listeners for directories.
+  document.querySelectorAll('div.directory-item').forEach(li => {
+    li.addEventListener('click', function(e) {
+      // Only trigger if the click did not start on an <a>.
+      if (!e.target.closest('a')) {
+        const anchor = li.querySelector('a.directory-link');
+        if (anchor) {
+          anchor.click();
+        }
+      }
+    });
+  });
 
   // Now attach the event listeners for directories.
   document.querySelectorAll('li.directory-item').forEach(li => {
