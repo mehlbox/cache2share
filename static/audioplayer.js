@@ -102,8 +102,8 @@ audio.ontimeupdate = function() {
   changeTimelinePosition();
   updateTimeInfo();
   if ('mediaSession' in navigator &&
-      typeof navigator.mediaSession.setPositionState === 'function' &&
-      !isNaN(audio.duration)) {
+    'setPositionState' in navigator.mediaSession &&
+    !isNaN(audio.duration)) {
     navigator.mediaSession.setPositionState({
       duration: audio.duration,
       playbackRate: audio.playbackRate,
