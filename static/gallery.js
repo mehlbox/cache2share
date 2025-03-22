@@ -15,12 +15,12 @@ function showGalleryImage(relUrl) {
   const fullUrl = '/media/' + relUrl;
   const modal = document.getElementById('gallery-modal');
   const currentImage = document.getElementById('gallery-modal-content');
-  const loader = document.getElementById('gallery-loader');
+  const loader = document.getElementById('loader-container');
   const closeBtn = document.getElementById('gallery-close');
   
   // Set a timeout for showing the loader after 500ms.
   let loaderTimeout = setTimeout(() => {
-    loader.style.display = 'block';
+    loader.style.display = 'flex';
   }, 500);
 
   // Preload the new image.

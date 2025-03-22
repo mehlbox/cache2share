@@ -90,13 +90,16 @@
   
   <!-- Gallery Modal for Images -->
   <div id="gallery-modal" style="display: none;">
-    <div id="gallery-loader"></div>
-    <img id="gallery-modal-content" src="" alt="Gallery Image" />
+    <img id="gallery-modal-content" src="" />
     <button class="gallery-nav gallery-prev">‹</button>
     <button class="gallery-nav gallery-next">›</button>
     <button id="gallery-close">x</button>
   </div>
   
+  <div id="loader-container" style="display: none;">
+    <div id="gallery-loader"></div>
+  </div>
+
   <!-- Load main app JS first, then gallery JS -->
   <script src="{{ url_for('static', filename='app.js') }}"></script>
   <script src="{{ url_for('static', filename='gallery.js') }}"></script>
