@@ -10,13 +10,8 @@ services:
       - ./templates:/app/templates
       - ./GeoLite2-City.mmdb:/app/GeoLite2-City.mmdb:ro
       - type: bind
-        source: /mnt/webshare
-        target: /main
-        bind:
-          propagation: rshared
-      - type: bind
-        source: /mnt/app.share
-        target: /share
+        source: /mnt
+        target: /mnt
         bind:
           propagation: rshared
     environment:
