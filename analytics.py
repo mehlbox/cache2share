@@ -89,6 +89,7 @@ def return_file_access():
     else:
         return []
 
+@require_secret
 def network():
     return render_template('network.html')
 

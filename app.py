@@ -140,10 +140,12 @@ def generate_breadcrumbs(subpath=None):
 @app.route('/static/icons/<string:size>.png')
 def serve_resized_icon(size):
     cached_image_bytes = get_cached_image(size)
-    return send_file(
+    response = send_file(
         io.BytesIO(cached_image_bytes),
         mimetype='image/png'
     )
+    response.headers['Cache-Control'] = 'public, max-age=86400'
+    return response
 
 @app.route('/sw.js')
 def serve_sw():
@@ -202,8 +204,9 @@ def serve_file(subpath):
         # HEAD request are coming in to initiate server caching.
         # only log initial hits and not the reload of further file parts
         range_header = request.headers.get('Range')
+        # only request with starting from the beginning of the file will be tracked
         if request.method != 'HEAD' and (not range_header or range_header.startswith("bytes=0-")):
-            a.log_file_access(full_path)
+            threading.Thread(target=a.log_file_access, args=(full_path,)).start()
 
     # Check cache first (using diskcache)
     response = None

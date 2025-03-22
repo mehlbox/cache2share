@@ -238,19 +238,20 @@ document.querySelectorAll('.play-file').forEach(link => {
           const folderName = pathParts[pathParts.length - 2];
           const fileName = pathParts.pop();
           const pathStr = pathParts.join('/');
-          nowPlayingInfo.innerHTML = pathStr.replace(/\//g, ' > ') + '<br><span style="font-size: larger; font-weight: bold;">' + fileName.replace('.mp3', '') + '</span>';
           // write into hardware player
           if ('mediaSession' in navigator) {
             navigator.mediaSession.metadata = new MediaMetadata({
               title: currentMusicFiles[currentMusicIndex].title,
               artist: folderName,
               artwork: [
-                { src: '/static/icons/logo-512x512.png', sizes: '512x512', type: 'image/png' }
+                { src: '/static/icons/logo-192x192.png', sizes: '192x192', type: 'image/png' }
               ]
             });
           };
-          preload_audio();
-        }
+          nowPlayingInfo.innerHTML = pathStr.replace(/\//g, ' > ') + '<br><span style="font-size: larger; font-weight: bold;">' + fileName.replace('.mp3', '') + '</span>';
+          // Delay preloading to avoid blocking playback
+          setTimeout(preload_audio, 1000);
+        };
       } catch (error) {
         // If the fetch was aborted, error.name will be 'AbortError'.
         if (error.name === 'AbortError') {
@@ -258,12 +259,12 @@ document.querySelectorAll('.play-file').forEach(link => {
         } else {
           console.error('Error fetching media:', error);
           nowPlayingInfo.textContent = "Fehler: Netzwerkproblem oder ungültige URL.";
-        }
-      }
+        };
+      };
     } else if (fileType === 'image') {
       // Open the gallery modal for image files.
       openGalleryModal(relUrl);
-    }
+    };
   });
 });
 
