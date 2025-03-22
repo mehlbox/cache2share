@@ -16,40 +16,32 @@ services:
           propagation: rshared
     environment:
       - FLASK_APP=app.py
-      - FLASK_RUN_HOST=0.0.0.0
       - FLASK_ENV=production
     networks:
       - traefik
     labels:
       - "traefik.enable=true"
 
-      # ----------------------------------------------------
-      #    HTTP router: Listen on entrypoint "web" (port 80)
-      #    and apply a middleware to force redirect to HTTPS
-      # ----------------------------------------------------
+      # HTTP router (port 80), redirecting to HTTPS
       - "traefik.http.routers.webshare-app.rule=Host(`app.example.com`)"
       - "traefik.http.routers.webshare-app.entrypoints=web"
       - "traefik.http.routers.webshare-app.middlewares=redirect-to-https"
-
-      # This is the "redirect-to-https" middleware definition
       - "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https"
 
-      # -----------------------------------------------------
-      #    HTTPS router: Listen on entrypoint "websecure" 
-      #    using TLS via your ACME (Let's Encrypt) resolver
-      # -----------------------------------------------------
+      # HTTPS router (TLS via Let's Encrypt)
       - "traefik.http.routers.webshare-app-secure.rule=Host(`app.example.com`)"
       - "traefik.http.routers.webshare-app-secure.entrypoints=websecure"
       - "traefik.http.routers.webshare-app-secure.tls=true"
       - "traefik.http.routers.webshare-app-secure.tls.certresolver=myresolver"
 
-      # The service’s internal port
+      # Internal port
       - "traefik.http.services.webshare-app.loadbalancer.server.port=5000"
 
+    # Production-ready Gunicorn command with eventlet
     command: >
-      sh -c "pip install -r requirements.txt && flask run"
+      sh -c "pip install -r requirements.txt &&
+            gunicorn --worker-class eventlet -w 1 -b 0.0.0.0:5000 app:app"
 
 networks:
   traefik:
     external: true
-

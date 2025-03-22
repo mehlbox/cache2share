@@ -10,7 +10,7 @@ import diskcache
 import threading
 import json
 import time
-from flask_socketio import SocketIO
+from flask_socketio import SocketIO, emit
 import geoip2.database
 from functools import lru_cache
 from urllib.parse import urlparse, unquote
@@ -34,7 +34,8 @@ if os.environ.get('FLASK_ENV') == 'production':
 app.add_url_rule('/dashboard', view_func=a.dashboard)
 app.add_url_rule('/network', view_func=a.network)
 
-socketio = SocketIO(app)
+socketio = SocketIO(app, async_mode='eventlet')
+background_thread_running = False
 
 # Global variables to track the number of connected clients and the background thread
 clients_connected = 0
@@ -312,41 +313,40 @@ def crawl_and_cache(subpath):
     return json.dumps({"cached_files": cached_files}, indent=4), 200
 
 def query_recent_connections():
-    global clients_connected
-    last_connections = None  # Initialize with None to ensure the first emit happens
-    while clients_connected > 0:
-        rows = a.return_file_access()
+    global clients_connected, background_thread_running
+    background_thread_running = True
+    last_connections = None
+    try:
+        while clients_connected > 0:
+            rows = a.return_file_access()
+            connections = [
+                {
+                    'timestamp': row[0],
+                    'full_path': row[1],
+                    'ip_address': row[2],
+                    'user_agent': row[3],
+                    'referrer': row[4]
+                }
+                for row in rows
+            ]
 
-        # Convert rows to dictionaries for the client.
-        connections = [
-            {
-                'timestamp': row[0],
-                'full_path': row[1],
-                'ip_address': row[2],
-                'user_agent': row[3],
-                'referrer': row[4]
-            }
-            for row in rows
-        ]
+            if connections != last_connections:
+                socketio.emit('recent_connections', connections)
+                last_connections = connections.copy()
 
-        # Only emit if there's a change compared to the previous connections.
-        if connections != last_connections:
-            socketio.emit('recent_connections', connections)
-            last_connections = connections.copy()  # Store a copy of the current state
-        
-        time.sleep(1)
-    
-    print("No clients connected; stopping query thread.")
+            socketio.sleep(1)
+    finally:
+        background_thread_running = False
+        print("No clients connected; stopping query thread.")
 
 @socketio.on('connect')
-def handle_connect():
-    global clients_connected, background_thread
+def handle_connect(auth=None):
+    global clients_connected, background_thread_running
     clients_connected += 1
     print("Client connected. Total clients:", clients_connected)
     with thread_lock:
-        # Start the background task if it's not already running.
-        if background_thread is None or not background_thread.is_alive():
-            background_thread = socketio.start_background_task(query_recent_connections)
+        if not background_thread_running:
+            socketio.start_background_task(query_recent_connections)
             print("Started background query task.")
 
 @socketio.on('disconnect')
@@ -355,6 +355,20 @@ def handle_disconnect():
     clients_connected -= 1
     print("Client disconnected. Total clients:", clients_connected)
 
+@socketio.on('request_initial_data')
+def handle_request_initial_data():
+    rows = a.return_file_access()
+    connections = [
+        {
+            'timestamp': row[0],
+            'full_path': row[1],
+            'ip_address': row[2],
+            'user_agent': row[3],
+            'referrer': row[4]
+        }
+        for row in rows
+    ]
+    emit('recent_connections', connections)
 
 # Catch-all route to serve the single-page application template.
 @app.route('/', defaults={'path': ''})
@@ -363,5 +377,5 @@ def handle_disconnect():
 def index(path):
     return render_template("app.html")
 
-if __name__ == '__main__':   
+if __name__ == '__main__':
     socketio.run(app, debug=True, host='0.0.0.0')

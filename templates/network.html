@@ -53,33 +53,27 @@
 
     <!-- Socket.IO client library -->
     <script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
-    <!-- Using vanilla JavaScript for dynamic DOM updates -->
     <script>
       const socket = io();
+
+      // Request initial data immediately on connection
+      socket.on('connect', () => {
+        socket.emit('request_initial_data');
+      });
+
       socket.on('recent_connections', function(data) {
         const tbody = document.getElementById('connectionsTableBody');
         tbody.innerHTML = ''; // Clear previous content
 
         data.forEach(record => {
           const row = document.createElement('tr');
-          
-          const timestampCell = document.createElement('td');
-          timestampCell.textContent = record.timestamp;
-          const fullPathCell = document.createElement('td');
-          fullPathCell.textContent = record.full_path;
-          const ipCell = document.createElement('td');
-          ipCell.textContent = record.ip_address;
-          const userAgentCell = document.createElement('td');
-          userAgentCell.textContent = record.user_agent;
-          const referrerCell = document.createElement('td');
-          referrerCell.textContent = record.referrer;
-
-          row.appendChild(timestampCell);
-          row.appendChild(fullPathCell);
-          row.appendChild(ipCell);
-          row.appendChild(userAgentCell);
-          row.appendChild(referrerCell);
-          
+          row.innerHTML = `
+            <td>${record.timestamp}</td>
+            <td>${record.full_path}</td>
+            <td>${record.ip_address}</td>
+            <td>${record.user_agent}</td>
+            <td>${record.referrer}</td>
+          `;
           tbody.appendChild(row);
         });
       });

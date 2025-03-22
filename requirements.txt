@@ -3,3 +3,5 @@ flask_socketio
 pillow
 diskcache
 geoip2
+gunicorn
+eventlet
