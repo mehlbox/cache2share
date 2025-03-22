@@ -1,22 +1,23 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Web Analytics Dashboard</title>
-  <!-- Using Bootstrap for responsive layout -->
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet">
-  <style>
-    body { margin: 20px; }
-    .card { margin-bottom: 20px; }
-    canvas { max-width: 100%; }
-  </style>
-</head>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dashboard - Verbindungsanalyse</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+      body { margin: 20px; }
+      .card { margin-bottom: 20px; }
+      canvas { max-width: 100%; }
+    </style>
+  </head>
 <body>
   <div class="container">
-    <h1 class="mb-4">Web Analytics Dashboard ({{ timeframe }})</h1>
+    <h1 class="mb-4">Dashboard - Verbindungsanalyse({{ timeframe }})</h1>
     <!-- Timeframe selection buttons -->
     <div class="mb-3">
       <a href="{{ url_for('index') }}" class="btn btn-primary">Home</a>
+      <a href="{{ url_for('network') }}" class="btn btn-primary">Netzwerk</a>
       <a href="{{ url_for('dashboard', timeframe='today') }}" class="btn btn-primary">Today</a>
       <a href="{{ url_for('dashboard', timeframe='7days') }}" class="btn btn-primary">Last 7 Days</a>
       <a href="{{ url_for('dashboard', timeframe='30days') }}" class="btn btn-primary">Last 30 Days</a>

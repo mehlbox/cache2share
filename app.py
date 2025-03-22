@@ -7,7 +7,10 @@ import mimetypes
 import sqlite3
 from datetime import datetime, date, timedelta
 import diskcache
+import threading
 import json
+import time
+from flask_socketio import SocketIO
 import geoip2.database
 from functools import lru_cache
 from urllib.parse import urlparse, unquote
@@ -25,6 +28,13 @@ if os.environ.get('FLASK_ENV') == 'production':
 
 with open('folder_config.json') as file:
     app.config['folder_config'] = json.load(file)
+
+socketio = SocketIO(app)
+
+# Global variables to track the number of connected clients and the background thread
+clients_connected = 0
+background_thread = None
+thread_lock = threading.Lock()
 
 def require_secret(f):
     @wraps(f)
@@ -558,6 +568,68 @@ def crawl_and_cache(subpath):
     # Return the list of cached files as a JSON response
     return json.dumps({"cached_files": cached_files}, indent=4), 200
 
+def query_recent_connections():
+    """
+    Every 5 seconds, query the database for connections in the last 60 seconds,
+    sorted by timestamp (most recent first), and emit the data to clients.
+    This loop will exit when there are no connected clients.
+    """
+    global clients_connected
+    while clients_connected > 0:
+        cutoff = datetime.now() - timedelta(seconds=60)
+        cutoff_iso = cutoff.isoformat()
+
+        # Query the SQLite database for recent connections
+        conn = sqlite3.connect('access_log.db')
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT * FROM file_access_log
+            WHERE timestamp >= ?
+            ORDER BY timestamp DESC
+        ''', (cutoff_iso,))
+        rows = cursor.fetchall()
+        conn.close()
+
+        # Convert rows to dictionaries for the client, including all columns.
+        connections = []
+        for row in rows:
+            # Row order: (id, timestamp, full_path, ip_address, user_agent, referrer)
+            connections.append({
+                'id': row[0],
+                'timestamp': row[1],
+                'full_path': row[2],
+                'ip_address': row[3],
+                'user_agent': row[4],
+                'referrer': row[5]
+            })
+
+        # Emit the result over Socket.IO (to the default namespace)
+        socketio.emit('recent_connections', connections)
+        time.sleep(5)
+    # When no clients are connected, exit the thread.
+    print("No clients connected; stopping query thread.")
+
+@socketio.on('connect')
+def handle_connect():
+    global clients_connected, background_thread
+    clients_connected += 1
+    print("Client connected. Total clients:", clients_connected)
+    with thread_lock:
+        # Start the background task if it's not already running.
+        if background_thread is None or not background_thread.is_alive():
+            background_thread = socketio.start_background_task(query_recent_connections)
+            print("Started background query task.")
+
+@socketio.on('disconnect')
+def handle_disconnect():
+    global clients_connected
+    clients_connected -= 1
+    print("Client disconnected. Total clients:", clients_connected)
+
+@app.route('/network')
+def network():
+    return render_template('network.html')
+
 # Catch-all route to serve the single-page application template.
 @app.route('/', defaults={'path': ''})
 @app.route('/<path:path>')
@@ -565,5 +637,5 @@ def crawl_and_cache(subpath):
 def index(path):
     return render_template("app.html")
 
-if __name__ == "__main__":
-    app.run(debug=True, host='0.0.0.0')
+if __name__ == '__main__':   
+    socketio.run(app, debug=True, host='0.0.0.0')
