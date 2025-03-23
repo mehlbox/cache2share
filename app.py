@@ -17,7 +17,7 @@ from urllib.parse import urlparse, unquote
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 
-from auth import require_secret
+import auth
 import analytics as a
 
 cache = diskcache.Cache('./filecache', size_limit= 48 * 1024**3)  # 48 GB limit
@@ -33,6 +33,7 @@ if os.environ.get('FLASK_ENV') == 'production':
 
 app.add_url_rule('/dashboard', view_func=a.dashboard)
 app.add_url_rule('/network', view_func=a.network)
+app.add_url_rule('/overview', view_func=auth.overview)
 
 socketio = SocketIO(app, async_mode='eventlet')
 background_thread_running = False
@@ -154,7 +155,7 @@ def serve_sw():
 # API endpoint for AJAX: returns JSON for a given directory.
 @app.route('/api/path/', defaults={'subpath': ''})
 @app.route('/api/path/<path:subpath>')
-@require_secret
+@auth.require_secret
 def api_browse(subpath):
     if subpath == '': # root directory
         foldernames = []
@@ -184,7 +185,7 @@ def api_browse(subpath):
     })
 
 @app.route("/media/<path:subpath>")
-@require_secret
+@auth.require_secret
 def serve_file(subpath):   
     root, *relative_parts = subpath.split('/')
     base_path = session['folders'][root]
@@ -206,7 +207,13 @@ def serve_file(subpath):
         range_header = request.headers.get('Range')
         # only request with starting from the beginning of the file will be tracked
         if request.method != 'HEAD' and (not range_header or range_header.startswith("bytes=0-")):
-            threading.Thread(target=a.log_file_access, args=(full_path,)).start()
+            ip_address = request.remote_addr
+            user_agent = request.headers.get('User-Agent')
+            referrer = request.headers.get('Referer')
+            threading.Thread(
+                target=a.log_file_access,
+                args=(full_path, ip_address, user_agent, referrer)
+            ).start()
 
     # Check cache first (using diskcache)
     response = None
@@ -246,7 +253,7 @@ def serve_file(subpath):
 
 
 @app.route("/transcript/<path:subpath>")
-@require_secret
+@auth.require_secret
 def get_transcript(subpath):
     
     root, *relative_parts = subpath.split('/')
@@ -261,7 +268,7 @@ def get_transcript(subpath):
     return content, 200, {'Content-Type': 'text/markdown; charset=utf-8'}
 
 @app.route("/crawl/<path:subpath>")
-@require_secret
+@auth.require_secret
 def crawl_and_cache(subpath):
     """
     Crawls through a directory and caches each file.
@@ -376,7 +383,7 @@ def handle_request_initial_data():
 # Catch-all route to serve the single-page application template.
 @app.route('/', defaults={'path': ''})
 @app.route('/<path:path>')
-@require_secret
+@auth.require_secret
 def index(path):
     return render_template("app.html")
 

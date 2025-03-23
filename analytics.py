@@ -39,7 +39,7 @@ def shorten_referrer(url):
     segment_decoded = unquote(segment)
     return segment_decoded
 
-def log_file_access(full_path):
+def log_file_access(full_path, ip_address, user_agent, referrer):
     """
     Log file access details to a SQLite database.
     Records the timestamp, full file path, client IP, user agent, and referrer.
@@ -61,9 +61,6 @@ def log_file_access(full_path):
     ''')
     # Gather information from the request
     timestamp = datetime.now().isoformat()
-    ip_address = request.remote_addr
-    user_agent = request.headers.get('User-Agent')
-    referrer = request.headers.get('Referer')
     
     # Insert the access record into the database
     cursor.execute('''

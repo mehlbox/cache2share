@@ -1,7 +1,10 @@
 from flask import Flask, render_template, request, session
 from functools import wraps
 from datetime import datetime, date, timedelta
+import io
 import json
+import qrcode
+import base64
 
 folder_config = {}
 
@@ -74,3 +77,37 @@ def require_secret(f):
             return render_template('index.html')
 
     return decorated_function
+
+
+@require_secret
+def overview():
+    allowed_secrets = session.get('allowed_secrets', [])
+    host = request.host
+
+    secret_qr_codes = {}
+    secret_folders = {}
+
+    # Build a QR code for each secret (using the URL with the secret as query parameter)
+    for secret in allowed_secrets:
+        url = f"https://{host}?secret={secret}"
+        qr = qrcode.QRCode(version=1, box_size=10, border=4)
+        qr.add_data(url)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="black", back_color="white")
+        buffer = io.BytesIO()
+        img.save(buffer, format="PNG")
+        buffer.seek(0)
+        img_base64 = base64.b64encode(buffer.getvalue()).decode('ascii')
+        secret_qr_codes[secret] = img_base64
+
+        # Lookup folder info for this secret from the global folder_config.
+        config_item = next((c for c in folder_config if c['secret'] == secret), None)
+        if config_item:
+            secret_folders[secret] = config_item['folders']
+        else:
+            secret_folders[secret] = []
+
+    return render_template('overview.html',
+                           allowed_secrets=allowed_secrets,
+                           secret_qr_codes=secret_qr_codes,
+                           secret_folders=secret_folders)
