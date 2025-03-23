@@ -185,11 +185,22 @@ def dashboard():
 
     # Initialize GeoIP2 reader once for efficiency
     reader = geoip2.database.Reader('GeoLite2-City.mmdb')
-    location_data = []
+    location_data = {}
     for ip, count in ip_rows:
         country, city = lookup_location(ip, reader)
-        location_data.append(dict(count=count, country=country, city=city))
+        key = (country, city)
+        if key in location_data:
+            location_data[key] += count
+        else:
+            location_data[key] = count
     reader.close()
+    
+    # Convert the dictionary to a list of dictionaries
+    location_data = [
+        dict(country=key[0], city=key[1], count=value) 
+        for key, value in location_data.items()
+    ]
+    
     # Sort by count in descending order and take the top 20
     location_data.sort(key=lambda x: x['count'], reverse=True)
     location_data = location_data[:20]

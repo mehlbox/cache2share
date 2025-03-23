@@ -324,10 +324,10 @@ def query_recent_connections():
             rows = a.return_file_access()
             connections = [
                 {
-                    'timestamp': row[0],
+                    'timestamp': datetime.strptime(row[0], '%Y-%m-%dT%H:%M:%S.%f').strftime('%d.%m.%Y %H:%M:%S'),
+                    'full_path': row[1],
                     'ip_address': row[2],
-                    'user_agent': row[3],
-                    'referrer': row[4]
+                    'user_agent': row[3]
                 }
                 for row in rows
             ]
@@ -365,8 +365,7 @@ def handle_request_initial_data():
             'timestamp': row[0],
             'full_path': row[1],
             'ip_address': row[2],
-            'user_agent': row[3],
-            'referrer': row[4]
+            'user_agent': row[3]
         }
         for row in rows
     ]

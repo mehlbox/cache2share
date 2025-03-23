@@ -26,7 +26,7 @@
   </head>
   <body>
     <div class="container-fluid">
-      <h1 class="mb-4">Downloads in den letzten 10 Minute</h1>
+      <h1 class="mb-4">Initiale downloads in den letzten 10 Minute</h1>
       <div class="mb-3">
         <a href="{{ url_for('index') }}" class="btn btn-primary">App</a>
         <a href="{{ url_for('mylinks') }}" class="btn btn-primary">Meine Links</a>
@@ -40,7 +40,7 @@
               <th>Timestamp</th>
               <th>IP Address</th>
               <th>User Agent</th>
-              <th>Referrer</th>
+              <th>File Path</th>
             </tr>
           </thead>
           <tbody id="connectionsTableBody">
@@ -70,7 +70,7 @@
             <td>${record.timestamp}</td>
             <td>${record.ip_address}</td>
             <td>${record.user_agent}</td>
-            <td>${record.referrer}</td>
+            <td>${record.full_path}</td>
           `;
           tbody.appendChild(row);
         });
