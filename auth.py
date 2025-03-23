@@ -80,7 +80,7 @@ def require_secret(f):
 
 
 @require_secret
-def overview():
+def mylinks():
     allowed_secrets = session.get('allowed_secrets', [])
     host = request.host
 
@@ -107,7 +107,7 @@ def overview():
         else:
             secret_folders[secret] = []
 
-    return render_template('overview.html',
+    return render_template('mylinks.html',
                            allowed_secrets=allowed_secrets,
                            secret_qr_codes=secret_qr_codes,
                            secret_folders=secret_folders)

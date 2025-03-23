@@ -87,8 +87,8 @@ def return_file_access():
         return []
 
 @require_secret
-def network():
-    return render_template('network.html')
+def connections():
+    return render_template('connections.html')
 
 @require_secret
 def dashboard():

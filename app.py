@@ -32,8 +32,9 @@ if os.environ.get('FLASK_ENV') == 'production':
     app.config['SESSION_COOKIE_SECURE'] = True
 
 app.add_url_rule('/dashboard', view_func=a.dashboard)
-app.add_url_rule('/network', view_func=a.network)
-app.add_url_rule('/overview', view_func=auth.overview)
+app.add_url_rule('/connections', view_func=a.connections)
+app.add_url_rule('/mylinks', view_func=auth.mylinks)
+app.add_url_rule('/remove_secret', view_func=auth.remove_secret, methods=['POST'])
 
 socketio = SocketIO(app, async_mode='eventlet')
 background_thread_running = False
@@ -332,7 +333,6 @@ def query_recent_connections():
             connections = [
                 {
                     'timestamp': row[0],
-                    'full_path': row[1],
                     'ip_address': row[2],
                     'user_agent': row[3],
                     'referrer': row[4]

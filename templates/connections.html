@@ -26,19 +26,18 @@
   </head>
   <body>
     <div class="container-fluid">
-      <div class="p-3">
-        <h1 class="mb-4">Downloads in den letzten 10 Minute</h1>
-        <div class="mb-3">
-          <a href="{{ url_for('index') }}" class="btn btn-primary">Home</a>
-          <a href="{{ url_for('dashboard') }}" class="btn btn-primary">Dashboard</a>
-        </div>
+      <h1 class="mb-4">Downloads in den letzten 10 Minute</h1>
+      <div class="mb-3">
+        <a href="{{ url_for('index') }}" class="btn btn-primary">App</a>
+        <a href="{{ url_for('mylinks') }}" class="btn btn-primary">Meine Links</a>
+        <a href="{{ url_for('connections') }}" class="btn btn-primary">Verbindungen</a>
+        <a href="{{ url_for('dashboard') }}" class="btn btn-primary">Auswertung</a>
       </div>
       <div class="table-responsive table-container">
         <table class="table table-hover">
           <thead class="table-info">
             <tr>
               <th>Timestamp</th>
-              <th>Full Path</th>
               <th>IP Address</th>
               <th>User Agent</th>
               <th>Referrer</th>
@@ -69,7 +68,6 @@
           const row = document.createElement('tr');
           row.innerHTML = `
             <td>${record.timestamp}</td>
-            <td>${record.full_path}</td>
             <td>${record.ip_address}</td>
             <td>${record.user_agent}</td>
             <td>${record.referrer}</td>
