@@ -323,6 +323,26 @@ window.addEventListener('popstate', function (event) {
 });
 
 
+function reloadDirectory() {
+  // Extract the current path from the URL, similar to your initial load code.
+  let currentSubpath = '';
+  if (window.location.pathname.indexOf('/path/') === 0) {
+    currentSubpath = window.location.pathname.substring(6); // Remove "/path/"
+  }
+  loadDirectory(currentSubpath);
+
+  // Get the SVG element (assuming it's a child of the button)
+  const reloadBtn = document.querySelector('#reload-button svg');
+
+  // Force reflow to reset the animation
+  void reloadBtn.offsetWidth;
+  reloadBtn.classList.add("rotate");
+
+  // call function after 500 ms to remove the class
+  setTimeout(() => reloadBtn.classList.remove("rotate"), 500);
+
+}
+
 if ('mediaSession' in navigator) {
 
   // Handler for the play action
@@ -369,4 +389,9 @@ document.getElementById('globalAudio').addEventListener('ended', () => {
       nextLink.click();
     }
   }
+});
+
+document.addEventListener("DOMContentLoaded", function() {
+  // Automatically reload every 5 minutes (300,000 milliseconds)
+  setInterval(reloadDirectory, 300000);
 });

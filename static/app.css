@@ -198,3 +198,32 @@ footer {
   padding: 10px;
   overflow-x: auto;
 }
+
+
+/* Center the reload control */
+#directory-controls {
+  text-align: center;
+  margin-top: 20px;
+}
+
+/* Style the button (remove border, background, etc.) */
+#reload-button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* Add a rotation animation */
+@keyframes rotate-icon {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(180deg); }
+}
+
+#reload-button svg {
+  animation: none;
+}
+
+#reload-button svg.rotate {
+  animation: rotate-icon 0.5s linear;
+}
