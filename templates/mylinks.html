@@ -46,6 +46,10 @@
                       https://{{ request.host }}?secret={{ secret }}
                     </a>
                   </p>
+                  <form method="post" action="{{ url_for('remove_secret') }}" class="mt-3">
+                    <input type="hidden" name="secret" value="{{ secret }}">
+                    <button type="submit" class="btn btn-danger btn-sm">link entfernen</button>
+                  </form>
                   {% if secret_folders[secret] %}
                     <h6 class="mt-3">Ordner</h6>
                     <ul class="list-group list-group-flush">
