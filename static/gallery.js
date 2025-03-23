@@ -88,7 +88,15 @@ function preloadNextImage() {
 
 function closeGalleryModal() {
   document.getElementById('gallery-modal').style.display = 'none';
-  document.body.style.overflow = ''; // Restore scrolling.
+  // remove all images
+  const existingImages = document.querySelectorAll('#gallery-modal img');
+  existingImages.forEach(img => {
+      if (img.parentNode) {
+          img.parentNode.removeChild(img);
+      }
+  });
+  // Restore scrolling.
+  document.body.style.overflow = '';
 }
 
 function handleGalleryImageClick(e) {

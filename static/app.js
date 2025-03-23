@@ -184,7 +184,6 @@ document.querySelectorAll('.play-file').forEach(link => {
     const fileType = this.getAttribute('data-file-type');
     const relUrl = this.getAttribute('data-url');
     const nowPlayingInfo = document.getElementById('nowPlayingInfo');
-    document.getElementById('audioPlayerContainer').style.display = "block"
 
     // Remove the class from all file items.
     document.querySelectorAll('.file-item').forEach(item => {
@@ -192,11 +191,15 @@ document.querySelectorAll('.play-file').forEach(link => {
     });
 
     if (fileType === 'music') {
-      // Update currentMusicIndex based on the clicked element.
       const idx = this.getAttribute('data-index');
       const audioPlayer = document.getElementById('globalAudio');
-      currentMusicIndex = idx !== null ? parseInt(idx) : -1;
       const playerButton = document.querySelector('.player-button');
+
+      // Update currentMusicIndex based on the clicked element.
+      currentMusicIndex = idx !== null ? parseInt(idx) : -1;
+
+      // Show the audio player container.
+      document.getElementById('audioPlayerContainer').style.display = "block"
 
       // Add the class to the clicked file item's parent.
       this.closest('.file-item').classList.add('currently-playing');
