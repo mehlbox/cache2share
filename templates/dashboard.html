@@ -41,7 +41,7 @@
       <div class="col-md-4">
         <div class="card text-white bg-info">
           <div class="card-body">
-            <h5 class="card-title">Total Accesses</h5>
+            <h5 class="card-title">Alle Downloads</h5>
             <p class="card-text">{{ total_accesses }}</p>
           </div>
         </div>
@@ -49,7 +49,7 @@
       <div class="col-md-4">
         <div class="card text-white bg-success">
           <div class="card-body">
-            <h5 class="card-title">Unique Files</h5>
+            <h5 class="card-title">eindeutige Dateien</h5>
             <p class="card-text">{{ unique_files }}</p>
           </div>
         </div>
@@ -57,7 +57,7 @@
       <div class="col-md-4">
         <div class="card text-white bg-warning">
           <div class="card-body">
-            <h5 class="card-title">Unique IPs</h5>
+            <h5 class="card-title">eindeutige Nutzer</h5>
             <p class="card-text">{{ unique_ips }}</p>
           </div>
         </div>
@@ -70,7 +70,7 @@
       <div class="col-md-6 mb-4">
         <div class="card">
           <div class="card-body">
-            <h5 class="card-title">Access Trend</h5>
+            <h5 class="card-title">Downloads</h5>
             <canvas id="accessTrendChart"></canvas>
           </div>
         </div>
@@ -79,7 +79,7 @@
       <div class="col-md-6 mb-4">
         <div class="card">
           <div class="card-body">
-            <h5 class="card-title">Top Files Accessed</h5>
+            <h5 class="card-title">Häufig geladene Dateien</h5>
             <canvas id="topFilesChart"></canvas>
           </div>
         </div>
@@ -88,7 +88,7 @@
       <div class="col-md-6 mb-4">
         <div class="card">
           <div class="card-body">
-            <h5 class="card-title">User Agent Distribution</h5>
+            <h5 class="card-title">Verwendete Endgeräte</h5>
             <canvas id="userAgentChart"></canvas>
           </div>
         </div>
@@ -97,7 +97,7 @@
       <div class="col-md-6 mb-4">
         <div class="card">
           <div class="card-body">
-            <h5 class="card-title">Referrer Distribution</h5>
+            <h5 class="card-title">Verteilung auf Ordner</h5>
             <canvas id="referrerChart"></canvas>
           </div>
         </div>
@@ -107,58 +107,27 @@
     <!-- New Section: IP Address Access Data -->
     <div class="card">
       <div class="card-header">
-        IP Address Access Distribution
+        Verteilung der Zugriffe
       </div>
       <div class="card-body">
         <table class="table table-bordered">
           <thead>
             <tr>
-              <th>IP Address</th>
-              <th>Access Count</th>
-              <th>City</th>
-              <th>Country</th>
+              <th>Anzahl Downloads</th>
+              <th>Stadt</th>
+              <th>Land</th>
             </tr>
           </thead>
           <tbody>
-            {% for ip in ip_data %}
+            {% for loc in location_data %}
             <tr>
-              <td>{{ ip.ip }}</td>
-              <td>{{ ip.count }}</td>
-              <td>{{ ip.city }}</td>
-              <td>{{ ip.country }}</td>
+              <td>{{ loc.count }}</td>
+              <td>{{ loc.city }}</td>
+              <td>{{ loc.country }}</td>
             </tr>
             {% else %}
             <tr>
-              <td colspan="4">No IP access data available for the selected timeframe.</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- New Section: Aggregated City Access Data -->
-    <div class="card">
-      <div class="card-header">
-        City Access Distribution
-      </div>
-      <div class="card-body">
-        <table class="table table-bordered">
-          <thead>
-            <tr>
-              <th>City</th>
-              <th>Access Count</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for city in city_data %}
-            <tr>
-              <td>{{ city.city }}</td>
-              <td>{{ city.count }}</td>
-            </tr>
-            {% else %}
-            <tr>
-              <td colspan="2">No city access data available for the selected timeframe.</td>
+              <td colspan="4">No access data available for the selected timeframe.</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -169,7 +138,7 @@
     <!-- Detailed Table of Top File Accesses -->
     <div class="card mb-4">
       <div class="card-header">
-        Detailed File Access Data
+        Detailierte Dateizugriffe (Top 20)
       </div>
       <div class="card-body">
         <table class="table table-striped">
@@ -214,7 +183,7 @@
       data: {
         labels: dailyAccessData.map(item => item.date),
         datasets: [{
-          label: 'Access Count',
+          label: 'Download Count',
           data: dailyAccessData.map(item => item.count),
           borderWidth: 2,
           fill: true
@@ -224,8 +193,8 @@
         responsive: true,
         plugins: { legend: { position: 'top' } },
         scales: {
-          x: { title: { display: true, text: 'Date' } },
-          y: { title: { display: true, text: 'Access Count' } }
+          x: { title: { display: true, text: 'Datum' } },
+          y: { title: { display: true, text: 'Download Count' } }
         }
       }
     });
@@ -237,7 +206,7 @@
       data: {
         labels: topFilesData.map(item => item.full_path),
         datasets: [{
-          label: 'Access Count',
+          label: 'Download Count',
           data: topFilesData.map(item => item.access_count),
           borderWidth: 1
         }]
@@ -247,8 +216,8 @@
         responsive: true,
         plugins: { legend: { display: false } },
         scales: {
-          x: { title: { display: true, text: 'Access Count' } },
-          y: { title: { display: true, text: 'File Path' } }
+          x: { title: { display: true, text: 'Download Count' } },
+          y: { title: { display: true, text: '' } }
         }
       }
     });
