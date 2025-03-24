@@ -28,10 +28,10 @@
     <div class="container-fluid">
       <h1 class="mb-4">Übersicht deiner gültigen Links</h1>
       <div class="mb-3">
-        <a href="{{ url_for('index') }}" class="btn btn-primary">App</a>
-        <a href="{{ url_for('mylinks') }}" class="btn btn-primary">Meine Links</a>
-        <a href="{{ url_for('connections') }}" class="btn btn-primary">Verbindungen</a>
-        <a href="{{ url_for('dashboard') }}" class="btn btn-primary">Auswertung</a>
+        <a href="{{ url_for('index') }}" class="btn btn-primary mt-1">App</a>
+        <a href="{{ url_for('mylinks') }}" class="btn btn-primary mt-1">Meine Links</a>
+        <a href="{{ url_for('connections') }}" class="btn btn-primary mt-1">Verbindungen</a>
+        <a href="{{ url_for('dashboard') }}" class="btn btn-primary mt-1">Auswertung</a>
       </div>
       {% if allowed_secrets %}
         <div class="row">

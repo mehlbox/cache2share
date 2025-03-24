@@ -24,16 +24,16 @@
   <div class="container-fluid">
     <h1 class="mb-4">Dashboard - Verbindungsanalyse ({{ timeframe }})</h1>
     <div class="mb-3">
-      <a href="{{ url_for('index') }}" class="btn btn-primary">App</a>
-      <a href="{{ url_for('mylinks') }}" class="btn btn-primary">Meine Links</a>
-      <a href="{{ url_for('connections') }}" class="btn btn-primary">Verbindungen</a>
-      <a href="{{ url_for('dashboard') }}" class="btn btn-primary">Auswertung</a>
+      <a href="{{ url_for('index') }}" class="btn btn-primary mt-1">App</a>
+      <a href="{{ url_for('mylinks') }}" class="btn btn-primary mt-1">Meine Links</a>
+      <a href="{{ url_for('connections') }}" class="btn btn-primary mt-1">Verbindungen</a>
+      <a href="{{ url_for('dashboard') }}" class="btn btn-primary mt-1">Auswertung</a>
     </div>
     <div class="mb-3">
-      <a href="{{ url_for('dashboard', timeframe='today') }}" class="btn btn-secondary btn-sm">Today</a>
-      <a href="{{ url_for('dashboard', timeframe='7days') }}" class="btn btn-secondary btn-sm">Last 7 Days</a>
-      <a href="{{ url_for('dashboard', timeframe='30days') }}" class="btn btn-secondary btn-sm">Last 30 Days</a>
-      <a href="{{ url_for('dashboard', timeframe='365days') }}" class="btn btn-secondary btn-sm">Last 365 Days</a>
+      <a href="{{ url_for('dashboard', timeframe='today') }}" class="btn btn-secondary btn-sm mt-1">Today</a>
+      <a href="{{ url_for('dashboard', timeframe='7days') }}" class="btn btn-secondary btn-sm mt-1">Last 7 Days</a>
+      <a href="{{ url_for('dashboard', timeframe='30days') }}" class="btn btn-secondary btn-sm mt-1">Last 30 Days</a>
+      <a href="{{ url_for('dashboard', timeframe='365days') }}" class="btn btn-secondary btn-sm mt-1">Last 365 Days</a>
     </div>
 
     <!-- Summary Cards -->
