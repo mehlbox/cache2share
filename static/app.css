@@ -8,13 +8,14 @@ html, body {
 body {
   font-family: 'Helvetica Neue', Arial, sans-serif;
   background-color: #f4f7f9;
-  padding: 0;
+  padding-top: 70px; /* Adjust to your header height */
   color: #333;
 }
   /* Header styles */
   .site-header {
-    position: sticky;
+    position: fixed;
     top: 0;
+    width: 94%;
     z-index: 1000;
     display: flex;
     align-items: center;
@@ -52,7 +53,7 @@ body {
 /* Breadcrumb Styles */
 .breadcrumb {
   margin-bottom: 15px;
-  font-size: 18px;
+  font-size: 22px;
 }
 .breadcrumb a {
   text-decoration: none;
@@ -62,6 +63,11 @@ body {
 .breadcrumb span {
   color: #c2c2c2;
   margin-right: 5px;
+}
+
+.separator::before {
+  content: "\A"; /* Inserts a line break */
+  white-space: pre; /* Ensures the newline is honored */
 }
 
 /* List Styles */

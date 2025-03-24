@@ -22,7 +22,7 @@ function renderContent(data) {
   data.breadcrumbs.forEach((crumb, index) => {
     breadcrumbHTML += `<a href="#" class="breadcrumb-link" data-path="${crumb.path}">${crumb.name}</a>`;
     if (index < data.breadcrumbs.length - 1) {
-      breadcrumbHTML += `<span>&gt;</span>`;
+      breadcrumbHTML += `<span class="separator">&#8203;&gt;</span>`;
     }
   });
   document.getElementById('breadcrumbs').innerHTML = breadcrumbHTML;
@@ -50,6 +50,7 @@ function renderContent(data) {
   }
 
   // Render files.
+  currentMusicFiles = []; // Reset the music files array.
   if (data.files.length > 0) {
     contentHTML += '<ul>';
     data.files.forEach((file, idx) => {
@@ -61,7 +62,9 @@ function renderContent(data) {
         symbol = '🖼️';
       }
       const indexAttr = file.file_type === 'music' ? ` data-index="${currentMusicFiles.length - 1}"` : '';
-      contentHTML += `<li class="file-item">
+      // preserve currently-playing class during reloads
+      const isCurrentlyPlaying = file.file_type === 'music' && currentMusicIndex === currentMusicFiles.length - 1 ? ' currently-playing' : '';
+      contentHTML += `<li class="file-item ${isCurrentlyPlaying}">
                 <a href="#" class="play-file"${indexAttr} data-url="${file.path}" data-file-type="${file.file_type}">${symbol} ${file.name.replace('.mp3', '')}</a>`;
       if (file.has_transcript) {
         contentHTML += `<a href="#" class="show-transcript" data-url="${file.transcript_url}" title="Show Transcript">&#128196;</a>`;
@@ -125,14 +128,16 @@ function renderContent(data) {
 function loadDirectory(subpath) {
   const encodedPath = encodeSubpath(subpath);
   const apiUrl = '/api/path/' + encodedPath;
-  fetch(apiUrl)
+  return fetch(apiUrl)
     .then(response => response.json())
     .then(data => {
       renderContent(data);
+      return data; // return data for further chaining
     })
     .catch(error => {
       console.error('Error loading directory:', error);
-      document.getElementById('content').innerHTML = '<p>Error loading directory!</p><p>'+error+'</p>';
+      document.getElementById('content').innerHTML = `<p>Error loading directory!</p><p>${error}</p>`;
+      throw error; // Propagate the error
     });
 }
 
@@ -144,10 +149,10 @@ function preload_audio() {
     const nextMediaUrl = '/media/' + nextFile.path;
     // Use a HEAD request so that the backend reads and caches the file without returning the full content.
     fetch(nextMediaUrl, { method: 'HEAD' })
-      .then(response => {
-        console.log('Backend diskcache initiated for next file:', nextFile.path);
-      })
-      .catch(error => console.error('Error initiating backend diskcache for next file:', error));
+      // .then(response => {
+      //   console.log('Backend diskcache initiated for next file:', nextFile.path);
+      // })
+      // .catch(error => console.error('Error initiating backend diskcache for next file:', error));
   }
 }
 
@@ -340,31 +345,33 @@ window.addEventListener('popstate', function (event) {
 let isReloadButtonVisible = true; // Boolean to track the visibility of the reload button.
 
 function reloadDirectory() {
-  if (!isReloadButtonVisible) return; // Exit if the reload button is hidden.
+  if (!isReloadButtonVisible) return Promise.resolve();
 
-  // Extract the current path from the URL, similar to your initial load code.
+  // Extract the current path from the URL.
   let currentSubpath = '';
   if (window.location.pathname.indexOf('/path/') === 0) {
-    currentSubpath = window.location.pathname.substring(6); // Remove "/path/"
+    currentSubpath = window.location.pathname.substring(6);
   }
-  loadDirectory(currentSubpath);
+  
+  // Return the promise so that we can chain actions after the directory has reloaded.
+  return loadDirectory(currentSubpath)
+    .then(() => {
+      // Animate the reload button as before.
+      const reloadBtn = document.querySelector('#reload-button');
+      const reloadBtnSVG = document.querySelector('#reload-button svg');
 
-  const reloadBtn = document.querySelector('#reload-button');
-  const reloadBtnSVG = document.querySelector('#reload-button svg');
+      void reloadBtnSVG.offsetWidth; // Force reflow to reset the animation
+      reloadBtnSVG.classList.add("rotate");
+      isReloadButtonVisible = false;
 
-  // Force reflow to reset the animation
-  void reloadBtnSVG.offsetWidth;
-  reloadBtnSVG.classList.add("rotate");
-  isReloadButtonVisible = false;
-
-  // Gradually fade back in after 10 seconds
-  setTimeout(() => {
-    reloadBtnSVG.classList.remove("rotate");
-    reloadBtn.style.transition = 'opacity 0.5s ease';
-    reloadBtn.style.opacity = '1';
-    reloadBtn.style.pointer = 'cursor';
-    isReloadButtonVisible = true;
-  }, 10000);
+      setTimeout(() => {
+        reloadBtnSVG.classList.remove("rotate");
+        reloadBtn.style.transition = 'opacity 0.5s ease';
+        reloadBtn.style.opacity = '1';
+        reloadBtn.style.pointer = 'cursor';
+        isReloadButtonVisible = true;
+      }, 10000);
+    });
 }
 
 
@@ -404,17 +411,29 @@ if ('mediaSession' in navigator) {
   });
 }
 
-// auto-play on audio 'ended' event logic
 document.getElementById('globalAudio').addEventListener('ended', () => {
-  // Check if there's a next file in the array.
-  if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
-    const nextFile = currentMusicFiles[currentMusicIndex + 1];
-    // Find the corresponding play link (or directly trigger playback).
-    const nextLink = document.querySelector(`.play-file[data-url="${nextFile.path}"]`);
-    if (nextLink) {
-      nextLink.click();
+  // Save the current track's path (if any)
+  const currentTrackPath = currentMusicFiles[currentMusicIndex] ? currentMusicFiles[currentMusicIndex].path : null;
+  
+  reloadDirectory().then(() => {
+    
+    // If we had a track playing, try to find it in the updated list.
+    if (currentTrackPath) {
+      const newIndex = currentMusicFiles.findIndex(file => file.path === currentTrackPath);
+      currentMusicIndex = newIndex;
     }
-  }
+    
+    // Now, if there's a next track, auto-play it.
+    if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
+      const nextFile = currentMusicFiles[currentMusicIndex + 1];
+      const nextLink = document.querySelector(`.play-file[data-url="${nextFile.path}"]`);
+      if (nextLink) {
+        nextLink.click();
+      }
+    }
+  }).catch(error => {
+    console.error('Error during reload:', error);
+  });
 });
 
 document.addEventListener("DOMContentLoaded", function() {

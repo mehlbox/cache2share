@@ -1,12 +1,16 @@
-const cacheName = 'gottesdienste-v1.1';
+const cacheName = 'gottesdienste-v1.2';
 const assets = [
   '/',
-  '/static/styles.css',
-  '/static/gallery.css',
+  '/static/app.css',
   '/static/app.js',
+  '/static/gallery.css',
   '/static/gallery.js',
+  '/static/audioplayer.css',
+  '/static/audioplayer.js',
   '/static/icons/logo-192x192.png',
-  '/static/icons/logo-512x512.png'
+  '/static/icons/logo-512x512.png',
+  '/static/logo.png',
+  '/static/logoW.png'
 ];
 
 self.addEventListener('install', e => {
