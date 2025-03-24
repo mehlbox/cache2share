@@ -226,4 +226,7 @@ footer {
 
 #reload-button svg.rotate {
   animation: rotate-icon 0.5s linear;
+  transition: opacity 1s ease;
+  opacity: 0;
+  cursor: auto;
 }
