@@ -179,7 +179,6 @@ def dashboard():
         WHERE timestamp >= ?
         GROUP BY ip_address
         ORDER BY count DESC
-        LIMIT 1000
     ''', (start.isoformat(),))
     ip_rows = cursor.fetchall()
 

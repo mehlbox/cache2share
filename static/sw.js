@@ -1,4 +1,4 @@
-const cacheName = 'gottesdienste-v1';
+const cacheName = 'gottesdienste-v1.1';
 const assets = [
   '/',
   '/static/styles.css',
