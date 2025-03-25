@@ -25,8 +25,6 @@ function paintFile() {
         if (currentMusicFileElement) {
           currentMusicFileElement.closest('.file-item').classList.add('currently-playing');
         }
-      } else {
-        console.log('Current track not found in the updated list.');
       }
     }
   }
