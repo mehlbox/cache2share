@@ -1,7 +1,7 @@
 services:
   flask-app:
     image: python:3.11-slim
-    container_name: webshare-app
+    container_name: "${CONTAINER_NAME}"
     restart: always
     working_dir: /app
     volumes:
@@ -17,25 +17,27 @@ services:
     environment:
       - FLASK_APP=app.py
       - FLASK_ENV=production
+      - TITLE_SHORT=${TITLE_SHORT}
+      - TITLE_LONG=${TITLE_LONG}
     networks:
       - traefik
     labels:
       - "traefik.enable=true"
 
       # HTTP router (port 80), redirecting to HTTPS
-      - "traefik.http.routers.webshare-app.rule=Host(`app.example.com`)"
-      - "traefik.http.routers.webshare-app.entrypoints=web"
-      - "traefik.http.routers.webshare-app.middlewares=redirect-to-https"
+      - "traefik.http.routers.${CONTAINER_NAME}.rule=${HOST_RULE}"
+      - "traefik.http.routers.${CONTAINER_NAME}.entrypoints=web"
+      - "traefik.http.routers.${CONTAINER_NAME}.middlewares=redirect-to-https"
       - "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https"
 
       # HTTPS router (TLS via Let's Encrypt)
-      - "traefik.http.routers.webshare-app-secure.rule=Host(`app.example.com`)"
-      - "traefik.http.routers.webshare-app-secure.entrypoints=websecure"
-      - "traefik.http.routers.webshare-app-secure.tls=true"
-      - "traefik.http.routers.webshare-app-secure.tls.certresolver=myresolver"
+      - "traefik.http.routers.${CONTAINER_NAME}-secure.rule=${HOST_RULE}"
+      - "traefik.http.routers.${CONTAINER_NAME}-secure.entrypoints=websecure"
+      - "traefik.http.routers.${CONTAINER_NAME}-secure.tls=true"
+      - "traefik.http.routers.${CONTAINER_NAME}-secure.tls.certresolver=myresolver"
 
       # Internal port
-      - "traefik.http.services.webshare-app.loadbalancer.server.port=5000"
+      - "traefik.http.services.${CONTAINER_NAME}.loadbalancer.server.port=5000"
 
     # Production-ready Gunicorn command with eventlet
     command: >

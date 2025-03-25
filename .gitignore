@@ -3,3 +3,4 @@
 /__pycache__
 /access_log.db
 /folder_config.json
+/.env
