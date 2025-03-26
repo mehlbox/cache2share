@@ -300,6 +300,9 @@ document.querySelectorAll('.play-file').forEach(link => {
     } else if (fileType === 'image') {
       // Open the gallery modal for image files.
       openGalleryModal(relUrl);
+    } else {
+      // serve like a download
+      window.location.href = `/media/${relUrl}`;
     }
   });
 });

@@ -76,8 +76,8 @@ def list_directory_contents(directory, subpath):
     transcription_exists = os.path.isdir(transcription_dir)
 
     # Define allowed file extensions.
-    allowed_music_exts = ('.mp3',)
-    allowed_image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
+    music_exts = ('.mp3',)
+    image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
     
     try:
         with os.scandir(directory) as it:
@@ -94,27 +94,31 @@ def list_directory_contents(directory, subpath):
                     directories.append({'name': entry.name, 'path': rel_path.replace(os.sep, '/')})
                 elif entry.is_file(follow_symlinks=False):
                     lower_name = entry.name.lower()
-                    if lower_name.endswith(allowed_music_exts) or lower_name.endswith(allowed_image_exts):
-                        rel_path = os.path.join(subpath, entry.name) if subpath else entry.name
-                        if lower_name.endswith(allowed_music_exts):
-                            file_type = 'music'
-                        else:
-                            file_type = 'image'
-                        file_entry = {'name': entry.name, 'path': rel_path.replace(os.sep, '/'), 'file_type': file_type}
-                        # Only check for transcription if it's a audio file.
-                        if file_type == 'music' and transcription_exists:
-                            base_name = os.path.splitext(entry.name)[0]
-                            transcript_filename = base_name + '.md'
-                            transcript_path = os.path.join(transcription_dir, transcript_filename)
-                            if os.path.isfile(transcript_path):
-                                file_entry['has_transcript'] = True
-                                transcript_rel_path = os.path.join(subpath, "Transkription", transcript_filename) if subpath else os.path.join("Transkription", transcript_filename)
-                                file_entry['transcript_url'] = url_for('get_transcript', subpath=transcript_rel_path.replace(os.sep, '/'))
-                            else:
-                                file_entry['has_transcript'] = False
+
+                    # implement file type filtering here !!!
+                    #if lower_name.endswith(music_exts) or lower_name.endswith(image_exts):
+                    rel_path = os.path.join(subpath, entry.name) if subpath else entry.name
+                    if lower_name.endswith(music_exts):
+                        file_type = 'music'
+                    elif lower_name.endswith(image_exts):
+                        file_type = 'image'
+                    else:
+                        file_type = 'other'
+                    file_entry = {'name': entry.name, 'path': rel_path.replace(os.sep, '/'), 'file_type': file_type}
+                    # Only check for transcription if it's a audio file.
+                    if file_type == 'music' and transcription_exists:
+                        base_name = os.path.splitext(entry.name)[0]
+                        transcript_filename = base_name + '.md'
+                        transcript_path = os.path.join(transcription_dir, transcript_filename)
+                        if os.path.isfile(transcript_path):
+                            file_entry['has_transcript'] = True
+                            transcript_rel_path = os.path.join(subpath, "Transkription", transcript_filename) if subpath else os.path.join("Transkription", transcript_filename)
+                            file_entry['transcript_url'] = url_for('get_transcript', subpath=transcript_rel_path.replace(os.sep, '/'))
                         else:
                             file_entry['has_transcript'] = False
-                        files.append(file_entry)
+                    else:
+                        file_entry['has_transcript'] = False
+                    files.append(file_entry)
     except PermissionError:
         pass
 
@@ -191,10 +195,8 @@ def serve_file(subpath):
     mime, _ = mimetypes.guess_type(full_path)
     mime = mime or 'application/octet-stream'
 
-    if mime and mime.startswith('image/'):
-        pass # do not log access to images
-    
-    else:
+    # logging only for mp3
+    if mime and mime.startswith('audio/mpeg'):
         # HEAD request are coming in to initiate server caching.
         # only log initial hits and not the reload of further file parts
         range_header = request.headers.get('Range')
