@@ -205,10 +205,9 @@ def serve_file(subpath):
         if request.method == 'GET' and (not range_header or (range_header.startswith("bytes=0-") and range_header != "bytes=0-1")):
             ip_address = request.remote_addr
             user_agent = request.headers.get('User-Agent')
-            referrer = request.headers.get('Referer')
             threading.Thread(
                 target=a.log_file_access,
-                args=(full_path, ip_address, user_agent, referrer)
+                args=(subpath, ip_address, user_agent, session['device_id'])
             ).start()
 
     # Check cache first (using diskcache)

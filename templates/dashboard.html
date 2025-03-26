@@ -58,7 +58,7 @@
         <div class="card text-white bg-warning">
           <div class="card-body">
             <h5 class="card-title">eindeutige Nutzer</h5>
-            <p class="card-text">{{ unique_ips }}</p>
+            <p class="card-text">{{ unique_user }}</p>
           </div>
         </div>
       </div>
@@ -93,12 +93,12 @@
           </div>
         </div>
       </div>
-      <!-- Referrer Distribution Chart -->
+      <!-- Folder Distribution Chart -->
       <div class="col-md-6 mb-4">
         <div class="card">
           <div class="card-body">
             <h5 class="card-title">Verteilung auf Ordner</h5>
-            <canvas id="referrerChart"></canvas>
+            <canvas id="folderChart"></canvas>
           </div>
         </div>
       </div>
@@ -174,7 +174,7 @@
     const topFilesData = {{ top_files_data|tojson }};
     // Note: user_agent_data now contains 'device' and 'count'
     const userAgentData = {{ user_agent_data|tojson }};
-    const referrerData = {{ referrer_data|tojson }};
+    const folderData = {{ folder_data|tojson }};
 
     // Access Trend Chart - Line Chart
     const ctxTrend = document.getElementById('accessTrendChart').getContext('2d');
@@ -235,14 +235,14 @@
       options: { responsive: true }
     });
 
-    // Referrer Distribution - Pie Chart (with shortened referrers)
-    const ctxReferrer = document.getElementById('referrerChart').getContext('2d');
-    new Chart(ctxReferrer, {
+    // folder Distribution - Pie Chart (with shortened folders)
+    const ctxfolder = document.getElementById('folderChart').getContext('2d');
+    new Chart(ctxfolder, {
       type: 'pie',
       data: {
-        labels: referrerData.map(item => item.referrer),
+        labels: folderData.map(item => item.folder),
         datasets: [{
-          data: referrerData.map(item => item.count)
+          data: folderData.map(item => item.count)
         }]
       },
       options: { responsive: true }
