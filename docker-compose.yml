@@ -53,8 +53,7 @@ services:
             gunicorn --worker-class eventlet -w 1 -b 0.0.0.0:5000 app:app"
 
   postgres:
-    image: postgres:15
-    container_name: "${CONTAINER_NAME}-db"
+    image: postgres:17
     restart: always
     environment:
       POSTGRES_USER: ${DB_USER:?}

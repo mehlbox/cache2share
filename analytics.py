@@ -81,12 +81,14 @@ def get_device_type(user_agent):
 
 # Logging function that uses the singleton connection.
 def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached):
+    global file_access_temp
     timestamp = datetime.now()  # Use datetime object directly
     with log_db.connection.cursor() as cursor:
         cursor.execute('''
             INSERT INTO file_access_log (timestamp, rel_path, filesize, mime, ip_address, user_agent, device_id, cached)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         ''', (timestamp, rel_path, filesize, mime, ip_address, user_agent, device_id, cached))
+    file_access_temp.insert(0, [timestamp, rel_path, filesize, mime, ip_address, user_agent, device_id, cached])
     return timestamp.isoformat()
 
 def return_file_access():
