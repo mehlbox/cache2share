@@ -36,6 +36,25 @@ class Database(metaclass=SingletonMeta):
                                            port=self.port)
         # Enable autocommit so we don't have to call commit() after every transaction.
         self.connection.autocommit = True
+        
+        self.init_log_db()
+
+    # Function to initialize the database.
+    def init_log_db(self):
+        with self.connection.cursor() as cursor:
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS file_access_log (
+                    id SERIAL PRIMARY KEY,
+                    timestamp TIMESTAMP,
+                    rel_path TEXT,
+                    filesize BIGINT,
+                    mime TEXT,
+                    ip_address TEXT,
+                    user_agent TEXT,
+                    device_id TEXT,
+                    cached BOOLEAN
+                )
+            ''')
 
 # Create a global database instance.
 log_db = Database()
@@ -63,23 +82,6 @@ def get_device_type(user_agent):
         return 'Linux'
     else:
         return 'Other'
-
-# Function to initialize the database.
-def init_log_db():
-    with log_db.connection.cursor() as cursor:
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS file_access_log (
-                id SERIAL PRIMARY KEY,
-                timestamp TIMESTAMP,
-                rel_path TEXT,
-                filesize BIGINT,
-                mime TEXT,
-                ip_address TEXT,
-                user_agent TEXT,
-                device_id TEXT,
-                cached BOOLEAN
-            )
-        ''')
 
 # Logging function that uses the singleton connection.
 def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached):
@@ -261,5 +263,3 @@ def dashboard():
                            unique_user=unique_user,
                            timeframe_data=timeframe_data)
 
-if __name__ == '__main__':
-    init_log_db()

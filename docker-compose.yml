@@ -1,7 +1,7 @@
 services:
   flask-app:
     image: python:3.11-slim
-    container_name: "${CONTAINER_NAME}.web"
+    container_name: ${CONTAINER_NAME}
     restart: always
     working_dir: /app
     volumes:
@@ -19,7 +19,7 @@ services:
       - FLASK_ENV=production
       - TITLE_SHORT=${TITLE_SHORT}
       - TITLE_LONG=${TITLE_LONG}
-      - DB_HOST=postgres
+      - DB_HOST=${CONTAINER_NAME}.sql
       - DB_PORT=5432
       - DB_USER=${POSTGRES_USER}
       - DB_PASSWORD=${POSTGRES_PASSWORD}
@@ -54,7 +54,7 @@ services:
 
   postgres:
     image: postgres:15
-    container_name: "${CONTAINER_NAME}.postgres"
+    container_name: "${CONTAINER_NAME}.sql"
     restart: always
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
