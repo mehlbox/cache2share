@@ -269,10 +269,7 @@ def serve_file(subpath):
         logging = True
 
     if logging:
-        threading.Thread(
-            target=a.log_file_access,
-            args=(subpath, filesize, mime, ip_address, user_agent, session['device_id'], bool(cached), )
-        ).start()
+        a.log_file_access(subpath, filesize, mime, ip_address, user_agent, session['device_id'], bool(cached))
 
     return response
 

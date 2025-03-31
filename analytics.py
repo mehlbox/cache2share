@@ -9,16 +9,13 @@ import psycopg2
 
 file_access_temp = []
 
-# Thread-safe singleton metaclass.
+# singleton metaclass.
 class SingletonMeta(type):
     _instances = {}
-    _lock = threading.Lock()  # Ensures thread safety.
-
     def __call__(cls, *args, **kwargs):
-        with cls._lock:
-            if cls not in cls._instances:
-                instance = super().__call__(*args, **kwargs)
-                cls._instances[cls] = instance
+        if cls not in cls._instances:
+            instance = super().__call__(*args, **kwargs)
+            cls._instances[cls] = instance
         return cls._instances[cls]
 
 # Database class that only handles the connection.
