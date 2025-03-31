@@ -7,52 +7,41 @@ import psycopg2
 
 file_access_temp = []
 
-# singleton metaclass.
-class SingletonMeta(type):
-    _instances = {}
-    def __call__(cls, *args, **kwargs):
-        if cls not in cls._instances:
-            instance = super().__call__(*args, **kwargs)
-            cls._instances[cls] = instance
-        return cls._instances[cls]
+dbname     = os.environ.get('DB_NAME')
+user       = os.environ.get('DB_USER')
+password   = os.environ.get('DB_PASSWORD')
+host       = os.environ.get('DB_HOST')
+port       = int(os.environ.get('DB_PORT', 5432))
 
-# Database class that only handles the connection.
-class Database(metaclass=SingletonMeta):
-    def __init__(self):
-        self.dbname     = os.environ.get('DB_NAME')
-        self.user       = os.environ.get('DB_USER')
-        self.password   = os.environ.get('DB_PASSWORD')
-        self.host       = os.environ.get('DB_HOST')
-        self.port       = int(os.environ.get('DB_PORT', 5432))
-        
-        self.connection = psycopg2.connect(dbname=self.dbname,
-                                           user=self.user,
-                                           password=self.password,
-                                           host=self.host,
-                                           port=self.port)
-        # Enable autocommit
-        self.connection.autocommit = True
-        
-        self.init_log_db()
+connection = psycopg2.connect(dbname=dbname,
+                                user=user,
+                                password=password,
+                                host=host,
+                                port=port
+                                )
+# Enable autocommit
+connection.autocommit = True
+log_db = connection
 
-    # Function to initialize the database.
-    def init_log_db(self):
-        with self.connection.cursor() as cursor:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS file_access_log (
-                    id SERIAL PRIMARY KEY,
-                    timestamp TIMESTAMP,
-                    rel_path TEXT,
-                    filesize BIGINT,
-                    mime TEXT,
-                    ip_address TEXT,
-                    user_agent TEXT,
-                    device_id TEXT,
-                    cached BOOLEAN
-                )
-            ''')
-            
-log_db = Database()
+# Function to initialize the database.
+def init_log_db():
+    with log_db.cursor() as cursor:
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS file_access_log (
+                id SERIAL PRIMARY KEY,
+                timestamp TIMESTAMP,
+                rel_path TEXT,
+                filesize BIGINT,
+                mime TEXT,
+                ip_address TEXT,
+                user_agent TEXT,
+                device_id TEXT,
+                cached BOOLEAN
+            )
+        ''')
+
+init_log_db()
+
 
 
 def lookup_location(ip, reader):
@@ -88,7 +77,7 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
             INSERT INTO file_access_log (timestamp, rel_path, filesize, mime, ip_address, user_agent, device_id, cached)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         ''', (timestamp, rel_path, filesize, mime, ip_address, user_agent, device_id, cached))
-    file_access_temp.insert(0, [timestamp, rel_path, filesize, mime, ip_address, user_agent, device_id, cached])
+    file_access_temp.insert(0, [timestamp.isoformat(), rel_path, filesize, mime, ip_address, user_agent, device_id, cached])
     return timestamp.isoformat()
 
 def return_file_access():
