@@ -19,15 +19,8 @@ services:
       - FLASK_ENV=production
       - TITLE_SHORT=${TITLE_SHORT}
       - TITLE_LONG=${TITLE_LONG}
-      - DB_HOST=postgres-db
-      - DB_USER=${DB_USER}
-      - DB_PASSWORD=${DB_PASSWORD}
-      - DB_NAME=${DB_NAME}
-    depends_on:
-      - "postgres"
     networks:
       - traefik
-      - internal
     labels:
       - "traefik.enable=true"
 
@@ -51,22 +44,7 @@ services:
       sh -c "pip install -r requirements.txt &&
             gunicorn --worker-class eventlet -w 1 -b 0.0.0.0:5000 app:app"
 
-  postgres:
-    image: postgres:17
-    restart: always
-    environment:
-      POSTGRES_USER: ${DB_USER:?}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
-      POSTGRES_DB: ${DB_NAME:?}
-    volumes:
-      - ./postgres_data:/var/lib/postgresql/data
-    networks:
-      internal:
-        aliases:
-          - postgres-db
 
 networks:
   traefik:
     external: true
-  internal:
-    internal: true
