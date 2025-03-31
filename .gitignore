@@ -1,5 +1,10 @@
 /venv
 /filecache
+/filecache_audio
+/filecache_image
+/filecache_video
+/filecache_other
+/instance
 /__pycache__
 /access_log.db
 /folder_config.json
