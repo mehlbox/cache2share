@@ -6,3 +6,4 @@ diskcache
 geoip2
 gunicorn
 eventlet
+psycopg2-binary

@@ -4,6 +4,7 @@
 /filecache_image
 /filecache_video
 /filecache_other
+/postgres_data
 /instance
 /__pycache__
 /access_log.db
