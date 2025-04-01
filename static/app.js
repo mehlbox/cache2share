@@ -161,11 +161,12 @@ function preload_audio() {
     const nextFile = currentMusicFiles[currentMusicIndex + 1];
     const nextMediaUrl = '/media/' + nextFile.path;
     // Use a HEAD request so that the backend reads and caches the file without returning the full content.
-    fetch(nextMediaUrl, { method: 'HEAD' })
-      // .then(response => {
-      //   console.log('Backend diskcache initiated for next file:', nextFile.path);
-      // })
-      // .catch(error => console.error('Error initiating backend diskcache for next file:', error));
+    fetch(nextMediaUrl, {
+      method: 'HEAD',
+      headers: {
+        'X-Cache-Request': 'true'
+      }
+    });
   }
 }
 
