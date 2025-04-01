@@ -328,6 +328,16 @@ def dashboard():
         cursor = log_db.execute(query, params_for_filter)
         unique_user = cursor.fetchone()[0]
 
+    # Percentage of cached calls
+    query = f'''
+        SELECT (CAST(SUM(CASE WHEN cached = 1 THEN 1 ELSE 0 END) AS FLOAT) / COUNT(*)) * 100
+        FROM file_access_log
+        WHERE timestamp >= ? {filetype_filter_sql}
+    '''
+    with log_db:
+        cursor = log_db.execute(query, params_for_filter)
+        cached_percentage = cursor.fetchone()[0]
+
     # 8. Process location data with GeoIP2
     reader = geoip2.database.Reader('GeoLite2-City.mmdb')
     location_data_dict = {}
@@ -358,5 +368,6 @@ def dashboard():
         total_accesses=total_accesses,
         unique_files=unique_files,
         unique_user=unique_user,
+        cached_percentage=f"{cached_percentage:.2f}",
         timeframe_data=timeframe_data
     )

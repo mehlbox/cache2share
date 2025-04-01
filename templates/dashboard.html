@@ -38,7 +38,7 @@
 
     <!-- Summary Cards -->
     <div class="row mb-4">
-      <div class="col-md-4">
+      <div class="col-md-3">
         <div class="card text-white bg-info">
           <div class="card-body">
             <h5 class="card-title">Alle Downloads</h5>
@@ -46,7 +46,7 @@
           </div>
         </div>
       </div>
-      <div class="col-md-4">
+      <div class="col-md-3">
         <div class="card text-white bg-success">
           <div class="card-body">
             <h5 class="card-title">eindeutige Dateien</h5>
@@ -54,11 +54,19 @@
           </div>
         </div>
       </div>
-      <div class="col-md-4">
+      <div class="col-md-3">
         <div class="card text-white bg-warning">
           <div class="card-body">
             <h5 class="card-title">eindeutige Nutzer</h5>
             <p class="card-text">{{ unique_user }}</p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="card text-white bg-secondary">
+          <div class="card-body">
+            <h5 class="card-title">beschleunigte Downloads</h5>
+            <p class="card-text">{{ cached_percentage }} %</p>
           </div>
         </div>
       </div>
@@ -171,7 +179,6 @@
   <script>
     // Data passed from the backend as JSON
     const distinctDeviceData = {{ distinct_device_data|tojson }};
-    // Replace topFilesData usage with timeframeData for this chart
     const timeframeData = {{ timeframe_data|tojson }};
     const userAgentData = {{ user_agent_data|tojson }};
     const folderData = {{ folder_data|tojson }};
