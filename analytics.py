@@ -316,7 +316,6 @@ def dashboard():
     location_data = location_data[:20]
 
     # Convert the top-files rows to a list of dictionaries
-    # (just for consistency in passing to template).
     rows = [dict(rel_path=r[0], access_count=r[1]) for r in rows]
 
     return render_template(
