@@ -30,12 +30,41 @@
       <a href="{{ url_for('dashboard') }}" class="btn btn-primary mt-1">Auswertung</a>
     </div>
     <div class="mb-3">
-      <a href="{{ url_for('dashboard', timeframe='last24hours') }}" class="btn btn-secondary btn-sm mt-1">Last 24 Hours</a>
-      <a href="{{ url_for('dashboard', timeframe='7days') }}" class="btn btn-secondary btn-sm mt-1">Last 7 Days</a>
-      <a href="{{ url_for('dashboard', timeframe='30days') }}" class="btn btn-secondary btn-sm mt-1">Last 30 Days</a>
-      <a href="{{ url_for('dashboard', timeframe='365days') }}" class="btn btn-secondary btn-sm mt-1">Last 365 Days</a>
+      <a href="{{ url_for('dashboard', timeframe='last24hours') }}" 
+          class="btn btn-sm mt-1 {% if session['timeframe'] == 'last24hours' %}btn-warning{% else %}btn-secondary{% endif %}">
+        Last 24 Hours
+      </a>
+      <a href="{{ url_for('dashboard', timeframe='7days') }}" 
+          class="btn btn-sm mt-1 {% if session['timeframe'] == '7days' %}btn-warning{% else %}btn-secondary{% endif %}">
+        Last 7 Days
+      </a>
+      <a href="{{ url_for('dashboard', timeframe='30days') }}" 
+          class="btn btn-sm mt-1 {% if session['timeframe'] == '30days' %}btn-warning{% else %}btn-secondary{% endif %}">
+        Last 30 Days
+      </a>
+      <a href="{{ url_for('dashboard', timeframe='365days') }}" 
+          class="btn btn-sm mt-1 {% if session['timeframe'] == '365days' %}btn-warning{% else %}btn-secondary{% endif %}">
+        Last 365 Days
+      </a>
     </div>
-
+    <div class="mb-3">
+      <a href="{{ url_for('dashboard', filetype='audio') }}" 
+          class="btn btn-sm mt-1 {% if session['filetype'] == 'audio' %}btn-warning{% else %}btn-secondary{% endif %}">
+        Audio
+      </a>
+      <a href="{{ url_for('dashboard', filetype='video') }}" 
+          class="btn btn-sm mt-1 {% if session['filetype'] == 'video' %}btn-warning{% else %}btn-secondary{% endif %}">
+        Video
+      </a>
+      <a href="{{ url_for('dashboard', filetype='photo') }}" 
+          class="btn btn-sm mt-1 {% if session['filetype'] == 'photo' %}btn-warning{% else %}btn-secondary{% endif %}">
+        Photo
+      </a>
+      <a href="{{ url_for('dashboard', filetype='other') }}" 
+          class="btn btn-sm mt-1 {% if session['filetype'] == 'other' %}btn-warning{% else %}btn-secondary{% endif %}">
+        Other
+      </a>   
+    </div>
     <!-- Summary Cards -->
     <div class="row mb-4">
       <div class="col-md-3">
