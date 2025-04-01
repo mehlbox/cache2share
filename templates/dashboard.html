@@ -70,8 +70,8 @@
       <div class="col-md-6 mb-4">
         <div class="card">
           <div class="card-body">
-            <h5 class="card-title">Downloads</h5>
-            <canvas id="accessTrendChart"></canvas>
+            <h5 class="card-title">eindeutige Nutzer nach Zeit</h5>
+            <canvas id="distinctDeviceChart"></canvas>
           </div>
         </div>
       </div>
@@ -80,7 +80,7 @@
         <div class="card">
           <div class="card-body">
             <h5 class="card-title">Downloads nach Zeit</h5>
-            <canvas id="timeframeChart"></canvas>
+            <canvas id="downloadTimeframeChart"></canvas>
           </div>
         </div>
       </div>
@@ -170,7 +170,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script>
     // Data passed from the backend as JSON
-    const dailyAccessData = {{ daily_access_data|tojson }};
+    const distinctDeviceData = {{ distinct_device_data|tojson }};
     // Replace topFilesData usage with timeframeData for this chart
     const timeframeData = {{ timeframe_data|tojson }};
     const userAgentData = {{ user_agent_data|tojson }};
@@ -206,31 +206,36 @@
       }
     });
     
-    // Access Trend Chart - Line Chart
-    const ctxTrend = document.getElementById('accessTrendChart').getContext('2d');
-    new Chart(ctxTrend, {
-      type: 'line',
+    // Distinct Device Chart
+    const ctxDistinctDevice = document.getElementById('distinctDeviceChart').getContext('2d');
+    new Chart(ctxDistinctDevice, {
+      type: 'bar',
       data: {
-        labels: dailyAccessData.map(item => item.date),
+        labels: shiftedLabels,
         datasets: [{
-          label: 'Download Count',
-          data: dailyAccessData.map(item => item.count),
-          borderWidth: 2,
-          fill: true
+          label: 'Device Count',
+          data: distinctDeviceData.map(item => item.count),
+          borderWidth: 2
         }]
       },
       options: {
         responsive: true,
-        plugins: { legend: { position: 'top' } },
+        plugins: { legend: { display: false } },
         scales: {
-          x: { title: { display: true, text: 'Datum' } },
-          y: { title: { display: true, text: 'Download Count' } }
+          x: { title: { display: true, text: 'Time Range' } },
+          y: { 
+            title: { display: true, text: 'Device Count' },
+            beginAtZero: true,
+            ticks: {
+              stepSize: 1
+            }
+          }
         }
       }
     });
 
     // Timeframe Breakdown Chart - Bar Chart (for "today" timeframe)
-    const ctxTimeframe = document.getElementById('timeframeChart').getContext('2d');
+    const ctxTimeframe = document.getElementById('downloadTimeframeChart').getContext('2d');
     new Chart(ctxTimeframe, {
       type: 'bar',
       data: {
@@ -238,15 +243,21 @@
         datasets: [{
           label: 'Download Count',
           data: timeframeData.map(item => item.count),
-          borderWidth: 1
+          borderWidth: 2
         }]
       },
       options: {
         responsive: true,
         plugins: { legend: { display: false } },
         scales: {
-          x: { title: { display: true, text: 'Local Time Range' } },
-          y: { title: { display: true, text: 'Download Count' } }
+          x: { title: { display: true, text: 'Time Range' } },
+          y: { 
+            title: { display: true, text: 'Download Count' },
+            beginAtZero: true,
+            ticks: {
+              stepSize: 1
+            }
+          }
         }
       }
     });
