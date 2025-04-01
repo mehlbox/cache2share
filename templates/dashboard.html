@@ -30,7 +30,7 @@
       <a href="{{ url_for('dashboard') }}" class="btn btn-primary mt-1">Auswertung</a>
     </div>
     <div class="mb-3">
-      <a href="{{ url_for('dashboard', timeframe='today') }}" class="btn btn-secondary btn-sm mt-1">Today</a>
+      <a href="{{ url_for('dashboard', timeframe='last24hours') }}" class="btn btn-secondary btn-sm mt-1">Last 24 Hours</a>
       <a href="{{ url_for('dashboard', timeframe='7days') }}" class="btn btn-secondary btn-sm mt-1">Last 7 Days</a>
       <a href="{{ url_for('dashboard', timeframe='30days') }}" class="btn btn-secondary btn-sm mt-1">Last 30 Days</a>
       <a href="{{ url_for('dashboard', timeframe='365days') }}" class="btn btn-secondary btn-sm mt-1">Last 365 Days</a>
@@ -177,10 +177,10 @@
     const folderData = {{ folder_data|tojson }};
 
     // shift the labels to local time zone
-    const timeframe = "{{ timeframe }}"; // e.g., 'today', '7days', '30days', or '365days'
+    const timeframe = "{{ timeframe }}"; // e.g., 'last24hours', '7days', '30days', or '365days'
     const shiftedLabels = timeframeData.map(item => {
-      if (timeframe === 'today') {
-        // For "today", the bucket is an hour in UTC (e.g., "14")
+      if (timeframe === 'last24hours') {
+        // For 'last24hours', the bucket is an hour in UTC (e.g., "14")
         const utcHour = parseInt(item.bucket, 10);
         const now = new Date();
         // Create Date objects for the start and end of the hour in UTC
@@ -234,7 +234,7 @@
       }
     });
 
-    // Timeframe Breakdown Chart - Bar Chart (for "today" timeframe)
+    // Timeframe Breakdown Chart - Bar Chart (for 'last24hours' timeframe)
     const ctxTimeframe = document.getElementById('downloadTimeframeChart').getContext('2d');
     new Chart(ctxTimeframe, {
       type: 'bar',
