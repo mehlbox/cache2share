@@ -4,7 +4,6 @@ from PIL import Image
 import io
 from functools import wraps
 import mimetypes
-import sqlite3
 from datetime import datetime, date, timedelta
 import diskcache
 import threading
@@ -15,12 +14,15 @@ import geoip2.database
 from functools import lru_cache
 from urllib.parse import urlparse, unquote
 from werkzeug.middleware.proxy_fix import ProxyFix
-
+import re
 
 import auth
 import analytics as a
 
-cache = diskcache.Cache('./filecache', size_limit= 48 * 1024**3)  # 48 GB limit
+cache_audio = diskcache.Cache('./filecache_audio', size_limit= 48 * 1024**3)  # 48 GB limit
+cache_image = diskcache.Cache('./filecache_image', size_limit= 48 * 1024**3)  # 48 GB limit
+cache_video = diskcache.Cache('./filecache_video', size_limit= 48 * 1024**3)  # 48 GB limit
+cache_other = diskcache.Cache('./filecache_other', size_limit= 48 * 1024**3)  # 48 GB limit
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
@@ -36,7 +38,17 @@ app.add_url_rule('/connections', view_func=a.connections)
 app.add_url_rule('/mylinks', view_func=auth.mylinks)
 app.add_url_rule('/remove_secret', view_func=auth.remove_secret, methods=['POST'])
 
-socketio = SocketIO(app, async_mode='eventlet')
+# Grab the HOST_RULE environment variable
+host_rule = os.getenv("HOST_RULE", "")
+# Use a regex to extract domain names between backticks in patterns like Host(`something`)
+pattern = r"Host\(`([^`]+)`\)"
+allowed_domains = re.findall(pattern, host_rule)
+
+socketio = SocketIO(
+    app,
+    async_mode='eventlet',
+    cors_allowed_origins=allowed_domains
+)
 background_thread_running = False
 
 # Global variables to track the number of connected clients and the background thread
@@ -76,8 +88,8 @@ def list_directory_contents(directory, subpath):
     transcription_exists = os.path.isdir(transcription_dir)
 
     # Define allowed file extensions.
-    allowed_music_exts = ('.mp3',)
-    allowed_image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
+    music_exts = ('.mp3',)
+    image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
     
     try:
         with os.scandir(directory) as it:
@@ -94,27 +106,31 @@ def list_directory_contents(directory, subpath):
                     directories.append({'name': entry.name, 'path': rel_path.replace(os.sep, '/')})
                 elif entry.is_file(follow_symlinks=False):
                     lower_name = entry.name.lower()
-                    if lower_name.endswith(allowed_music_exts) or lower_name.endswith(allowed_image_exts):
-                        rel_path = os.path.join(subpath, entry.name) if subpath else entry.name
-                        if lower_name.endswith(allowed_music_exts):
-                            file_type = 'music'
-                        else:
-                            file_type = 'image'
-                        file_entry = {'name': entry.name, 'path': rel_path.replace(os.sep, '/'), 'file_type': file_type}
-                        # Only check for transcription if it's a audio file.
-                        if file_type == 'music' and transcription_exists:
-                            base_name = os.path.splitext(entry.name)[0]
-                            transcript_filename = base_name + '.md'
-                            transcript_path = os.path.join(transcription_dir, transcript_filename)
-                            if os.path.isfile(transcript_path):
-                                file_entry['has_transcript'] = True
-                                transcript_rel_path = os.path.join(subpath, "Transkription", transcript_filename) if subpath else os.path.join("Transkription", transcript_filename)
-                                file_entry['transcript_url'] = url_for('get_transcript', subpath=transcript_rel_path.replace(os.sep, '/'))
-                            else:
-                                file_entry['has_transcript'] = False
+
+                    # implement file type filtering here !!!
+                    #if lower_name.endswith(music_exts) or lower_name.endswith(image_exts):
+                    rel_path = os.path.join(subpath, entry.name) if subpath else entry.name
+                    if lower_name.endswith(music_exts):
+                        file_type = 'music'
+                    elif lower_name.endswith(image_exts):
+                        file_type = 'image'
+                    else:
+                        file_type = 'other'
+                    file_entry = {'name': entry.name, 'path': rel_path.replace(os.sep, '/'), 'file_type': file_type}
+                    # Only check for transcription if it's a audio file.
+                    if file_type == 'music' and transcription_exists:
+                        base_name = os.path.splitext(entry.name)[0]
+                        transcript_filename = base_name + '.md'
+                        transcript_path = os.path.join(transcription_dir, transcript_filename)
+                        if os.path.isfile(transcript_path):
+                            file_entry['has_transcript'] = True
+                            transcript_rel_path = os.path.join(subpath, "Transkription", transcript_filename) if subpath else os.path.join("Transkription", transcript_filename)
+                            file_entry['transcript_url'] = url_for('get_transcript', subpath=transcript_rel_path.replace(os.sep, '/'))
                         else:
                             file_entry['has_transcript'] = False
-                        files.append(file_entry)
+                    else:
+                        file_entry['has_transcript'] = False
+                    files.append(file_entry)
     except PermissionError:
         pass
 
@@ -179,7 +195,7 @@ def api_browse(subpath):
 
 @app.route("/media/<path:subpath>")
 @auth.require_secret
-def serve_file(subpath):   
+def serve_file(subpath):               
     root, *relative_parts = subpath.split('/')
     base_path = session['folders'][root]
     full_path = os.path.join(base_path, *relative_parts)
@@ -190,43 +206,48 @@ def serve_file(subpath):
 
     mime, _ = mimetypes.guess_type(full_path)
     mime = mime or 'application/octet-stream'
-
-    if mime and mime.startswith('image/'):
-        pass # do not log access to images
-    
-    else:
-        # HEAD request are coming in to initiate server caching.
-        # only log initial hits and not the reload of further file parts
-        range_header = request.headers.get('Range')
-        # only request with starting from the beginning of the file will be tracked
-        #                              no range -> full file                                                   not just the first byte
-        if request.method == 'GET' and (not range_header or (range_header.startswith("bytes=0-") and range_header != "bytes=0-1")):
-            ip_address = request.remote_addr
-            user_agent = request.headers.get('User-Agent')
-            referrer = request.headers.get('Referer')
-            threading.Thread(
-                target=a.log_file_access,
-                args=(full_path, ip_address, user_agent, referrer)
-            ).start()
+    range_header = request.headers.get('Range')
+    ip_address = request.remote_addr
+    user_agent = request.headers.get('User-Agent')
 
     # Check cache first (using diskcache)
     response = None
+    
+    # determine the cache to use based on the file type
+    if mime and mime.startswith('audio/'):
+        cache = cache_audio
+    elif mime and mime.startswith('image/'):
+        cache = cache_image
+    elif mime and mime.startswith('video/'):
+        cache = cache_video
+    else:
+        cache = cache_other
+        
+    # Check if the file is already cached
     cached = cache.get(subpath)
     if cached:
         cached_file_bytes, mime = cached
         cached_file = io.BytesIO(cached_file_bytes)
+        filesize = len(cached_file.getbuffer())
         response = send_file(cached_file, mimetype=mime)
     else:
         if mime and mime.startswith('image/'):
             # Image processing branch (with caching)
             try:
                 with Image.open(full_path) as img:
-                    img.thumbnail((1200, 1200))
-                    img_bytes = io.BytesIO()
-                    img.save(img_bytes, format='PNG', quality=85)
-                    img_bytes = img_bytes.getvalue()
-                    cache.set(subpath, (img_bytes, mime))
-                    response = send_file(io.BytesIO(img_bytes), mimetype=mime, conditional=True)
+                    img.thumbnail((1920, 1920))
+                    if img.mode in ("RGBA", "P"):
+                        img = img.convert("RGB")
+                    output_format = 'JPEG'
+                    output_mime = 'image/jpeg'
+                    save_kwargs = {'quality': 85}
+
+                    img_bytes_io = io.BytesIO()
+                    filesize = len(img_bytes_io.getbuffer())
+                    img.save(img_bytes_io, format=output_format, **save_kwargs)
+                    thumb_bytes = img_bytes_io.getvalue()
+                    cache.set(subpath, (thumb_bytes, output_mime))
+                    response = send_file(io.BytesIO(thumb_bytes), mimetype=output_mime, conditional=True)
             except Exception as e:
                 app.logger.error(f"Image processing failed for {subpath}: {e}")
                 abort(500)
@@ -236,13 +257,29 @@ def serve_file(subpath):
                 with open(full_path, 'rb') as f:
                     file_bytes = f.read()
                 cache.set(subpath, (file_bytes, mime))
-                response = send_file(io.BytesIO(file_bytes), mimetype=mime, conditional=True)
+                file_bytes_io = io.BytesIO(file_bytes)
+                filesize = len(file_bytes_io.getbuffer())
+                response = send_file(file_bytes_io, mimetype=mime, conditional=True)
             except Exception as e:
                 app.logger.error(f"Failed to read file {subpath}: {e}")
                 abort(500)
 
     # Set Cache-Control header (browser caching for 1 day)
     response.headers['Cache-Control'] = 'public, max-age=86400'
+
+    if mime and mime.startswith('audio/mpeg'): # special rules for mp3 files
+        # HEAD request are coming in to initiate server caching. Ignore HEAD Request. Only log GET request.
+        # log access if there is no range header. # log access if range request starts from 0 but is larger then only from 0 to 1 (bytes=0-1)
+        if request.method == 'GET' and (not range_header or (range_header.startswith("bytes=0-") and range_header != "bytes=0-1")):
+            logging = True
+        else:
+            logging = False
+    else:
+        logging = True
+
+    if logging:
+        a.log_file_access(subpath, filesize, mime, ip_address, user_agent, session['device_id'], bool(cached))
+
     return response
 
 
@@ -327,8 +364,11 @@ def query_recent_connections():
                 {
                     'timestamp': datetime.strptime(row[0], '%Y-%m-%dT%H:%M:%S.%f').strftime('%d.%m.%Y %H:%M:%S'),
                     'full_path': row[1],
-                    'ip_address': row[2],
-                    'user_agent': row[3]
+                    'filesize' : row[2],
+                    'mime_typ' : row[3],
+                    'ip_address': row[4],
+                    'user_agent': row[5],
+                    'cached':  row[7]
                 }
                 for row in rows
             ]
@@ -365,8 +405,11 @@ def handle_request_initial_data():
         {
             'timestamp': datetime.strptime(row[0], '%Y-%m-%dT%H:%M:%S.%f').strftime('%d.%m.%Y %H:%M:%S'),
             'full_path': row[1],
-            'ip_address': row[2],
-            'user_agent': row[3]
+            'filesize' : row[2],
+            'mime_typ' : row[3],
+            'ip_address': row[4],
+            'user_agent': row[5],
+            'cached':  row[7]
         }
         for row in rows
     ]
@@ -377,7 +420,9 @@ def handle_request_initial_data():
 @app.route('/<path:path>')
 @auth.require_secret
 def index(path):
-    return render_template("app.html")
+    title_short = os.environ.get('TITLE_SHORT', 'Default Title')
+    title_long = os.environ.get('TITLE_LONG', 'Default Title')
+    return render_template("app.html", title_short=title_short, title_long=title_long)
 
 if __name__ == '__main__':
     socketio.run(app, debug=True, host='0.0.0.0')

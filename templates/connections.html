@@ -41,6 +41,9 @@
               <th>IP Address</th>
               <th>User Agent</th>
               <th>File Path</th>
+              <td>File Size</td>
+              <td>MIME-Typ</td>
+              <td>Cached</td>
             </tr>
           </thead>
           <tbody id="connectionsTableBody">
@@ -71,6 +74,9 @@
             <td>${record.ip_address}</td>
             <td>${record.user_agent}</td>
             <td>${record.full_path}</td>
+            <td>${record.filesize}</td>
+            <td>${record.mime_typ}</td>
+            <td>${record.cached}</td>
           `;
           tbody.appendChild(row);
         });

@@ -16,15 +16,13 @@ SERVER1_MOUNT_POINTS=(
     "/mnt/Gottesdienste Speyer"
     "/mnt/Besondere Gottesdienste"
     "/mnt/Liedersammlung"
-    "/mnt/Jungschar"
-    "/mnt/Jugend"
+    "/mnt/app_share"
 )
 SERVER1_NFS_SHARES=(
     "/volume1/Aufnahme-stereo/010 Gottesdienste ARCHIV"
     "/volume1/Aufnahme-stereo/013 Besondere Gottesdienste"
     "/volume1/Aufnahme-stereo/014 Liedersammlung"
-    "/volume1/app.share/Jungschar"
-    "/volume1/app.share/Jugend"
+    "/volume1/app_share"
 )
 
 # Server 2 Configuration
@@ -124,7 +122,7 @@ for server in "${SERVERS[@]}"; do
         # Mount the NFS share if it's not already mounted.
         if ! is_nfs_mounted "${MOUNT_POINT}"; then
             echo "[INFO] NFS share is not mounted at ${MOUNT_POINT}. Attempting to mount..."
-            sudo mount -t nfs -o port="${LOCAL_PORT}",nolock,soft 127.0.0.1:"${NFS_SHARE}" "${MOUNT_POINT}"
+            sudo mount -t nfs -o ro,port="${LOCAL_PORT}",nolock,soft,timeo=5,retrans=3 127.0.0.1:"${NFS_SHARE}" "${MOUNT_POINT}"
             if is_nfs_mounted "${MOUNT_POINT}"; then
                 echo "[SUCCESS] NFS share mounted successfully at ${MOUNT_POINT}."
             else
