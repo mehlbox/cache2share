@@ -1,17 +1,16 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
-    <title>Meine Links</title>
+    <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <title>Meine Links</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
       html, body {
         height: 100%;
         margin: 0;
         padding: 0;
       }
-      /* Use full width */
       .container-fluid {
         height: 100%;
         display: flex;
@@ -25,14 +24,22 @@
     </style>
   </head>
   <body>
-    <div class="container-fluid">
-      <h1 class="mb-4">Übersicht deiner gültigen Links</h1>
-      <div class="mb-3">
-        <a href="{{ url_for('index') }}" class="btn btn-primary mt-1">App</a>
-        <a href="{{ url_for('mylinks') }}" class="btn btn-primary mt-1">Meine Links</a>
-        <a href="{{ url_for('connections') }}" class="btn btn-primary mt-1">Verbindungen</a>
-        <a href="{{ url_for('dashboard') }}" class="btn btn-primary mt-1">Auswertung</a>
+    <!-- Navigation Bar -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-secondary mb-3">
+      <div class="container-fluid">
+        <a class="navbar-brand" href="#">Übersicht deiner gültigen Links</a>
+        <div class="navbar-collapse" id="navbarNav">
+          <ul class="navbar-nav ms-auto">
+            <li class="nav-item"><a href="{{ url_for('index') }}" class="nav-link">App</a></li>
+            <li class="nav-item"><a href="{{ url_for('mylinks') }}" class="nav-link">Meine Links</a></li>
+            <li class="nav-item"><a href="{{ url_for('connections') }}" class="nav-link">Verbindungen</a></li>
+            <li class="nav-item"><a href="{{ url_for('dashboard') }}" class="nav-link">Auswertung</a></li>
+          </ul>
+        </div>
       </div>
+    </nav>
+
+    <div class="container-fluid">
       {% if allowed_secrets %}
         <div class="row">
           {% for secret in allowed_secrets %}

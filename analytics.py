@@ -145,13 +145,12 @@ def dashboard():
     
     now = datetime.now()
 
-    # Determine which file type we're filtering by.
+    # default filetype if not found
     filetype = 'other'
-
     # Some simplistic sets to decide how we match the MIME type
-    audio_list = ['mp3', 'wav', 'audio']
-    image_list = ['jpg', 'jpeg', 'image', 'photo']
-    video_list = ['mp4', 'mov', 'wmv', 'avi']
+    audio_list = ['mp3', 'wav', 'ton', 'audio']
+    image_list = ['jpg', 'jpeg', 'image', 'photo', 'bild', 'foto']
+    video_list = ['mp4', 'mov', 'wmv', 'avi', 'film', 'video']
 
     if session['filetype'].lower() in audio_list:
         filetype = 'audio/'
@@ -292,9 +291,9 @@ def dashboard():
         dict(bucket=r[0], count=r[1]) for r in timeframe_data_rows
     ]
 
-    # 4. User agent distribution
+    # 4. User agent distribution: Count user_agent once per device_id
     query = f'''
-        SELECT user_agent, COUNT(*) AS count
+        SELECT user_agent, COUNT(DISTINCT device_id) AS count
         FROM file_access_log
         WHERE timestamp >= ? {filetype_filter_sql}
         GROUP BY user_agent
