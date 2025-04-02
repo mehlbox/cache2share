@@ -216,20 +216,20 @@
     const timeframe = "{{ timeframe }}"; // e.g., 'last24hours', '7days', '30days', or '365days'
     const shiftedLabels = timeframeData.map(item => {
       if (timeframe === 'last24hours') {
-        // item.bucket will be something like "2025-04-01T15"
-        const bucketDate = new Date(item.bucket + ":00:00"); // Convert to a full datetime by appending minutes and seconds.
+        // item.bucket is now in the format "YYYY-MM-DDTHH:00:00Z"
+        const bucketDate = new Date(item.bucket);
         const now = new Date();
-    
-        // Check if this bucket corresponds to the current hour
+        
+        // Check if this bucket corresponds to the current hour (in client's local time)
         const isCurrentHour =
           bucketDate.getFullYear() === now.getFullYear() &&
           bucketDate.getMonth() === now.getMonth() &&
           bucketDate.getDate() === now.getDate() &&
           bucketDate.getHours() === now.getHours();
-    
-        // If it is the current hour, use the current time as the end; otherwise, add one hour.
+        
+        // For the current hour, use the current time as the bucket end.
         const bucketEnd = isCurrentHour ? now : new Date(bucketDate.getTime() + 3600 * 1000);
-    
+        
         return `${bucketDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - ${bucketEnd.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
       } else if (timeframe === '7days' || timeframe === '30days') {
         const localDate = new Date(item.bucket);

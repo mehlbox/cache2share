@@ -1,6 +1,6 @@
 import sqlite3
 from flask import render_template, request, session
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import geoip2.database
 from auth import require_secret
 import os
@@ -59,7 +59,8 @@ def get_device_type(user_agent):
 def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached):
     """Insert a file access record into the database and prune entries older than 10 minutes."""
     global file_access_temp
-    timestamp = datetime.now()
+    # Create a timezone-aware timestamp (local time with offset)
+    timestamp = datetime.now(timezone.utc).astimezone()
     iso_ts = timestamp.isoformat()
 
     with log_db:
@@ -70,7 +71,7 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
         ''', (iso_ts, rel_path, filesize, mime, ip_address, user_agent, device_id, cached))
     
     # Remove entries older than 10 minutes
-    cutoff_time = datetime.now() - timedelta(minutes=10)
+    cutoff_time = datetime.now(timezone.utc).astimezone() - timedelta(minutes=10)
     file_access_temp[:] = [
         entry for entry in file_access_temp
         if datetime.fromisoformat(entry[0]) >= cutoff_time
@@ -81,9 +82,19 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
     return True
 
 def return_file_access():
-    """Return recent file access logs from memory."""
+    """Return recent file access logs from memory (the last 10 minutes)."""
     global file_access_temp
-    return file_access_temp
+    if file_access_temp:
+        # Create a timezone-aware cutoff time
+        cutoff_time = datetime.now(timezone.utc).astimezone() - timedelta(minutes=10)
+        # Only keep entries with timestamps greater than or equal to cutoff_time
+        file_access_temp[:] = [
+            entry for entry in file_access_temp
+            if datetime.fromisoformat(entry[0]) >= cutoff_time
+        ]
+        return file_access_temp
+    else:
+        return []
 
 @require_secret
 def connections():
@@ -162,7 +173,7 @@ def dashboard():
     if session['timeframe'] == 'last24hours':
         # Group by hour: substr(timestamp, 12, 2) -> HH
         query = f'''
-            SELECT substr(timestamp, 1, 13) AS bucket, COUNT(DISTINCT device_id) AS count
+            SELECT strftime('%Y-%m-%dT%H:00:00Z', replace(timestamp, 'T', ' ')) AS bucket, COUNT(DISTINCT device_id) AS count
             FROM file_access_log
             WHERE timestamp >= ? {filetype_filter_sql}
             GROUP BY bucket
@@ -207,7 +218,7 @@ def dashboard():
     if session['timeframe'] == 'last24hours':
         # Hour: substr(timestamp, 12, 2) -> HH
         query = f'''
-            SELECT substr(timestamp, 1, 13) AS bucket, COUNT(*) AS count
+            SELECT strftime('%Y-%m-%dT%H:00:00Z', replace(timestamp, 'T', ' ')) AS bucket, COUNT(*) AS count
             FROM file_access_log
             WHERE timestamp >= ? {filetype_filter_sql}
             GROUP BY bucket
