@@ -162,7 +162,7 @@ def dashboard():
     if session['timeframe'] == 'last24hours':
         # Group by hour: substr(timestamp, 12, 2) -> HH
         query = f'''
-            SELECT substr(timestamp, 12, 2) AS bucket, COUNT(DISTINCT device_id) AS count
+            SELECT substr(timestamp, 1, 13) AS bucket, COUNT(DISTINCT device_id) AS count
             FROM file_access_log
             WHERE timestamp >= ? {filetype_filter_sql}
             GROUP BY bucket
@@ -207,7 +207,7 @@ def dashboard():
     if session['timeframe'] == 'last24hours':
         # Hour: substr(timestamp, 12, 2) -> HH
         query = f'''
-            SELECT substr(timestamp, 12, 2) AS bucket, COUNT(*) AS count
+            SELECT substr(timestamp, 1, 13) AS bucket, COUNT(*) AS count
             FROM file_access_log
             WHERE timestamp >= ? {filetype_filter_sql}
             GROUP BY bucket
