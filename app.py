@@ -364,13 +364,13 @@ def query_recent_connections():
             rows = a.return_file_access()
             connections = [
                 {
-                    'timestamp': datetime.strptime(row[0], '%Y-%m-%dT%H:%M:%S.%f').strftime('%d.%m.%Y %H:%M:%S'),
+                    'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
                     'full_path': row[1],
-                    'filesize' : row[2],
-                    'mime_typ' : row[3],
+                    'filesize': row[2],
+                    'mime_typ': row[3],
                     'ip_address': row[4],
                     'user_agent': row[5],
-                    'cached':  row[7]
+                    'cached': row[7]
                 }
                 for row in rows
             ]
@@ -383,6 +383,7 @@ def query_recent_connections():
     finally:
         background_thread_running = False
         print("No clients connected; stopping query thread.")
+
 
 @socketio.on('connect')
 def handle_connect(auth=None):
@@ -405,7 +406,7 @@ def handle_request_initial_data():
     rows = a.return_file_access()
     connections = [
         {
-            'timestamp': datetime.strptime(row[0], '%Y-%m-%dT%H:%M:%S.%f').strftime('%d.%m.%Y %H:%M:%S'),
+            'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
             'full_path': row[1],
             'filesize' : row[2],
             'mime_typ' : row[3],
