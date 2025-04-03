@@ -8,5 +8,6 @@
 /instance
 /__pycache__
 /access_log.db
+/access_log.db.bak
 /folder_config.json
 /.env
