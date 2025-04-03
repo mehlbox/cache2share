@@ -368,7 +368,7 @@ def query_recent_connections():
                     'full_path': row[1],
                     'filesize': row[2],
                     'mime_typ': row[3],
-                    'ip_address': row[4],
+                    'location': row[4],
                     'user_agent': row[5],
                     'cached': row[7]
                 }
@@ -410,7 +410,7 @@ def handle_request_initial_data():
             'full_path': row[1],
             'filesize' : row[2],
             'mime_typ' : row[3],
-            'ip_address': row[4],
+            'location': row[4],
             'user_agent': row[5],
             'cached':  row[7]
         }

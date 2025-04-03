@@ -44,7 +44,7 @@
           <thead class="table-secondary">
             <tr>
               <th>Timestamp</th>
-              <th>IP Address</th>
+              <th>Location</th>
               <th>User Agent</th>
               <th>File Path</th>
               <td>File Size</td>
@@ -77,7 +77,7 @@
           const row = document.createElement('tr');
           row.innerHTML = `
             <td>${record.timestamp}</td>
-            <td>${record.ip_address}</td>
+            <td>${record.location}</td>
             <td>${record.user_agent}</td>
             <td>${record.full_path}</td>
             <td>${record.filesize}</td>

@@ -13,6 +13,9 @@ DB_NAME = 'access_log.db'
 # Create a single global connection to SQLite
 log_db = sqlite3.connect(DB_NAME, check_same_thread=False)
 
+# geo location
+geoReader = geoip2.database.Reader('GeoLite2-City.mmdb')
+
 def init_log_db():
     """Create the file_access_log table if it doesn't already exist."""
     with log_db:
@@ -23,7 +26,8 @@ def init_log_db():
                 rel_path TEXT,
                 filesize INTEGER,
                 mime TEXT,
-                ip_address TEXT,
+                city TEXT,
+                country TEXT,
                 user_agent TEXT,
                 device_id TEXT,
                 cached BOOLEAN
@@ -32,9 +36,9 @@ def init_log_db():
 
 init_log_db()
 
-def lookup_location(ip, reader):
+def lookup_location(ip):
     try:
-        response = reader.city(ip)
+        response = geoReader.city(ip)
         country = response.country.name if response.country.name else "Unknown"
         city = response.city.name if response.city.name else "Unknown"
         return country, city
@@ -97,12 +101,15 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
     timestamp = datetime.now(timezone.utc).astimezone()
     iso_ts = timestamp.isoformat()
 
+    # Convert the IP address to a location
+    city, country = lookup_location(ip_address)
+
     with log_db:
         log_db.execute('''
             INSERT INTO file_access_log 
-                (timestamp, rel_path, filesize, mime, ip_address, user_agent, device_id, cached)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (iso_ts, rel_path, filesize, mime, ip_address, user_agent, device_id, cached))
+                (timestamp, rel_path, filesize, mime, city, country, user_agent, device_id, cached)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (iso_ts, rel_path, filesize, mime, city, country, user_agent, device_id, cached))
     
     # Remove entries older than 10 minutes using our robust parser.
     cutoff_time = datetime.now(timezone.utc).astimezone() - timedelta(minutes=10)
@@ -112,7 +119,7 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
     ]
     
     # Add the new entry at the beginning of the list
-    file_access_temp.insert(0, [iso_ts, rel_path, filesize, mime, ip_address, user_agent, device_id, cached])
+    file_access_temp.insert(0, [iso_ts, rel_path, filesize, mime, f"{city}, {country}", user_agent, device_id, cached])
     return True
 
 def return_file_access():
@@ -331,17 +338,17 @@ def dashboard():
     folder_data.sort(key=lambda x: x['count'], reverse=True)
     folder_data = folder_data[:10]
 
-    # 6. Aggregate IP addresses with counts
+    # 6. Aggregate locations with counts
     query = f'''
-        SELECT ip_address, COUNT(*) as count
+        SELECT city, country, COUNT(*) as count
         FROM file_access_log
         WHERE timestamp >= ? {filetype_filter_sql}
-        GROUP BY ip_address
+        GROUP BY city
         ORDER BY count DESC
     '''
     with log_db:
         cursor = log_db.execute(query, params_for_filter)
-        ip_rows = cursor.fetchall()
+        locations = cursor.fetchall()
 
     # 7. Summary stats
     # total_accesses
@@ -387,14 +394,11 @@ def dashboard():
     if cached_percentage is not None:
         cached_percentage = f"{cached_percentage:.2f}"
 
-    # 8. Process location data with GeoIP2
-    reader = geoip2.database.Reader('GeoLite2-City.mmdb')
+    # 8. Process location data
     location_data_dict = {}
-    for (ip_addr, cnt) in ip_rows:
-        country, city = lookup_location(ip_addr, reader)
+    for (city, country, cnt) in locations:
         key = (country, city)
         location_data_dict[key] = location_data_dict.get(key, 0) + cnt
-    reader.close()
 
     location_data = [
         dict(country=k[0], city=k[1], count=v)
