@@ -17,17 +17,21 @@ let currentGalleryImages = [];
 
 
 function paintFile() {
-    // Highlight the currently playing file
-    if (currentTrackPath) {
-      const currentMusicFile = currentMusicFiles.find(file => file.path === currentTrackPath);
-      if (currentMusicFile) {
-        const currentMusicFileElement = document.querySelector(`.play-file[data-url="${currentMusicFile.path}"]`);
-        if (currentMusicFileElement) {
-          currentMusicFileElement.closest('.file-item').classList.add('currently-playing');
-        }
+  // Highlight the currently playing file
+  if (currentTrackPath) {
+    const currentMusicFile = currentMusicFiles.find(file => file.path === currentTrackPath);
+    if (currentMusicFile) {
+      const currentMusicFileElement = document.querySelector(`.play-file[data-url="${currentMusicFile.path}"]`);
+      if (currentMusicFileElement) {
+        const fileItem = currentMusicFileElement.closest('.file-item');
+        fileItem.classList.add('currently-playing');
+        // setTimeout(() => {
+        //   fileItem.scrollIntoView({ block: "center", inline: "nearest" });
+        // }, 300);
       }
     }
   }
+}
 
 function renderContent(data) {
 
@@ -144,6 +148,12 @@ function loadDirectory(subpath) {
     .then(response => response.json())
     .then(data => {
       renderContent(data);
+      if (data.playfile) {
+        const playFileLink = document.querySelector(`.play-file[data-url="${data.playfile}"]`);
+        if (playFileLink) {
+          playFileLink.click();
+        }
+      }
       paintFile();
       return data; // return data for further chaining
     })

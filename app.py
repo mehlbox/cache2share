@@ -16,6 +16,7 @@ from urllib.parse import urlparse, unquote
 from werkzeug.middleware.proxy_fix import ProxyFix
 import re
 
+import search
 import auth
 import analytics as a
 
@@ -37,6 +38,9 @@ app.add_url_rule('/dashboard', view_func=a.dashboard)
 app.add_url_rule('/connections', view_func=a.connections)
 app.add_url_rule('/mylinks', view_func=auth.mylinks)
 app.add_url_rule('/remove_secret', view_func=auth.remove_secret, methods=['POST'])
+app.add_url_rule('/search', view_func=search.search, methods=['GET'])
+app.add_url_rule('/searchcommand', view_func=search.searchcommand, methods=['POST'])
+
 
 # Grab the HOST_RULE environment variable
 host_rule = os.getenv("HOST_RULE", "")
@@ -181,17 +185,33 @@ def api_browse(subpath):
     base_path = session['folders'][root]
     directory = os.path.join(base_path, *relative_parts)
     
+    playfile = None
+    # Check if the constructed directory exists.
     if not os.path.isdir(directory):
-        return jsonify({'error': 'Directory not found'}), 404
+        # Assume the last segment is a filename; remove it.
+        if relative_parts:
+            playfile = relative_parts.pop()  # Get the filename.
+            directory = os.path.join(base_path, *relative_parts)
+            # Rebuild subpath to reflect the directory (without the file).
+            subpath = '/'.join([root] + relative_parts)
+        # If the parent directory still doesn't exist, return error.
+        if not os.path.isdir(directory):
+            return jsonify({'error': 'Directory not found'}), 404
 
     directories, files = list_directory_contents(directory, subpath)
     breadcrumbs = generate_breadcrumbs(subpath)
     
-    return jsonify({
+    response = {
         'breadcrumbs': breadcrumbs,
         'directories': directories,
         'files': files
-    })
+    }
+    
+    # If a filename was selected include it.
+    if playfile:
+        response['playfile'] = os.path.join(subpath, playfile).replace(os.sep, '/')
+
+    return jsonify(response)
 
 @app.route("/media/<path:subpath>")
 @auth.require_secret
