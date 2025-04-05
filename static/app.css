@@ -84,13 +84,13 @@ li {
 }
 
 /* mouse symbol for links */
-div.directory-item, li.directory-item, li.file-item,
-div.directory-item a, li.directory-item a, li.file-item a {
+div.directory-item, li.directory-item, li.file-item, li.link-item,
+div.directory-item a, li.directory-item a, li.file-item a, li.link-item a {
   cursor: pointer;
 }
 
 /* Directory Items (in a list) */
-.directory-item {
+.directory-item, .link-item {
   padding: 15px;
 }
 
@@ -122,6 +122,7 @@ div.directory-item a, li.directory-item a, li.file-item a {
 
 /* Link Styles */
 .directory-link,
+.link-link,
 a.play-file {
   color: #34495e;
   text-decoration: none;

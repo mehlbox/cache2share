@@ -63,6 +63,9 @@ function renderContent(data) {
       data.directories.forEach(dir => {
         contentHTML += `<li class="directory-item">📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a></li>`;
       });
+      if (data.breadcrumbs.length == 1) {
+        contentHTML += `<li class="link-item" onclick="window.location.href='/search'">🔎 <a href="/search" class="link-link">Suche</a></li>`;
+      }
       contentHTML += '</ul>';
     }
   }
