@@ -173,9 +173,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const categoryRadio = document.querySelector('input[name="category"]:checked');
         const category = categoryRadio ? categoryRadio.value : '';
 
-        // Append the category to the search query if selected
-        const fullQuery = category ? query + " " + category : query;
-
         // Prevent accidental re-selection of already selected radio buttons
         const radios = document.querySelectorAll('input[name="category"]');
         radios.forEach(radio => {
@@ -192,8 +189,10 @@ document.addEventListener('DOMContentLoaded', function() {
         });
 
         // Prepare form data for the fetch request
+        // Send the query and the category as separate parameters.
         const formData = new FormData();
-        formData.append('query', fullQuery);
+        formData.append('query', query);
+        formData.append('category', category);
         formData.append('includeTranscript', includeTranscript);
 
         fetch('/searchcommand', {
