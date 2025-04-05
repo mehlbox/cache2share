@@ -253,7 +253,7 @@ def dashboard():
         dict(bucket=r[0], count=r[1]) for r in distinct_device_data_rows
     ]
 
-    # 3. session['timeframe']-based aggregation
+    # 3. Download trend
     #    We'll group by hour if "today", by day if "7days"/"30days", by month if "365days".
     if session['timeframe'] == 'last24hours':
         # Hour: substr(timestamp, 12, 2) -> HH
@@ -343,7 +343,7 @@ def dashboard():
         SELECT city, country, COUNT(*) as count
         FROM file_access_log
         WHERE timestamp >= ? {filetype_filter_sql}
-        GROUP BY city
+        GROUP BY city, country
         ORDER BY count DESC
     '''
     with log_db:
@@ -397,7 +397,7 @@ def dashboard():
     # 8. Process location data
     location_data_dict = {}
     for (city, country, cnt) in locations:
-        key = (country, city)
+        key = (city, country)
         location_data_dict[key] = location_data_dict.get(key, 0) + cnt
 
     location_data = [
