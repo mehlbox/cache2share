@@ -13,6 +13,18 @@ model_name = "medium"
 start_time = 0
 total_audio_length = 0
 
+folder_list = [
+    # Speyer
+    # "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2025",
+    # "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2016",
+    # "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2015",
+    # "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2014",
+    
+     # Schwegenheim
+    "\\\\10.1.1.11\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2025",
+    "\\\\10.1.1.11\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2024"
+]
+
 def format_timestamp(seconds):
     """Format seconds into HH:MM:SS."""
     hours = int(seconds // 3600)
@@ -236,10 +248,6 @@ def process_folder(root_folder):
                 print(e)
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage: python transcribe_all.py <root_folder>")
-        sys.exit(1)
-    
-    root_folder = sys.argv[1]
-    
-    process_folder(root_folder)
+    for folder in folder_list:  
+        process_folder(folder)
+    print("All done!")
