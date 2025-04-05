@@ -1,5 +1,5 @@
 import sqlite3
-from flask import Flask, render_template, request, request, jsonify
+from flask import Flask, render_template, request, request, jsonify, session
 import os
 
 app = Flask(__name__)
@@ -15,6 +15,9 @@ def searchcommand():
     include_transcript = request.form.get("includeTranscript") in ["true", "on"]
     words = [w for w in query.split() if w]
     cursor = search_db.cursor()
+    
+    allowed_basefolders = list(session['folders'].keys())
+    print("Allowed base folders:", allowed_basefolders)
 
     if not include_transcript:
         conditions = []
@@ -23,10 +26,15 @@ def searchcommand():
         for word in words:
             conditions.append("(relative_path LIKE ? OR filename LIKE ?)")
             params.extend([f"%{word}%", f"%{word}%"])
-        # search category in filename
+        # Search category in filename
         if category:
             conditions.append("(filename LIKE ?)")
             params.extend([f"%{category}%"])
+        # Only include rows where basefolder is in allowed_basefolders
+        if allowed_basefolders:
+            placeholders = ",".join("?" for _ in allowed_basefolders)
+            conditions.append(f"basefolder IN ({placeholders})")
+            params.extend(allowed_basefolders)
 
         sql = "SELECT * FROM files"
         if conditions:
@@ -40,14 +48,19 @@ def searchcommand():
         # Advanced search: include transcript. Count transcript hits.
         conditions = []
         params = []
-        # Apply query words only for filename and transcript
+        # Apply query words for filename and transcript
         for word in words:
             conditions.append("(filename LIKE ? OR transcript LIKE ?)")
             params.extend([f"%{word}%", f"%{word}%"])
-        # search category in filename
+        # Search category in filename
         if category:
             conditions.append("(filename LIKE ?)")
             params.extend([f"%{category}%"])
+        # Only include rows where basefolder is in allowed_basefolders
+        if allowed_basefolders:
+            placeholders = ",".join("?" for _ in allowed_basefolders)
+            conditions.append(f"basefolder IN ({placeholders})")
+            params.extend(allowed_basefolders)
 
         sql = "SELECT * FROM files"
         if conditions:
