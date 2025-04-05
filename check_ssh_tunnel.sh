@@ -16,12 +16,14 @@ SERVER1_MOUNT_POINTS=(
     "/mnt/Gottesdienste Speyer"
     "/mnt/Besondere Gottesdienste"
     "/mnt/Liedersammlung"
+    "/mnt/Hochzeiten Speyer"
     "/mnt/app_share"
 )
 SERVER1_NFS_SHARES=(
     "/volume1/Aufnahme-stereo/010 Gottesdienste ARCHIV"
     "/volume1/Aufnahme-stereo/013 Besondere Gottesdienste"
     "/volume1/Aufnahme-stereo/014 Liedersammlung"
+    "/volume1/Aufnahme-stereo/021 Hochzeiten in Speyer"
     "/volume1/app_share"
 )
 
@@ -35,9 +37,11 @@ SERVER2_LOCAL_PORT_BASE=3022         # Base local port for SSH tunnel (will add 
 # Define multiple mount configurations for Server 2
 SERVER2_MOUNT_POINTS=(
     "/mnt/Gottesdienste Schwegenheim"
+    "/mnt/Hochzeiten Schwegenheim"
 )
 SERVER2_NFS_SHARES=(
     "/volume1/Aufnahme-stereo/010 Gottesdienste ARCHIV"
+    "/volume1/Aufnahme-stereo/020 Hochzeiten"
 )
 
 # List of server identifiers (must match the prefix of configuration variables)
