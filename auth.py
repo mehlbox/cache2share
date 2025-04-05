@@ -14,7 +14,7 @@ def require_secret(f):
     def decorated_function(*args, **kwargs):
         global folder_config 
         if not folder_config:
-            with open('folder_config.json') as file:
+            with open('folder_permission_config.json') as file:
                 folder_config = json.load(file)
 
         def is_valid(config_item, provided_secret):

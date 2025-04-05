@@ -10,5 +10,6 @@
 /search.db
 /access_log.db
 /access_log.db.bak
-/folder_config.json
+/folder_permission_config.json
+/folder_mount_config.json
 /.env
