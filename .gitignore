@@ -7,6 +7,7 @@
 /postgres_data
 /instance
 /__pycache__
+/search.db
 /access_log.db
 /access_log.db.bak
 /folder_config.json
