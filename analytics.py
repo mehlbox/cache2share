@@ -3,6 +3,8 @@ from flask import render_template, request, session
 from datetime import datetime, timedelta, timezone
 import geoip2.database
 from auth import require_secret
+from collections import defaultdict
+import json
 import os
 
 file_access_temp = []
@@ -12,6 +14,7 @@ DB_NAME = 'access_log.db'
 
 # Create a single global connection to SQLite
 log_db = sqlite3.connect(DB_NAME, check_same_thread=False)
+search_db = sqlite3.connect("search.db", check_same_thread=False)
 
 # geo location
 geoReader = geoip2.database.Reader('GeoLite2-City.mmdb')
@@ -136,6 +139,45 @@ def return_file_access():
         return file_access_temp
     else:
         return []
+
+def songs_dashboard():
+    days_param = request.args.get("days", "30")
+    site = str(request.args.get("site", "Speyer"))
+    
+    # Determine cutoff_date based on the days parameter
+    if days_param == "all":
+        cutoff_date = None  # No date filtering when analyzing all time
+        timeframe = "all"   # Pass the string to the template if needed
+    else:
+        timeframe = int(days_param)
+        now = datetime.now()
+        cutoff_date = now - timedelta(days=timeframe)
+    
+    cursor = search_db.cursor()
+    # Query rows with category "Gemeinsamer Gesang"
+    query = "SELECT titel, performance_date FROM files WHERE category = ? and site = ?"
+    cursor.execute(query, ('Gemeinsamer Gesang', site))
+    rows = cursor.fetchall()
+    
+    # Group and count performances per titel (only if performance_date is within the timeframe,
+    # or count all if cutoff_date is None)
+    performance_counts = defaultdict(int)
+    for titel, performance_date in rows:
+        if performance_date:
+            try:
+                # Convert date from "dd.mm.yyyy" format
+                date_obj = datetime.strptime(performance_date, "%d.%m.%Y")
+            except ValueError:
+                continue
+            # If cutoff_date is None, count all dates; otherwise, filter by cutoff_date.
+            if cutoff_date is None or date_obj >= cutoff_date:
+                performance_counts[titel] += 1
+    
+    # Create a list of tuples: (count, titel), sorted in descending order by count.
+    performance_data = [(count, titel) for titel, count in performance_counts.items()]
+    performance_data.sort(reverse=True, key=lambda x: x[0])
+    
+    return render_template('songs_dashboard.html', timeframe=timeframe, performance_data=performance_data, site=site)
 
 @require_secret
 def connections():
@@ -424,3 +466,31 @@ def dashboard():
         cached_percentage=cached_percentage,
         timeframe_data=timeframe_data
     )
+
+def export_to_excel():
+    """Export search_db to an Excel file and store it locally."""
+    import pandas as pd
+
+    # Query all data from the search_db
+    query = "SELECT * FROM files"
+    cursor = search_db.cursor()
+    cursor.execute(query)
+    rows = cursor.fetchall()
+
+    # Get column names from the cursor description
+    column_names = [description[0] for description in cursor.description]
+
+    # Create a DataFrame and save it to an Excel file
+    df = pd.DataFrame(rows, columns=column_names)
+    df = df.drop(columns=['transcript'], errors='ignore')  # Drop the 'id' column if it exists   
+    df.to_excel("search_db.xlsx", index=False)
+
+    # Close the cursor and database connection
+    cursor.close()
+
+if __name__ == "__main__":
+    print("Running as a standalone script.")
+    export_to_excel()
+    print("Exported search_db to search_db.xlsx")
+    
+    

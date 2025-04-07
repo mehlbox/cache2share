@@ -4,5 +4,7 @@ pillow
 qrcode
 diskcache
 geoip2
+pandas
+openpyxl
 gunicorn
 eventlet

@@ -1,6 +1,8 @@
 import os
 import json
 import sqlite3
+from datetime import datetime
+import re
 
 SEARCH_DB_NAME = 'search.db'
 ACCESS_LOG_DB_NAME = 'access_log.db'
@@ -25,6 +27,11 @@ def init_db():
             basefolder TEXT,
             filename TEXT,
             filetype TEXT,
+            category TEXT,
+            titel TEXT,
+            name TEXT,
+            performance_date TEXT,
+            site TEXT,
             transcript TEXT,
             hitcount INTEGER DEFAULT 0,
             UNIQUE(relative_path, filename)
@@ -39,6 +46,31 @@ def init_db():
         pass
     try:
         cursor.execute("ALTER TABLE files ADD COLUMN basefolder TEXT")
+    except sqlite3.OperationalError:
+        # Likely the column already exists, so we ignore this error.
+        pass
+    try:
+        cursor.execute("ALTER TABLE files ADD COLUMN category TEXT")
+    except sqlite3.OperationalError:
+        # Likely the column already exists, so we ignore this error.
+        pass
+    try:
+        cursor.execute("ALTER TABLE files ADD COLUMN titel TEXT")
+    except sqlite3.OperationalError:
+        # Likely the column already exists, so we ignore this error.
+        pass
+    try:
+        cursor.execute("ALTER TABLE files ADD COLUMN name TEXT")
+    except sqlite3.OperationalError:
+        # Likely the column already exists, so we ignore this error.
+        pass
+    try:
+        cursor.execute("ALTER TABLE files ADD COLUMN performance_date TEXT")
+    except sqlite3.OperationalError:
+        # Likely the column already exists, so we ignore this error.
+        pass
+    try:
+        cursor.execute("ALTER TABLE files ADD COLUMN site TEXT")
     except sqlite3.OperationalError:
         # Likely the column already exists, so we ignore this error.
         pass
@@ -86,7 +118,6 @@ def updatefileindex():
             # Accumulate scanned file data and keys for this base folder.
             scanned_files = []  # Each entry: (relative_path, basefolder, filename, filetype, transcript, hitcount)
             current_keys = set()
-
             for entry in scan_dir(norm_folderpath):
                 entry_path = os.path.normpath(entry.path)
                 # Get relative part by slicing if possible.
@@ -113,8 +144,66 @@ def updatefileindex():
 
                 # Retrieve the hit count for this file.
                 hit_count = get_hit_count(relative_path)
+                
+                category, titel, name, performance_date, site = None, None, None, None, None
+                
+                if filetype == '.mp3':
+                    # Determine the site
+                    if foldername == 'Gottesdienste Speyer':
+                        site = 'Speyer'
+                    elif foldername == 'Gottesdienste Schwegenheim':
+                        site = 'Schwegenheim'
 
-                scanned_files.append((relative_path, foldername, entry.name, filetype, transcript, hit_count))
+                    # extract category and titel from filename
+                    filename_ext = os.path.splitext(entry.name)[0]
+                    left_side, right_side = filename_ext.split('-', 1) if '-' in filename_ext else (filename_ext, None)
+                    if 'predigt' in left_side.lower():
+                        category = 'Predigt'
+                    elif 'wort' in left_side.lower() or 'einladung' in left_side.lower():
+                        category = 'Vorwort'
+                    elif 'chor' in left_side.lower():
+                        category = 'Chor'
+                    elif 'orchester' in left_side.lower():
+                        category = 'Orchester'
+                    elif 'gruppenlied' in left_side.lower() or 'jugendlied' in left_side.lower():
+                        category = 'Gruppenlied'
+                    elif 'gemeinsam' in left_side.lower() or 'gesang' in left_side.lower() or 'lied' in left_side.lower():
+                        category = 'Gemeinsamer Gesang'
+                    elif 'gedicht' in left_side.lower():
+                        category = 'Gedicht'
+                    elif 'instrumental' in left_side.lower() or 'musikstück' in left_side.lower():
+                        category = 'Instrumental'
+                    else:
+                        category = None
+
+                    if right_side:
+                        titel, name = right_side.split('-', 1) if '-' in right_side else (right_side, None)
+                        if category == 'Predigt' or category == 'Vorwort' or category == 'Gedicht':
+                            if not name: # kein Titel, nur Name
+                                name = titel
+                                titel = None
+                    else:
+                        titel = None
+                        name = None
+                    
+                    # extract the date from path using regex (dd.mm.yyyy or dd.mm.yy)
+                    date_match = re.search(r'(\d{1,2}\.\d{1,2}\.\d{2,4})', relative_path)
+                    if date_match:
+                        date_str = date_match.group(1)
+                        # Convert to YYYY-MM-DD format
+                        try:
+                            date_obj = datetime.strptime(date_str, '%d.%m.%Y')
+                            performance_date = date_obj.strftime('%d.%m.%Y')
+                        except ValueError:
+                            try:
+                                date_obj = datetime.strptime(date_str, '%d.%m.%y')
+                                performance_date = date_obj.strftime('%d.%m.%Y')
+                            except ValueError:
+                                performance_date = None
+                    else:
+                        performance_date = None
+
+                scanned_files.append((relative_path, foldername, entry.name, filetype, category, titel, name, performance_date, site, transcript, hit_count))
                 current_keys.add((relative_path, entry.name))
 
             # Remove database entries for files under this base folder that are no longer on disk.
@@ -128,7 +217,7 @@ def updatefileindex():
 
             # Bulk write the scanned files using INSERT OR REPLACE.
             cursor.executemany(
-                "INSERT OR REPLACE INTO files (relative_path, basefolder, filename, filetype, transcript, hitcount) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO files (relative_path, basefolder, filename, filetype, category, titel, name, performance_date, site, transcript, hitcount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 scanned_files
             )
 
