@@ -141,22 +141,34 @@ def return_file_access():
         return []
 
 def songs_dashboard():
-    days_param = request.args.get("days", "30")
-    site = str(request.args.get("site", "Speyer"))
+    if 'songs_dashboard_timeframe' not in session:
+        session['songs_dashboard_timeframe'] = "30"
+    timeframe_param = request.args.get("timeframe", session['songs_dashboard_timeframe'])
+    session['songs_dashboard_timeframe'] = timeframe_param
+    
+    if 'songs_dashboard_category' not in session:
+        session['songs_dashboard_category'] = "Gemeinsamer Gesang"
+    category = request.args.get("category", session['songs_dashboard_category'])
+    session['songs_dashboard_category'] = category
+    
+    if 'songs_dashboard_site' not in session:
+        session['songs_dashboard_site'] = "Speyer"
+    site = request.args.get("site", session['songs_dashboard_site'])
+    session['songs_dashboard_site'] = site
     
     # Determine cutoff_date based on the days parameter
-    if days_param == "all":
+    if timeframe_param == "all":
         cutoff_date = None  # No date filtering when analyzing all time
         timeframe = "all"   # Pass the string to the template if needed
     else:
-        timeframe = int(days_param)
+        timeframe = int(timeframe_param)
         now = datetime.now()
         cutoff_date = now - timedelta(days=timeframe)
     
     cursor = search_db.cursor()
     # Query rows with category "Gemeinsamer Gesang"
     query = "SELECT titel, performance_date FROM files WHERE category = ? and site = ?"
-    cursor.execute(query, ('Gemeinsamer Gesang', site))
+    cursor.execute(query, (category, site))
     rows = cursor.fetchall()
     
     # Group and count performances per titel (only if performance_date is within the timeframe,
@@ -177,7 +189,7 @@ def songs_dashboard():
     performance_data = [(count, titel) for titel, count in performance_counts.items()]
     performance_data.sort(reverse=True, key=lambda x: x[0])
     
-    return render_template('songs_dashboard.html', timeframe=timeframe, performance_data=performance_data, site=site)
+    return render_template('songs_dashboard.html', timeframe=timeframe_param, performance_data=performance_data, site=site, category=category)
 
 @require_secret
 def connections():
