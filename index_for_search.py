@@ -165,7 +165,7 @@ def updatefileindex():
                         left_side, right_side = previous_right_side.split('-', 1) if '-' in previous_right_side else (previous_right_side, None)
                     except:
                         # first part not a number
-                        continue
+                        pass
                     
                     if 'predig' in left_side.lower():
                         category = 'Predigt'
