@@ -5,21 +5,21 @@
 
   <meta property="og:title" content="Gottesdienste Speyer und Schwegenheim" />
   <meta property="og:description" content="... uns aber, die wir gerettet werden, ist es eine Gotteskraft." />
-  <meta property="og:image" content="https://app.example.com/static/icons/logo-200x200.png" />
+  <meta property="og:image" content="https://app.example.com/icon/logo-200x200.png" />
   <meta property="og:url" content="https://app.example.com" />
 
   <title>{{ title_short }}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="description" content="... uns aber, die wir gerettet werden, ist es eine Gotteskraft.">
   <meta name="author" content="Bethaus Speyer">
-  <link rel="icon" href="/static/icons/logo-192x192.png" type="image/png" sizes="192x192">
+  <link rel="icon" href="/icon/logo-192x192.png" type="image/png" sizes="192x192">
 
   
   <!-- Web App Manifest -->
   <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
   
   <!-- Android Theme Color -->
-  <meta name="theme-color" content="#34495e">
+  <meta name="theme-color" content="{{ header_color }}">
   
   <!-- Apple-specific tags -->
   <link rel="touch-icon" href="{{ url_for('static', filename='icons/icon-192x192.png') }}">
@@ -32,11 +32,21 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='gallery.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='audioplayer.css') }}">
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    body {
+        background-color: {{ background_color }};
+        color: {{ main_text_color }};
+    }
+    .site-header {
+        background-color: {{ header_color }};
+        color: {{ header_text_color }};
+    }
+</style>
 </head>
 <body>
   <header class="site-header">
     <a href="#">
-      <img src="/static/logoW.png" alt="Logo" class="logo">
+      <img src="/custom_logo/logoW.png" alt="Logo" class="logo">
     </a>
     <h1>{{ title_long }}</h1>
   </header>

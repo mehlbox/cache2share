@@ -13,3 +13,5 @@
 /folder_permission_config.json
 /folder_mount_config.json
 /.env
+/app_config.json
+/custom_logo

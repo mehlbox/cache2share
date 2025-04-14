@@ -20,15 +20,18 @@ import search
 import auth
 import analytics as a
 
-cache_audio = diskcache.Cache('./filecache_audio', size_limit= 48 * 1024**3)  # 48 GB limit
-cache_image = diskcache.Cache('./filecache_image', size_limit= 48 * 1024**3)  # 48 GB limit
-cache_video = diskcache.Cache('./filecache_video', size_limit= 48 * 1024**3)  # 48 GB limit
-cache_other = diskcache.Cache('./filecache_other', size_limit= 48 * 1024**3)  # 48 GB limit
+with open("app_config.json", 'r') as file:
+    config = json.load(file)
+
+cache_audio = diskcache.Cache('./filecache_audio', size_limit= config['filecache_size_limit_audio'] * 1024**3)
+cache_image = diskcache.Cache('./filecache_image', size_limit= config['filecache_size_limit_image'] * 1024**3)
+cache_video = diskcache.Cache('./filecache_video', size_limit= config['filecache_size_limit_video'] * 1024**3)
+cache_other = diskcache.Cache('./filecache_other', size_limit= config['filecache_size_limit_other'] * 1024**3)
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
-app.config['SECRET_KEY'] = '85c1117eb3a5f2c79f0ff395bada8ff8d9a257b99ef5e143'
+app.config['SECRET_KEY'] = config['SECRET_KEY']
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=90)
 if os.environ.get('FLASK_ENV') == 'production':
     app.config['SESSION_COOKIE_SAMESITE'] = 'None'
@@ -65,7 +68,7 @@ thread_lock = threading.Lock()
 @lru_cache(maxsize=10)
 def get_cached_image(size):
     dimensions = tuple(map(int, size.split('-')[1].split('x')))
-    original_logo_path = os.path.join(app.root_path, 'static', 'logo.png')
+    original_logo_path = os.path.join(app.root_path, 'custom_logo', 'logoB.png')
 
     with Image.open(original_logo_path) as img:
         img = img.convert("RGBA")
@@ -153,13 +156,29 @@ def generate_breadcrumbs(subpath=None):
             breadcrumbs.append({'name': part, 'path': path_accum})
     return breadcrumbs
 
-@app.route('/static/icons/<string:size>.png')
+@app.route('/icon/<string:size>.png')
 def serve_resized_icon(size):
     cached_image_bytes = get_cached_image(size)
     response = send_file(
         io.BytesIO(cached_image_bytes),
         mimetype='image/png'
     )
+    response.headers['Cache-Control'] = 'public, max-age=86400'
+    return response
+
+@app.route('/custom_logo/<string:filename>.png')
+def custom_logo(filename):
+    file_path = os.path.join('custom_logo', f"{filename}.png")
+    if not os.path.exists(file_path):
+        abort(404)
+    with open(file_path, 'rb') as file:
+        image_data = file.read()
+
+    # Create a BytesIO object using the binary image data
+    image_io = io.BytesIO(image_data)
+    image_io.seek(0)  # Important: reset the stream position
+
+    response = send_file(image_io, mimetype='image/png')
     response.headers['Cache-Control'] = 'public, max-age=86400'
     return response
 
@@ -445,9 +464,20 @@ def handle_request_initial_data():
 @app.route('/<path:path>')
 @auth.require_secret
 def index(path):
-    title_short = os.environ.get('TITLE_SHORT', 'Default Title')
-    title_long = os.environ.get('TITLE_LONG', 'Default Title')
-    return render_template("app.html", title_short=title_short, title_long=title_long)
+    title_short = config.get('TITLE_SHORT', 'Default Title')
+    title_long  = config.get('TITLE_LONG' , 'Default Title')
+    header_color  = config.get('header_color' , '#000')
+    header_text_color = config.get('header_text_color', '#fff')
+    background_color = config.get('background_color', '#fff')
+    main_text_color = config.get('main_text_color', '#000')
+    return render_template("app.html",
+                            title_short=title_short,
+                            title_long=title_long,
+                            header_color=header_color,
+                            header_text_color=header_text_color,
+                            main_text_color=main_text_color,
+                            background_color=background_color,
+                           )
 
 if __name__ == '__main__':
     socketio.run(app, debug=True, host='0.0.0.0')
