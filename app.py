@@ -21,17 +21,17 @@ import auth
 import analytics as a
 
 with open("app_config.json", 'r') as file:
-    config = json.load(file)
+    app_config = json.load(file)
 
-cache_audio = diskcache.Cache('./filecache_audio', size_limit= config['filecache_size_limit_audio'] * 1024**3)
-cache_image = diskcache.Cache('./filecache_image', size_limit= config['filecache_size_limit_image'] * 1024**3)
-cache_video = diskcache.Cache('./filecache_video', size_limit= config['filecache_size_limit_video'] * 1024**3)
-cache_other = diskcache.Cache('./filecache_other', size_limit= config['filecache_size_limit_other'] * 1024**3)
+cache_audio = diskcache.Cache('./filecache_audio', size_limit= app_config['filecache_size_limit_audio'] * 1024**3)
+cache_image = diskcache.Cache('./filecache_image', size_limit= app_config['filecache_size_limit_image'] * 1024**3)
+cache_video = diskcache.Cache('./filecache_video', size_limit= app_config['filecache_size_limit_video'] * 1024**3)
+cache_other = diskcache.Cache('./filecache_other', size_limit= app_config['filecache_size_limit_other'] * 1024**3)
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
-app.config['SECRET_KEY'] = config['SECRET_KEY']
+app.config['SECRET_KEY'] = app_config['SECRET_KEY']
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=90)
 if os.environ.get('FLASK_ENV') == 'production':
     app.config['SESSION_COOKIE_SAMESITE'] = 'None'
@@ -464,12 +464,12 @@ def handle_request_initial_data():
 @app.route('/<path:path>')
 @auth.require_secret
 def index(path):
-    title_short = config.get('TITLE_SHORT', 'Default Title')
-    title_long  = config.get('TITLE_LONG' , 'Default Title')
-    header_color  = config.get('header_color' , '#000')
-    header_text_color = config.get('header_text_color', '#fff')
-    background_color = config.get('background_color', '#fff')
-    main_text_color = config.get('main_text_color', '#000')
+    title_short = app_config.get('TITLE_SHORT', 'Default Title')
+    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+    header_color  = app_config.get('header_color' , '#000')
+    header_text_color = app_config.get('header_text_color', '#fff')
+    background_color = app_config.get('background_color', '#fff')
+    main_text_color = app_config.get('main_text_color', '#000')
     return render_template("app.html",
                             title_short=title_short,
                             title_long=title_long,

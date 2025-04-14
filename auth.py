@@ -9,6 +9,9 @@ import base64
 
 folder_config = {}
 
+with open("app_config.json", 'r') as file:
+    app_config = json.load(file)
+
 def require_secret(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -79,8 +82,20 @@ def require_secret(f):
                 session['device_id'] = os.urandom(32).hex()
             return f(*args, **kwargs)
         else:
-            return render_template('index.html')
-
+            title_short = app_config.get('TITLE_SHORT', 'Default Title')
+            title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+            header_color  = app_config.get('header_color' , '#000')
+            header_text_color = app_config.get('header_text_color', '#fff')
+            background_color = app_config.get('background_color', '#fff')
+            main_text_color = app_config.get('main_text_color', '#000')
+            return render_template('index.html',
+                            title_short=title_short,
+                            title_long=title_long,
+                            header_color=header_color,
+                            header_text_color=header_text_color,
+                            main_text_color=main_text_color,
+                            background_color=background_color,
+                           )
     return decorated_function
 
 @require_secret
