@@ -7,10 +7,10 @@ const assets = [
   '/static/gallery.js',
   '/static/audioplayer.css',
   '/static/audioplayer.js',
-  '/static/icons/logo-192x192.png',
-  '/static/icons/logo-512x512.png',
-  '/static/logo.png',
-  '/static/logoW.png'
+  '/icon/logo-192x192.png',
+  '/icon/logo-512x512.png',
+  '/custom_logo/logoB.png',
+  '/custom_logo/logoW.png'
 ];
 
 self.addEventListener('install', e => {

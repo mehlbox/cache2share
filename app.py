@@ -20,15 +20,18 @@ import search
 import auth
 import analytics as a
 
-cache_audio = diskcache.Cache('./filecache_audio', size_limit= 48 * 1024**3)  # 48 GB limit
-cache_image = diskcache.Cache('./filecache_image', size_limit= 48 * 1024**3)  # 48 GB limit
-cache_video = diskcache.Cache('./filecache_video', size_limit= 48 * 1024**3)  # 48 GB limit
-cache_other = diskcache.Cache('./filecache_other', size_limit= 48 * 1024**3)  # 48 GB limit
+with open("app_config.json", 'r') as file:
+    app_config = json.load(file)
+
+cache_audio = diskcache.Cache('./filecache_audio', size_limit= app_config['filecache_size_limit_audio'] * 1024**3)
+cache_image = diskcache.Cache('./filecache_image', size_limit= app_config['filecache_size_limit_image'] * 1024**3)
+cache_video = diskcache.Cache('./filecache_video', size_limit= app_config['filecache_size_limit_video'] * 1024**3)
+cache_other = diskcache.Cache('./filecache_other', size_limit= app_config['filecache_size_limit_other'] * 1024**3)
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
-app.config['SECRET_KEY'] = '85c1117eb3a5f2c79f0ff395bada8ff8d9a257b99ef5e143'
+app.config['SECRET_KEY'] = app_config['SECRET_KEY']
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=90)
 if os.environ.get('FLASK_ENV') == 'production':
     app.config['SESSION_COOKIE_SAMESITE'] = 'None'
@@ -65,7 +68,7 @@ thread_lock = threading.Lock()
 @lru_cache(maxsize=10)
 def get_cached_image(size):
     dimensions = tuple(map(int, size.split('-')[1].split('x')))
-    original_logo_path = os.path.join(app.root_path, 'static', 'logo.png')
+    original_logo_path = os.path.join(app.root_path, 'custom_logo', 'logoB.png')
 
     with Image.open(original_logo_path) as img:
         img = img.convert("RGBA")
@@ -153,13 +156,29 @@ def generate_breadcrumbs(subpath=None):
             breadcrumbs.append({'name': part, 'path': path_accum})
     return breadcrumbs
 
-@app.route('/static/icons/<string:size>.png')
+@app.route('/icon/<string:size>.png')
 def serve_resized_icon(size):
     cached_image_bytes = get_cached_image(size)
     response = send_file(
         io.BytesIO(cached_image_bytes),
         mimetype='image/png'
     )
+    response.headers['Cache-Control'] = 'public, max-age=86400'
+    return response
+
+@app.route('/custom_logo/<string:filename>.png')
+def custom_logo(filename):
+    file_path = os.path.join('custom_logo', f"{filename}.png")
+    if not os.path.exists(file_path):
+        abort(404)
+    with open(file_path, 'rb') as file:
+        image_data = file.read()
+
+    # Create a BytesIO object using the binary image data
+    image_io = io.BytesIO(image_data)
+    image_io.seek(0)  # Important: reset the stream position
+
+    response = send_file(image_io, mimetype='image/png')
     response.headers['Cache-Control'] = 'public, max-age=86400'
     return response
 
@@ -217,94 +236,113 @@ def api_browse(subpath):
 
 @app.route("/media/<path:subpath>")
 @auth.require_secret
-def serve_file(subpath):               
+def serve_file(subpath):
+    # ─── 1) Locate the real file on disk ───
     root, *relative_parts = subpath.split('/')
-    base_path = session['folders'][root]
-    full_path = os.path.join(base_path, *relative_parts)
-    
+    base_path = session['folders'].get(root)
+    full_path = os.path.join(base_path or '', *relative_parts)
+
     if not os.path.isfile(full_path):
         app.logger.error(f"File not found: {full_path}")
         return "File not found", 404
 
+    # ─── 2) Prep request info ───
     mime, _ = mimetypes.guess_type(full_path)
     mime = mime or 'application/octet-stream'
-    range_header = request.headers.get('Range')
-    ip_address = request.remote_addr
-    user_agent = request.headers.get('User-Agent')
-    is_cache_request = request.headers.get('X-Cache-Request') == 'true'
 
-    # Check cache first (using diskcache)
-    response = None
-    
-    # determine the cache to use based on the file type
-    if mime and mime.startswith('audio/'):
-        cache = cache_audio
-    elif mime and mime.startswith('image/'):
-        cache = cache_image
-    elif mime and mime.startswith('video/'):
-        cache = cache_video
-    else:
-        cache = cache_other
-        
-    # Check if the file is already cached
-    if is_cache_request:
-        logging = False
-    else:
-        logging = True
-        
-    cached = cache.get(subpath)
-    if cached:
-        cached_file_bytes, mime = cached
-        cached_file = io.BytesIO(cached_file_bytes)
-        filesize = len(cached_file.getbuffer())
-        response = send_file(cached_file, mimetype=mime)
-    else:
-        if mime and mime.startswith('image/'):
-            # Image processing branch (with caching)
+    is_cache_request = request.headers.get('X-Cache-Request') == 'true'
+    ip_address       = request.remote_addr
+    user_agent       = request.headers.get('User-Agent')
+
+    # skip logging on cache hits or on audio GETs (per your rules)
+    do_log = not is_cache_request
+    if mime == 'audio/mpeg' and request.method != 'HEAD':
+        do_log = False
+
+    # ─── 3) Pick the right cache ───
+    if   mime.startswith('audio/'): cache = cache_audio
+    elif mime.startswith('image/'): cache = cache_image
+    elif mime.startswith('video/'): cache = cache_video
+    else:                          cache = cache_other
+
+    # ─── 4) Try to stream directly from diskcache ───
+    try:
+        # returns a file-like whose .name is the real path on disk
+        with cache.read(subpath) as reader:
+            file_path = reader.name
+            filesize  = os.path.getsize(file_path)
+            response  = send_file(
+                file_path,
+                mimetype= mime,
+                conditional= True   # enable Range / If-Modified / etc
+            )
+            cached_hit = True
+
+    except KeyError:
+        # cache miss → generate & write back to cache
+        cached_hit = False
+
+        if mime.startswith('image/'):
+            # ─── 4a) Image branch: thumbnail & cache the JPEG ───
             try:
                 with Image.open(full_path) as img:
                     img.thumbnail((1920, 1920))
                     if img.mode in ("RGBA", "P"):
                         img = img.convert("RGB")
-                    output_format = 'JPEG'
-                    output_mime = 'image/jpeg'
-                    save_kwargs = {'quality': 85}
 
-                    img_bytes_io = io.BytesIO()
-                    img.save(img_bytes_io, format=output_format, **save_kwargs)
-                    thumb_bytes = img_bytes_io.getvalue()
-                    filesize = len(thumb_bytes)
-                    cache.set(subpath, (thumb_bytes, output_mime))
-                    response = send_file(io.BytesIO(thumb_bytes), mimetype=output_mime, conditional=True)
+                    thumb_io = io.BytesIO()
+                    img.save(thumb_io, format='JPEG', quality=85)
+                    thumb_io.seek(0)
+
+                    # write thumbnail into diskcache as a real file
+                    cache.set(subpath, thumb_io, read=True)
+
+                # now re-open from cache to get the on-disk path
+                with cache.read(subpath) as reader:
+                    file_path = reader.name
+                    filesize  = os.path.getsize(file_path)
+                    response  = send_file(
+                        file_path,
+                        mimetype= 'image/jpeg',
+                        conditional= True
+                    )
+
             except Exception as e:
                 app.logger.error(f"Image processing failed for {subpath}: {e}")
                 abort(500)
+
         else:
-            # Cache non-image files: read bytes and cache
+            # ─── 4b) Non-image branch: cache original file ───
             try:
-                with open(full_path, 'rb') as f:
-                    file_bytes = f.read()
-                cache.set(subpath, (file_bytes, mime))
-                file_bytes_io = io.BytesIO(file_bytes)
-                filesize = len(file_bytes_io.getbuffer())
-                response = send_file(file_bytes_io, mimetype=mime, conditional=True)
+                # store the real file on diskcache
+                cache.set(subpath, open(full_path, 'rb'), read=True)
+
+                # read back to get its path
+                with cache.read(subpath) as reader:
+                    file_path = reader.name
+                    filesize  = os.path.getsize(file_path)
+                    response  = send_file(
+                        file_path,
+                        mimetype= mime,
+                        conditional= True
+                    )
+
             except Exception as e:
-                app.logger.error(f"Failed to read file {subpath}: {e}")
+                app.logger.error(f"Failed to cache file {subpath}: {e}")
                 abort(500)
 
-    # Set Cache-Control header (browser caching for 1 day)
+    # ─── 5) Common headers & logging ───
     response.headers['Cache-Control'] = 'public, max-age=86400'
 
-    # special rules for audio files.
-    # HEAD request checks if the audio file is available. GET requests coming from the audi player itself and can be made multiple times.
-    # a HEAD request only for logging will be ignored because of rules before
-    if mime and mime.startswith('audio/mpeg') and request.method != 'HEAD': 
-        logging = False
-
-    if logging:
-        a.log_file_access(subpath, filesize, mime, ip_address, user_agent, session['device_id'], bool(cached))
+    if do_log:
+        a.log_file_access(
+            subpath, filesize, mime,
+            ip_address, user_agent,
+            session['device_id'], cached_hit
+        )
 
     return response
+
 
 
 @app.route("/transcript/<path:subpath>")
@@ -321,61 +359,6 @@ def get_transcript(subpath):
     with open(full_path, 'r', encoding='utf-8') as f:
         content = f.read()
     return content, 200, {'Content-Type': 'text/markdown; charset=utf-8'}
-
-@app.route("/crawl/<path:subpath>")
-@auth.require_secret
-def crawl_and_cache(subpath):
-    """
-    Crawls through a directory and caches each file.
-    For images, it creates a thumbnail (max 1200x1200) and caches the processed image.
-    For non-images, it simply reads and caches the file bytes.
-    """
-    root, *relative_parts = subpath.split('/')
-    base_path = session['folders'][root]
-    full_path = os.path.join(base_path, *relative_parts)
-
-    cached_files = []  # List to hold cached file relative paths
-
-    # Walk through all subdirectories and files
-    for root, dirs, files in os.walk(full_path):
-        for filename in files:
-            full_path_file = os.path.join(root, filename)
-            
-            # Skip if this file is already in the cache
-            if cache.get(full_path_file):
-                continue
-
-            # Determine the MIME type
-            mime, _ = mimetypes.guess_type(full_path)
-            mime = mime or 'application/octet-stream'
-            
-            # Process image files differently
-            if mime.startswith('image/'):
-                try:
-                    with Image.open(full_path) as img:
-                        # Create a thumbnail (max 1200x1200)
-                        img.thumbnail((1200, 1200))
-                        img_bytes_io = io.BytesIO()
-                        # Save processed image as PNG
-                        img.save(img_bytes_io, format='PNG', quality=85)
-                        img_bytes = img_bytes_io.getvalue()
-                        # Cache the processed image bytes along with its mime type
-                        cache.set(full_path_file, (img_bytes, mime))
-                        cached_files.append(full_path_file)
-                except Exception as e:
-                    app.logger.error(f"Image processing failed for {full_path_file}: {e}")
-            else:
-                # Process non-image files
-                try:
-                    with open(full_path_file, 'rb') as f:
-                        file_bytes = f.read()
-                    cache.set(full_path_file, (file_bytes, mime))
-                    cached_files.append(full_path_file)
-                except Exception as e:
-                    app.logger.error(f"Failed to read file {full_path_file}: {e}")
-    
-    # Return the list of cached files as a JSON response
-    return json.dumps({"cached_files": cached_files}, indent=4), 200
 
 def query_recent_connections():
     global clients_connected, background_thread_running
@@ -445,9 +428,20 @@ def handle_request_initial_data():
 @app.route('/<path:path>')
 @auth.require_secret
 def index(path):
-    title_short = os.environ.get('TITLE_SHORT', 'Default Title')
-    title_long = os.environ.get('TITLE_LONG', 'Default Title')
-    return render_template("app.html", title_short=title_short, title_long=title_long)
+    title_short = app_config.get('TITLE_SHORT', 'Default Title')
+    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+    header_color  = app_config.get('header_color' , '#000')
+    header_text_color = app_config.get('header_text_color', '#fff')
+    background_color = app_config.get('background_color', '#fff')
+    main_text_color = app_config.get('main_text_color', '#000')
+    return render_template("app.html",
+                            title_short=title_short,
+                            title_long=title_long,
+                            header_color=header_color,
+                            header_text_color=header_text_color,
+                            main_text_color=main_text_color,
+                            background_color=background_color,
+                           )
 
 if __name__ == '__main__':
     socketio.run(app, debug=True, host='0.0.0.0')
