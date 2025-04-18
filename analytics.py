@@ -44,7 +44,7 @@ def lookup_location(ip):
         response = geoReader.city(ip)
         country = response.country.name if response.country.name else "Unknown"
         city = response.city.name if response.city.name else "Unknown"
-        return country, city
+        return city, country
     except Exception:
         return "Unknown", "Unknown"
 
@@ -455,7 +455,7 @@ def dashboard():
         location_data_dict[key] = location_data_dict.get(key, 0) + cnt
 
     location_data = [
-        dict(country=k[0], city=k[1], count=v)
+        dict(city=k[0], country=k[1], count=v)
         for k, v in location_data_dict.items()
     ]
     location_data.sort(key=lambda x: x['count'], reverse=True)
