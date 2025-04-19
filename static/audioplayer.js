@@ -98,20 +98,33 @@ audio.onended = function() {
   playerButton.innerHTML = playIcon;
 };
 
-function downloadAudio() {
-  // Get the current audio source URL
-  const audioSrc = audio.currentSrc || audio.src;
-  if (audioSrc) {
-    // Create a temporary link element
-    const a = document.createElement('a');
-    a.href = audioSrc;
-    // Extract the file name from the URL, decode it, and set as download attribute
-    let fileName = audioSrc.split('/').pop() || 'audio';
-    fileName = decodeURIComponent(fileName);
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  }
+
+
+async function downloadAudio() {
+  const src = audio.currentSrc; 
+  if (!src) return;
+
+  // Fetch with credentials / correct mode
+  const response = await fetch(src, { credentials: 'same-origin' });
+  if (!response.ok) throw new Error(`Download failed: ${response.status}`);
+
+  // Grab the data as a Blob
+  const blob = await response.blob();
+
+  // Create your own blob: URL and anchor
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+
+  // Retain original filename if possible
+  let filename = decodeURIComponent(src.split('/').pop() || 'audio');
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+
+  // Cleanup
+  URL.revokeObjectURL(url);
 }
+
 
