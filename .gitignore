@@ -15,3 +15,4 @@
 /.env
 /app_config.json
 /custom_logo
+/static/theme.css

@@ -9,23 +9,14 @@
 
     <title>{{ title_long }}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <style>
-      body {
-          background-color: {{ background_color }};
-          color: {{ main_text_color }};
-      }
-      .site-header {
-          background-color: {{ header_color }};
-          color: {{ header_text_color }};
-      }
-  </style>
 </head>
 <body>
   <header class="site-header">
-      <img src="/icon/logo-300x300.png" alt="Logo" class="logo">
-      <h1>{{ title_long }}</h1>
+    <img src="/custom_logo/logoW.png" alt="Logo" class="logo">
+    <h1>{{ title_long }}</h1>
   </header>
   
   <div class="container">

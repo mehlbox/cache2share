@@ -469,3 +469,18 @@ document.getElementById('globalAudio').addEventListener('ended', () => {
 //   // Automatically reload every 5 minutes (300,000 milliseconds)
 //   setInterval(reloadDirectory, 300000);
 // });
+
+
+function syncThemeColor() {
+  // read the CSS variable from :root (or any selector)
+  const cssVar = getComputedStyle(document.documentElement)
+                     .getPropertyValue('--dark-background').trim();
+  if (cssVar) {
+    document
+      .querySelector('meta[name="theme-color"]')
+      .setAttribute('content', cssVar);
+  }
+}
+
+// sync once on load
+document.addEventListener('DOMContentLoaded', syncThemeColor);
