@@ -472,15 +472,19 @@ document.getElementById('globalAudio').addEventListener('ended', () => {
 
 
 function syncThemeColor() {
-  // read the CSS variable from :root (or any selector)
   const cssVar = getComputedStyle(document.documentElement)
-                     .getPropertyValue('--dark-background').trim();
-  if (cssVar) {
-    document
-      .querySelector('meta[name="theme-color"]')
-      .setAttribute('content', cssVar);
-  }
+                       .getPropertyValue('--dark-background')
+                       .trim();
+  if (!cssVar) return;
+
+  // sync the theme‑color meta tag
+  document.querySelector('meta[name="theme-color"]')
+          .setAttribute('content', cssVar);
+
+  // apply fill to every <svg> inside elements with .icon-color
+  document
+    .querySelectorAll('.icon-color svg')
+    .forEach(svg => svg.setAttribute('fill', cssVar));
 }
 
-// sync once on load
 document.addEventListener('DOMContentLoaded', syncThemeColor);
