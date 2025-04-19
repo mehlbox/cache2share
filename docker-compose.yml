@@ -17,8 +17,6 @@ services:
     environment:
       - FLASK_APP=app.py
       - FLASK_ENV=production
-      - TITLE_SHORT=${TITLE_SHORT}
-      - TITLE_LONG=${TITLE_LONG}
     networks:
       - traefik
     labels:

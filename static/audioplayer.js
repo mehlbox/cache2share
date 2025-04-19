@@ -101,30 +101,34 @@ audio.onended = function() {
 
 
 async function downloadAudio() {
-  const src = audio.currentSrc; 
+  const src = audio.currentSrc || audio.src;
   if (!src) return;
 
-  // Fetch with credentials / correct mode
-  const response = await fetch(src, { credentials: 'same-origin' });
-  if (!response.ok) throw new Error(`Download failed: ${response.status}`);
+  // Build a fresh URL every time
+  const requestUrl = new URL(src, window.location.href);
+  requestUrl.searchParams.set('_', Date.now());  
 
-  // Grab the data as a Blob
+  // Force network fetch and include same‑origin credentials
+  const response = await fetch(requestUrl.toString(), {
+    credentials: 'same-origin',
+    cache: 'no-store'
+  });
+  if (!response.ok) {
+    throw new Error(`Download failed: ${response.status}`);
+  }
+
+  // Turn the response into a blob, then download it
   const blob = await response.blob();
+  const blobUrl = URL.createObjectURL(blob);
 
-  // Create your own blob: URL and anchor
-  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
-
+  a.href = blobUrl;
   // Retain original filename if possible
-  let filename = decodeURIComponent(src.split('/').pop() || 'audio');
-  a.download = filename;
+  a.download = decodeURIComponent(src.split('/').pop() || 'audio');
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
 
   // Cleanup
-  URL.revokeObjectURL(url);
+  URL.revokeObjectURL(blobUrl);
 }
-
-
