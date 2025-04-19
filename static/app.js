@@ -292,7 +292,7 @@ document.querySelectorAll('.play-file').forEach(link => {
             title: currentMusicFiles[currentMusicIndex].title,
             artist: folderName,
             artwork: [
-              { src: '/static/icons/logo-192x192.png', sizes: '192x192', type: 'image/png' }
+              { src: '/icons/logo-192x192.png', sizes: '192x192', type: 'image/png' }
             ]
           });
         }
