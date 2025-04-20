@@ -101,37 +101,21 @@ audio.onended = function() {
   playerButton.innerHTML = playIcon;
 };
 
-
-
 async function downloadAudio() {
-  const src = audio.currentSrc || audio.src;
+  const audio = document.getElementById('globalAudio');
+  const src   = audio.currentSrc || audio.src;
   if (!src) return;
 
-  // Build a fresh URL every time
-  const requestUrl = new URL(src, window.location.href);
-  requestUrl.searchParams.set('_', Date.now());  
+  // Build the URL with your download flag + cache‑buster
+  const downloadUrl = new URL(src, window.location.href);
+  downloadUrl.searchParams.set('download', 'true');
+  downloadUrl.searchParams.set('_',       Date.now());
 
-  // Force network fetch and include same‑origin credentials
-  const response = await fetch(requestUrl.toString(), {
-    credentials: 'same-origin',
-    cache: 'no-store'
-  });
-  if (!response.ok) {
-    throw new Error(`Download failed: ${response.status}`);
-  }
-
-  // Turn the response into a blob, then download it
-  const blob = await response.blob();
-  const blobUrl = URL.createObjectURL(blob);
-
+  // Create a “real” link to that URL and click it
   const a = document.createElement('a');
-  a.href = blobUrl;
-  // Retain original filename if possible
-  a.download = decodeURIComponent(src.split('/').pop() || 'audio');
+  a.href = downloadUrl.toString();
+  // NOTE: do NOT set a.download here – we want the server's Content-Disposition to drive it
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-
-  // Cleanup
-  URL.revokeObjectURL(blobUrl);
 }
