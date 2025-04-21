@@ -427,7 +427,7 @@ def query_recent_connections():
             ]
 
             if connections != last_connections:
-                socketio.emit('recent_connections', connections)
+                socketio.emit('recent_connections', connections, broadcast=True)
                 last_connections = connections.copy()
 
             socketio.sleep(1)
