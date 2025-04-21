@@ -5,6 +5,7 @@ import whisper
 import concurrent.futures
 import json
 import re
+import yaml
 
 # model_name = "large-v3"
 model_name = "medium"
@@ -13,17 +14,9 @@ model_name = "medium"
 start_time = 0
 total_audio_length = 0
 
-folder_list = [
-    # Speyer
-    # "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2025",
-    # "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2016",
-    # "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2015",
-    # "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2014",
-    
-     # Schwegenheim
-    "\\\\10.1.1.11\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2025",
-    "\\\\10.1.1.11\\Aufnahme-stereo\\010 Gottesdienste ARCHIV\\2024"
-]
+with open("transcription_folder.yml", "r", encoding="utf-8") as file:
+    settings = yaml.safe_load(file)
+    folder_list = settings.get("folder_list", [])
 
 def format_timestamp(seconds):
     """Format seconds into HH:MM:SS."""
