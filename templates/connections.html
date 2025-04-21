@@ -74,6 +74,7 @@
             <li class="nav-item"><a href="{{ url_for('songs_dashboard') }}" class="nav-link">Auswertung-Wiederholungen</a></li>
           </ul>
         </div>
+        <span>Anzahl Verbindungen: <strong id="totalConnections">0</strong></span>
       </div>
     </nav>
 
@@ -107,6 +108,12 @@
       socket.on("connect", () => {
         socket.emit("request_initial_data");
       });
+
+      // compute & write stats into the header
+      function updateStats(data) {
+        const total = data.length;
+        document.getElementById("totalConnections").textContent = total;
+      }
 
       // Helper: Create a table row.
       // When applyAnimation is true, the row uses the slide-in animation.
@@ -202,6 +209,7 @@
 
       // Listen for incoming connection data from the server.
       socket.on("recent_connections", function(data) {
+        updateStats(data);
         animateTableWithNewRow(data);
       });
     </script>
