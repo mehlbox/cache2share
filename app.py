@@ -100,12 +100,18 @@ def list_directory_contents(directory, subpath):
     music_exts = ('.mp3',)
     image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
     
+    blocked_filenames = ['Thumbs.db']
+    
     try:
         with os.scandir(directory) as it:
             # Sorting by name if required.
             for entry in sorted(it, key=lambda e: e.name):
                 # Skip hidden files and directories.
                 if entry.name.startswith('.'):
+                    continue
+                
+                # Skip blocked_filenames
+                if entry.name in blocked_filenames:
                     continue
 
                 if entry.is_dir(follow_symlinks=False):
@@ -287,7 +293,7 @@ def serve_file(subpath):
                 img = ImageOps.exif_transpose(orig)
                 variants = {
                     orig_key:  (1920, 1920),
-                    small_key: ( 192,  192),
+                    small_key: ( 480,  480),
                 }
                 for key, size in variants.items():
                     thumb = img.copy()
@@ -295,10 +301,8 @@ def serve_file(subpath):
                     if thumb.mode in ("RGBA", "P"):
                         thumb = thumb.convert("RGB")
                     bio = io.BytesIO()
-                    save_kwargs = {'format': 'JPEG', 'quality': 85}
-                    if exif_bytes:
-                        save_kwargs['exif'] = exif_bytes
-                    thumb.save(bio, **save_kwargs)
+                    # don’t pass exif_bytes here
+                    thumb.save(bio, format='JPEG', quality=85)
                     bio.seek(0)
                     cache.set(key, bio, read=True)
             # Read back the variant we need

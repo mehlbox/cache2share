@@ -34,8 +34,7 @@ function paintFile() {
 }
 
 function renderContent(data) {
-
-  // Render breadcrumbs, directories (grid view when appropriate), and files.
+  // Render breadcrumbs
   let breadcrumbHTML = '';
   data.breadcrumbs.forEach((crumb, index) => {
     breadcrumbHTML += `<a href="#" class="breadcrumb-link" data-path="${crumb.path}">${crumb.name}</a>`;
@@ -45,102 +44,113 @@ function renderContent(data) {
   });
   document.getElementById('breadcrumbs').innerHTML = breadcrumbHTML;
 
+  // Check for image-only directory (no subdirectories, at least one file, all images)
+  const isImageOnly = data.directories.length === 0
+    && data.files.length > 0
+    && data.files.every(file => file.file_type === 'image');
 
-  // Render directories.
   let contentHTML = '';
-  if (data.directories.length > 0) {
-    contentHTML += '<ul>';
-    // Check if every directory name is short (≤15 characters) and no files are present
-    const areAllShort = data.directories.every(dir => dir.name.length <= 15) && data.files.length === 0;
-    if (areAllShort & data.breadcrumbs.length != 1) {
-      contentHTML += '<div class="directories-grid">';
-      data.directories.forEach(dir => {
-        contentHTML += `<div class="directory-item">📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a></div>`;
-      });
-      contentHTML += '</div>';
-    } else {
-      contentHTML += '<ul>';
-      data.directories.forEach(dir => {
-        contentHTML += `<li class="directory-item">📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a></li>`;
-      });
-      if (data.breadcrumbs.length == 1) {
-        contentHTML += `<li class="link-item" onclick="window.location.href='/search'">🔎 <a href="/search" class="link-link">Suche</a></li>`;
+
+  if (isImageOnly) {
+    // Display thumbnails grid
+    contentHTML += '<div class="images-grid">';
+    data.files.forEach(file => {
+      const thumbUrl = `${file.path}?thumbnail=true`;
+      contentHTML += `
+        <div class="image-item">
+          <a href="#" class="play-file image-link" data-url="${file.path}" data-file-type="${file.file_type}">
+            <img src="/media/${thumbUrl}" alt="${file.name}" class="thumbnail" />
+          </a>
+        </div>
+      `;
+    });
+    contentHTML += '</div>';
+  } else {
+    // Render directories normally
+    if (data.directories.length > 0) {
+      const areAllShort = data.directories.every(dir => dir.name.length <= 15) && data.files.length === 0;
+      if (areAllShort && data.breadcrumbs.length !== 1) {
+        contentHTML += '<div class="directories-grid">';
+        data.directories.forEach(dir => {
+          contentHTML += `<div class="directory-item">📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a></div>`;
+        });
+        contentHTML += '</div>';
+      } else {
+        contentHTML += '<ul>';
+        data.directories.forEach(dir => {
+          contentHTML += `<li class="directory-item">📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a></li>`;
+        });
+        if (data.breadcrumbs.length === 1) {
+          contentHTML += `<li class="link-item" onclick="window.location.href='/search'">🔎 <a href="/search" class="link-link">Suche</a></li>`;
+        }
+        contentHTML += '</ul>';
       }
+    }
+
+    // Render files (including music and non-image files)
+    currentMusicFiles = [];
+    if (data.files.length > 0) {
+      contentHTML += '<ul>';
+      data.files.forEach((file, idx) => {
+        let symbol = '📄';
+        if (file.file_type === 'music') {
+          symbol = '🔊';
+          currentMusicFiles.push({ path: file.path, index: idx, title: file.name.replace('.mp3', '') });
+        } else if (file.file_type === 'image') {
+          symbol = '🖼️';
+        }
+        const indexAttr = file.file_type === 'music' ? ` data-index="${currentMusicFiles.length - 1}"` : '';
+        contentHTML += `<li class="file-item">
+                  <a href="#" class="play-file"${indexAttr} data-url="${file.path}" data-file-type="${file.file_type}">${symbol} ${file.name.replace('.mp3', '')}</a>`;
+        if (file.has_transcript) {
+          contentHTML += `<a href="#" class="show-transcript" data-url="${file.transcript_url}" title="Show Transcript">&#128196;</a>`;
+        }
+        contentHTML += `</li>`;
+      });
       contentHTML += '</ul>';
     }
   }
 
-  // Render files.
-  currentMusicFiles = []; // Reset the music files array.
-  if (data.files.length > 0) {
-    contentHTML += '<ul>';
-    data.files.forEach((file, idx) => {
-      let symbol = '📄';
-      if (file.file_type === 'music') {
-        symbol = '🔊';
-        currentMusicFiles.push({ path: file.path, index: idx, title: file.name.replace('.mp3', '') });
-      } else if (file.file_type === 'image') {
-        symbol = '🖼️';
-      }
-      const indexAttr = file.file_type === 'music' ? ` data-index="${currentMusicFiles.length - 1}"` : '';
-      contentHTML += `<li class="file-item">
-                <a href="#" class="play-file"${indexAttr} data-url="${file.path}" data-file-type="${file.file_type}">${symbol} ${file.name.replace('.mp3', '')}</a>`;
-      if (file.has_transcript) {
-        contentHTML += `<a href="#" class="show-transcript" data-url="${file.transcript_url}" title="Show Transcript">&#128196;</a>`;
-      }
-      contentHTML += `</li>`;
-    });
-    contentHTML += '</ul>';
-  }
-
-  // Insert the generated HTML into a container in the DOM.
+  // Insert generated content
   document.getElementById('content').innerHTML = contentHTML;
 
-  // Now attach the event listeners for directories.
-  document.querySelectorAll('div.directory-item').forEach(li => {
-    li.addEventListener('click', function(e) {
-      // Only trigger if the click did not start on an <a>.
+  // Attach event listeners for directories
+  document.querySelectorAll('.directory-item').forEach(item => {
+    item.addEventListener('click', function(e) {
       if (!e.target.closest('a')) {
-        const anchor = li.querySelector('a.directory-link');
-        if (anchor) {
-          anchor.click();
-        }
+        const anchor = item.querySelector('a.directory-link');
+        if (anchor) anchor.click();
       }
     });
   });
 
-  // Now attach the event listeners for directories.
-  document.querySelectorAll('li.directory-item').forEach(li => {
-    li.addEventListener('click', function(e) {
-      // Only trigger if the click did not start on an <a>.
-      if (!e.target.closest('a')) {
-        const anchor = li.querySelector('a.directory-link');
-        if (anchor) {
-          anchor.click();
+  // Attach event listeners for file items (including images)
+  if (isImageOnly) {
+    document.querySelectorAll('.image-item').forEach(item => {
+      item.addEventListener('click', function(e) {
+        if (!e.target.closest('a')) {
+          const anchor = item.querySelector('a.image-link');
+          if (anchor) anchor.click();
         }
-      }
+      });
     });
-  });
+  } else {
+    document.querySelectorAll('li.file-item').forEach(item => {
+      item.addEventListener('click', function(e) {
+        if (!e.target.closest('a')) {
+          const anchor = item.querySelector('a.play-file');
+          if (anchor) anchor.click();
+        }
+      });
+    });
+  }
 
-  // Now attach the event listeners for files.
-  document.querySelectorAll('li.file-item').forEach(li => {
-    li.addEventListener('click', function(e) {
-      // Only trigger if the click did not start on an <a>.
-      if (!e.target.closest('a')) {
-        const anchor = li.querySelector('a.play-file');
-        if (anchor) {
-          anchor.click();
-        }
-      }
-    });
-  });
-  
-  // Update global variable for gallery images (only image files).
+  // Update gallery images for lightbox or similar
   currentGalleryImages = data.files
     .filter(f => f.file_type === 'image')
     .map(f => f.path);
 
-  attachEventListeners(); // Reattach event listeners for newly rendered elements.
+  attachEventListeners();
 }
 
 // Fetch directory data from the API.
