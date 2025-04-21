@@ -1,4 +1,4 @@
-from flask import Flask, render_template, send_file, url_for, jsonify, request, session, send_from_directory, abort
+from flask import Flask, render_template, send_file, url_for, jsonify, request, session, send_from_directory, make_response, abort
 import os
 from PIL import Image, ImageOps
 import io
@@ -286,10 +286,16 @@ def serve_file(subpath):
             # Try to read the requested variant
             with cache.read(cache_key) as reader:
                 file_path = reader.name
+                cached_hit = True
         except KeyError:
+            if small: # do not create when thumbnail requested
+                response = make_response('', 204)
+                return response
+            
+            cached_hit = False
             # On miss: generate both full-size and small thumb, then cache
             with Image.open(full_path) as orig:
-                exif_bytes = orig.info.get('exif')
+
                 img = ImageOps.exif_transpose(orig)
                 variants = {
                     orig_key:  (1920, 1920),
@@ -301,7 +307,7 @@ def serve_file(subpath):
                     if thumb.mode in ("RGBA", "P"):
                         thumb = thumb.convert("RGB")
                     bio = io.BytesIO()
-                    # don’t pass exif_bytes here
+
                     thumb.save(bio, format='JPEG', quality=85)
                     bio.seek(0)
                     cache.set(key, bio, read=True)
@@ -320,7 +326,7 @@ def serve_file(subpath):
         response.headers['Content-Disposition'] = 'inline'
         response.headers['Cache-Control'] = 'public, max-age=86400'
 
-        if do_log:
+        if do_log and not small:
             a.log_file_access(
                 cache_key,
                 os.path.getsize(file_path),
@@ -328,7 +334,7 @@ def serve_file(subpath):
                 ip_address,
                 user_agent,
                 session['device_id'],
-                True
+                cached_hit
             )
         return response
 
@@ -336,7 +342,9 @@ def serve_file(subpath):
     try:
         with cache.read(subpath) as reader:
             file_path = reader.name
+            cached_hit = True
     except KeyError:
+        cached_hit = False
         try:
             cache.set(subpath, open(full_path, 'rb'), read=True)
             with cache.read(subpath) as reader:
@@ -347,8 +355,7 @@ def serve_file(subpath):
 
     # 6) Build response for non-image
     filesize = os.path.getsize(file_path)
-    cached_hit = True
-
+    
     # Figure out download flag and filename
     ask_download = request.args.get('download') == 'true'
     filename = os.path.basename(full_path)

@@ -58,9 +58,17 @@ function renderContent(data) {
       const thumbUrl = `${file.path}?thumbnail=true`;
       contentHTML += `
         <div class="image-item">
-          <a href="#" class="play-file image-link" data-url="${file.path}" data-file-type="${file.file_type}">
-            <img src="/media/${thumbUrl}" alt="${file.name}" class="thumbnail" />
+          
+          <a href="#" class="play-file image-link"
+             data-url="${file.path}"
+             data-file-type="${file.file_type}">
+            <img
+              src="/media/${thumbUrl}"
+              class="thumbnail"
+              onload="this.closest('.image-item').classList.add('loaded')"
+            />
           </a>
+          <span class="file-name">${file.name}</span>
         </div>
       `;
     });
