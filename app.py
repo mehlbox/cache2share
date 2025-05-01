@@ -525,6 +525,7 @@ def handle_request_initial_data():
 def index(path):
     title_short = app_config.get('TITLE_SHORT', 'Default Title')
     title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+    admin_enabled = False
     if 'admin' in session:
         admin_enabled = session['admin']
 
