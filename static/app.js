@@ -77,26 +77,30 @@ function renderContent(data) {
     share_link = '';
     // Render directories normally
     if (data.directories.length > 0) {
-      const areAllShort = data.directories.every(dir => dir.name.length <= 15) && data.files.length === 0;
+      const areAllShort = data.directories.every(dir => dir.name.length <= 10) && data.files.length === 0;
       if (areAllShort && data.breadcrumbs.length !== 1) {
         contentHTML += '<div class="directories-grid">';
         data.directories.forEach(dir => {
           if (admin_enabled && data.breadcrumbs.length != 1) {
-            share_link = `<a href="#" class="create-share" data-url="${dir.path}">🌐</a>`;
+            share_link = `<a href="#" class="create-share" data-url="${dir.path}">⚙️</a>`;
           }
-          contentHTML += `<div class="directory-item">📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a>${share_link}</div>`;
+          contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}">📁 ${dir.name}</a>
+          ${share_link}
+          </div>`;
         });
         contentHTML += '</div>';
       } else {
         contentHTML += '<ul>';
         data.directories.forEach(dir => {
           if (admin_enabled && data.breadcrumbs.length != 1) {
-            share_link = `<a href="#" class="create-share" data-url="${dir.path}">🌐</a>`;
+            share_link = `<a href="#" class="create-share" data-url="${dir.path}">⚙️</a>`;
           }
-          contentHTML += `<li class="directory-item">📁 <a href="#" class="directory-link" data-path="${dir.path}">${dir.name}</a>${share_link}</li>`;
+          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}">📁 ${dir.name}</a>
+          ${share_link}
+          </li>`;
         });
         if (data.breadcrumbs.length === 1) {
-          contentHTML += `<li class="link-item" onclick="window.location.href='/search'">🔎 <a href="/search" class="link-link">Suche</a></li>`;
+          contentHTML += `<li class="link-item" onclick="window.location.href='/search'"><a href="/search" class="link-link">🔎 Suche</a></li>`;
         }
         contentHTML += '</ul>';
       }
@@ -385,7 +389,7 @@ document.querySelectorAll('.play-file').forEach(link => {
         })
         .then(data => {
           console.log(data);
-          document.getElementById('transcriptContent').innerHTML = marked.parse(data);
+          document.getElementById('transcriptContent').innerHTML = data;
           document.getElementById('transcriptModal').style.display = 'block';
         })
         .catch(error => {
@@ -536,6 +540,36 @@ function syncThemeColor() {
   document
     .querySelectorAll('.icon-color svg')
     .forEach(svg => svg.setAttribute('fill', cssVar));
+}
+
+
+function copyTokenUrl(url) {
+  if (navigator.clipboard && window.isSecureContext) {
+    // Modern approach
+    navigator.clipboard.writeText(url)
+      .then(() => {
+        alert('Token-URL in die Zwischenablage kopiert!');
+      })
+      .catch(err => {
+        console.error('Fehler beim Kopieren: ', err);
+      });
+  } else {
+    // Fallback for older browsers
+    const textarea = document.createElement('textarea');
+    textarea.value = url;
+    textarea.style.position = 'fixed';  // Verhindert Scrollen
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    try {
+      document.execCommand('copy');
+      alert('Token-URL in die Zwischenablage kopiert!');
+    } catch (err) {
+      console.error('Fallback: Kopieren fehlgeschlagen', err);
+    }
+    document.body.removeChild(textarea);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', syncThemeColor);

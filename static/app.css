@@ -100,17 +100,11 @@ div.directory-item a, li.directory-item a, li.file-item a, li.link-item a {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
-}
-.directories-grid .directory-item {
-  background-color: #fff;
-  padding: 15px;
-  border-radius: 5px;
   text-align: center;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
 }
 
 /* File Item Styles (for both music and image files) */
-.file-item {
+.file-item, .directory-item{
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
