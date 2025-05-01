@@ -24,6 +24,9 @@ import analytics as a
 
 with open("app_config.json", 'r') as file:
     app_config = json.load(file)
+    
+with open('folder_permission_config.json') as file:
+    folder_config = json.load(file)
 
 cache_audio = diskcache.Cache('./filecache_audio', size_limit= app_config['filecache_size_limit_audio'] * 1024**3)
 cache_image = diskcache.Cache('./filecache_image', size_limit= app_config['filecache_size_limit_image'] * 1024**3)
@@ -407,6 +410,52 @@ def get_transcript(subpath):
         content = f.read()
     return content, 200, {'Content-Type': 'text/markdown; charset=utf-8'}
 
+
+@app.route("/create_share/<path:subpath>")
+@auth.require_secret
+def create_share(subpath):
+    scheme = request.scheme  # current scheme (http or https)
+    if 'admin ' not in session and not session.get('admin'):
+        return "Unauthorized", 403
+
+    paths = {}
+
+    for item in folder_config:
+        for folder in item['folders']:
+            paths[folder['foldername']] = folder['folderpath']
+
+    # use folder config file and ignore validity to get full path    
+    root, *relative_parts = subpath.split('/')
+    base_path = paths[root]
+    full_path = os.path.join(base_path, *relative_parts)
+    foldername = relative_parts[-1]
+    validity_date = (datetime.now() + timedelta(days=90)).strftime('%d.%m.%Y')
+    data = {
+        "validity": validity_date,
+        "folders": [
+            {
+                "foldername": foldername,
+                "folderpath": full_path
+            }
+        ]
+    }
+    
+    print (data)
+    
+    token = auth.generate_secret_key_compressed(data)
+    
+    content = f"""Ordner:\\
+{foldername}\\
+\\
+Gültig bis:\\
+{validity_date}\\
+\\
+Link:\\
+`{scheme}://{request.host}?token={token}`"""
+
+    return content, 200, {'Content-Type': 'text/markdown; charset=utf-8'}
+
+
 def query_recent_connections():
     global clients_connected, background_thread_running
     background_thread_running = True
@@ -476,9 +525,13 @@ def handle_request_initial_data():
 def index(path):
     title_short = app_config.get('TITLE_SHORT', 'Default Title')
     title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+    if 'admin' in session:
+        admin_enabled = session['admin']
+
     return render_template("app.html",
                             title_short=title_short,
-                            title_long=title_long
+                            title_long=title_long,
+                            admin_enabled=admin_enabled,
                            )
 
 if __name__ == '__main__':

@@ -10,6 +10,7 @@ html, body {
 body {
   font-family: 'Helvetica Neue', Arial, sans-serif;
   padding-top: 70px; /* Adjust to your header height */
+  overflow-x: hidden; /* Prevent horizontal scroll */
 }
   /* Header styles */
   .site-header {
@@ -17,7 +18,7 @@ body {
     color: var(--header-text-color);
     position: fixed;
     top: 0;
-    width: 94%;
+    width: 100%;
     z-index: 1000;
     display: flex;
     align-items: center;
@@ -135,6 +136,16 @@ a.show-transcript {
   margin-left: 10px;
 }
 a.show-transcript:hover {
+  color: rgb(113, 146, 167);
+}
+
+a.create-share {
+  text-decoration: none;
+  color: var(--main-text-color);
+  font-size: 20px;
+  margin-left: 10px;
+}
+a.create-share:hover {
   color: rgb(113, 146, 167);
 }
 
