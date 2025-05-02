@@ -35,6 +35,7 @@
   <script> const admin_enabled = {{ admin_enabled | tojson | safe }}; </script>
 </head>
 <body>
+  <script src="{{ url_for('static', filename='functions.js') }}"></script>
   <header class="site-header">
     <a href="/">
       <img src="/custom_logo/logoW.png" alt="Logo" class="logo">

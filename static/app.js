@@ -81,7 +81,7 @@ function renderContent(data) {
       if (areAllShort && data.breadcrumbs.length !== 1) {
         contentHTML += '<div class="directories-grid">';
         data.directories.forEach(dir => {
-          if (admin_enabled && data.breadcrumbs.length != 1) {
+          if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
             share_link = `<a href="#" class="create-share" data-url="${dir.path}">⚙️</a>`;
           }
           contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}">📁 ${dir.name}</a>
@@ -92,7 +92,7 @@ function renderContent(data) {
       } else {
         contentHTML += '<ul>';
         data.directories.forEach(dir => {
-          if (admin_enabled && data.breadcrumbs.length != 1) {
+          if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
             share_link = `<a href="#" class="create-share" data-url="${dir.path}">⚙️</a>`;
           }
           contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}">📁 ${dir.name}</a>
@@ -540,36 +540,6 @@ function syncThemeColor() {
   document
     .querySelectorAll('.icon-color svg')
     .forEach(svg => svg.setAttribute('fill', cssVar));
-}
-
-
-function copyTokenUrl(url) {
-  if (navigator.clipboard && window.isSecureContext) {
-    // Modern approach
-    navigator.clipboard.writeText(url)
-      .then(() => {
-        alert('Token-URL in die Zwischenablage kopiert!');
-      })
-      .catch(err => {
-        console.error('Fehler beim Kopieren: ', err);
-      });
-  } else {
-    // Fallback for older browsers
-    const textarea = document.createElement('textarea');
-    textarea.value = url;
-    textarea.style.position = 'fixed';  // Verhindert Scrollen
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.focus();
-    textarea.select();
-    try {
-      document.execCommand('copy');
-      alert('Token-URL in die Zwischenablage kopiert!');
-    } catch (err) {
-      console.error('Fallback: Kopieren fehlgeschlagen', err);
-    }
-    document.body.removeChild(textarea);
-  }
 }
 
 document.addEventListener('DOMContentLoaded', syncThemeColor);
