@@ -10,7 +10,7 @@
 /search.db
 /access_log.db
 /access_log.db.bak
-/folder_permission_config.json
+/folder_secret_config.json
 /folder_mount_config.json
 /.env
 /app_config.json

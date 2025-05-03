@@ -55,6 +55,11 @@
             </svg>
         </button>
       </div>
+      {% if admin_enabled %}
+      <div style="text-align: center; margin-top: 20px;">
+        <a href="{{ url_for('folder_secret_config_editor') }}" class="btn btn-secondary" id="edit-folder-config" style="color: #ccc; text-decoration: none;">admin</a>
+      </div>
+      {% endif %}
     </div>
     
     <!-- Global Audio Player in Footer -->

@@ -1,123 +1,105 @@
-<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Meine Links</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-      html, body {
-        height: 100%;
-        margin: 0;
-        padding: 0;
-      }
-      .container-fluid {
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-      }
-      .qr-code {
-        max-width: 300px;
-        display: block;
-        margin: auto;
-      }
-    </style>
-  </head>
-  <body>
-    <script src="{{ url_for('static', filename='functions.js') }}"></script>
-    <!-- Navigation Bar -->
-    <nav class="navbar navbar-expand-lg navbar-dark bg-secondary mb-3">
-      <div class="container-fluid">
-        <a class="navbar-brand" href="#">Übersicht deiner gültigen Links</a>
-        <div class="navbar-collapse" id="navbarNav">
-          <ul class="navbar-nav ms-auto">
-            <li class="nav-item"><a href="{{ url_for('index') }}" class="nav-link">App</a></li>
-            <li class="nav-item"><a href="{{ url_for('mylinks') }}" class="nav-link">Meine Links</a></li>
-            <li class="nav-item"><a href="{{ url_for('connections') }}" class="nav-link">Verbindungen</a></li>
-            <li class="nav-item"><a href="{{ url_for('dashboard') }}" class="nav-link">Auswertung-Downloads</a></li>
-            <li class="nav-item"><a href="{{ url_for('songs_dashboard') }}" class="nav-link">Auswertung-Wiederholungen</a></li>
-          </ul>
-        </div>
-      </div>
-    </nav>
+{# templates/mylinks.html #}
+{% extends 'base.html' %}
 
-    <div class="container-fluid">
-      <div class="row">
-        {% if valid_secrets %}
-          {% for secret in valid_secrets %}
-            <div class="col-md-4 mb-4">
-              <div class="card h-100 shadow-sm">
-                <img src="data:image/png;base64,{{ secret_qr_codes[secret] }}" class="card-img-top qr-code p-3" alt="QR Code for secret">
-                <div class="card-body">
-                  <h5 class="card-title">Geheimnis: {{ secret }}</h5>
-                  <p class="card-text">
-                    <small class="text-muted">Gültig bis: {{ secret_valid_to[secret] }}</small>
-                  </p>
-                    <a href="{{ secret_url[secret] }}" class="btn btn-secondary btn-sm">Link öffnen</a>
-                    <button class="btn btn-secondary btn-sm" onclick="toClipboard('{{ secret_url[secret] }}')">Link kopieren</button>
-                    <br>
-                  <form method="post" action="{{ url_for('remove_secret') }}" class="mt-3">
-                    <input type="hidden" name="secret" value="{{ secret }}">
-                    <button type="submit" class="btn btn-danger btn-sm">Link entfernen</button>
-                  </form>
-                  {% if secret_folders[secret] %}
-                    <h6 class="mt-3">Ordner</h6>
-                    <ul class="list-group list-group-flush">
-                      {% for folder in secret_folders[secret] %}
-                        <li class="list-group-item">
-                          <strong>{{ folder.foldername }}</strong>
-                        </li>
-                      {% endfor %}
-                    </ul>
-                  {% else %}
-                    <p class="text-muted">Keine Ordner für dieses Gemeimnis hinterlegt.</p>
-                  {% endif %}
-                </div>
-              </div>
+{# page title #}
+{% block title %}Meine Links{% endblock %}
+
+{# override navbar text: #}
+{# 
+{% block nav_brand %}
+  Übersicht deiner gültigen Links
+{% endblock %}
+#}
+
+{# page‐specific content #}
+{% block content %}
+<div class="container-fluid">
+  <div class="row">
+    {% if valid_secrets %}
+      {% for secret in valid_secrets %}
+        <div class="col-md-4 mb-4">
+          <div class="card h-100 shadow-sm">
+            <img src="data:image/png;base64,{{ secret_qr_codes[secret] }}"
+                 class="card-img-top qr-code p-3"
+                 alt="QR Code for secret">
+            <div class="card-body">
+              <h5 class="card-title">Geheimnis: {{ secret }}</h5>
+              <p class="card-text">
+                <small class="text-muted">Gültig bis: {{ secret_valid_to[secret] }}</small>
+              </p>
+              <a href="{{ secret_url[secret] }}" class="btn btn-secondary btn-sm">Link öffnen</a>
+              <button class="btn btn-secondary btn-sm"
+                      onclick="toClipboard('{{ secret_url[secret] }}')">
+                Link kopieren
+              </button>
+              <br>
+              <form method="post" action="{{ url_for('remove_secret') }}" class="mt-3">
+                <input type="hidden" name="secret" value="{{ secret }}">
+                <button type="submit" class="btn btn-danger btn-sm">Link entfernen</button>
+              </form>
+              {% if secret_folders[secret] %}
+                <h6 class="mt-3">Ordner</h6>
+                <ul class="list-group list-group-flush">
+                  {% for folder in secret_folders[secret] %}
+                    <li class="list-group-item">
+                      <strong>{{ folder.foldername }}</strong>
+                    </li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <p class="text-muted">Keine Ordner für dieses Gemeimnis hinterlegt.</p>
+              {% endif %}
             </div>
-          {% endfor %}
-        {% endif %}
-        {% if valid_tokens %}
-          {% for token in valid_tokens %}
-            <div class="col-md-4 mb-4">
-              <div class="card h-100 shadow-sm">
-                <img src="data:image/png;base64,{{ token_qr_codes[token] }}" class="card-img-top qr-code p-3" alt="QR Code for token">
-                <div class="card-body">
-                  <h5 class="card-title">Token-Link:</h5>
-                  <p class="card-text">
-                    <small class="text-muted">Gültig bis: {{ token_valid_to[token] }}</small>
-                  </p>
-                    <a href="{{ token_url[token] }}" class="btn btn-secondary btn-sm">Link öffnen</a>
-                    <button class="btn btn-secondary btn-sm" onclick="toClipboard('{{ token_url[token] }}')">Link kopieren</button>
-                    <br>
-                  <form method="post" action="{{ url_for('remove_token') }}" class="mt-3">
-                    <input type="hidden" name="token" value="{{ token }}">
-                    <button type="submit" class="btn btn-danger btn-sm">Link entfernen</button>
-                  </form>
-                  {% if token_folders[token] %}
-                    <h6 class="mt-3">Ordner</h6>
-                    <ul class="list-group list-group-flush">
-                      {% for folder in token_folders[token] %}
-                        <li class="list-group-item">
-                          <strong>{{ folder.foldername }}</strong>
-                        </li>
-                      {% endfor %}
-                    </ul>
-                  {% else %}
-                    <p class="text-muted">Keine Ordner für dieses Gemeimnis hinterlegt.</p>
-                  {% endif %}
-                </div>
-              </div>
-            </div>
-          {% endfor %}
-        {% endif %}
-        {% if not valid_secrets and not valid_tokens %}
-          <div class="alert alert-warning" role="alert">
-            Du hast aktuell keine gültigen Links.
           </div>
-        {% endif %}
+        </div>
+      {% endfor %}
+    {% endif %}
+
+    {% if valid_tokens %}
+      {% for token in valid_tokens %}
+        <div class="col-md-4 mb-4">
+          <div class="card h-100 shadow-sm">
+            <img src="data:image/png;base64,{{ token_qr_codes[token] }}"
+                 class="card-img-top qr-code p-3"
+                 alt="QR Code for token">
+            <div class="card-body">
+              <h5 class="card-title">Token-Link:</h5>
+              <p class="card-text">
+                <small class="text-muted">Gültig bis: {{ token_valid_to[token] }}</small>
+              </p>
+              <a href="{{ token_url[token] }}" class="btn btn-secondary btn-sm">Link öffnen</a>
+              <button class="btn btn-secondary btn-sm"
+                      onclick="toClipboard('{{ token_url[token] }}')">
+                Link kopieren
+              </button>
+              <br>
+              <form method="post" action="{{ url_for('remove_token') }}" class="mt-3">
+                <input type="hidden" name="token" value="{{ token }}">
+                <button type="submit" class="btn btn-danger btn-sm">Link entfernen</button>
+              </form>
+              {% if token_folders[token] %}
+                <h6 class="mt-3">Ordner</h6>
+                <ul class="list-group list-group-flush">
+                  {% for folder in token_folders[token] %}
+                    <li class="list-group-item">
+                      <strong>{{ folder.foldername }}</strong>
+                    </li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <p class="text-muted">Keine Ordner für dieses Gemeimnis hinterlegt.</p>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    {% endif %}
+
+    {% if not valid_secrets and not valid_tokens %}
+      <div class="alert alert-warning" role="alert">
+        Du hast aktuell keine gültigen Links.
       </div>
-    </div>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-  </body>
-</html>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

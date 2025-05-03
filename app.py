@@ -22,11 +22,12 @@ import base64
 import search
 import auth
 import analytics as a
+import folder_secret_config_editor as fsce
 
 with open("app_config.json", 'r') as file:
     app_config = json.load(file)
     
-with open('folder_permission_config.json') as file:
+with open('folder_secret_config.json') as file:
     folder_config = json.load(file)
 
 cache_audio = diskcache.Cache('./filecache_audio', size_limit= app_config['filecache_size_limit_audio'] * 1024**3)
@@ -53,6 +54,9 @@ app.add_url_rule('/searchcommand', view_func=search.searchcommand, methods=['POS
 
 app.add_url_rule('/songs_dashboard', view_func=a.songs_dashboard)
 
+app.add_url_rule('/admin/folder_secret_config_editor', view_func=auth.require_admin(fsce.folder_secret_config_editor), methods=['GET', 'POST'])
+app.add_url_rule('/admin/folder_secret_config_editor/data', view_func=auth.require_admin(fsce.folder_secret_config_data))
+app.add_url_rule('/admin/folder_secret_config_editor/action', view_func=auth.require_admin(fsce.folder_secret_config_action), methods=['POST'])
 
 # Grab the HOST_RULE environment variable
 host_rule = os.getenv("HOST_RULE", "")
@@ -548,14 +552,11 @@ def handle_request_initial_data():
 def index(path):
     title_short = app_config.get('TITLE_SHORT', 'Default Title')
     title_long  = app_config.get('TITLE_LONG' , 'Default Title')
-    admin_enabled = False
-    if 'admin' in session:
-        admin_enabled = session['admin']
 
     return render_template("app.html",
                             title_short=title_short,
                             title_long=title_long,
-                            admin_enabled=admin_enabled,
+                            admin_enabled=auth.is_admin()
                            )
 
 if __name__ == '__main__':

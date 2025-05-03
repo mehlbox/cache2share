@@ -17,9 +17,24 @@ import hashlib
 with open("app_config.json", 'r') as file:
     app_config = json.load(file)
 
-with open('folder_permission_config.json') as file:
+with open('folder_secret_config.json') as file:
     folder_config = json.load(file)
 
+def is_admin():
+    """
+    Check if the user is an admin based on the session.
+    """
+    return session.get('admin', False)
+
+def require_admin(f):
+    @wraps(f)
+    @require_secret
+    def decorated_function(*args, **kwargs):        
+        if is_admin():
+            return f(*args, **kwargs)
+        else:
+            return "You don't have admin permission", 403
+    return decorated_function
 
 def require_secret(f):
     @wraps(f)
@@ -104,8 +119,10 @@ def require_secret(f):
         
         if args_admin and config_admin:
             if args_admin == config_admin:
+                print(f"Admin access granted with key: {args_admin}")
                 session['admin'] = True
             else:
+                print(f"Admin access denied with key: {args_admin}")
                 session['admin'] = False
 
         # 6) If we have folders, proceed; otherwise show index
@@ -129,6 +146,7 @@ def require_secret(f):
                             header_text_color=header_text_color,
                             main_text_color=main_text_color,
                             background_color=background_color,
+                            admin_enabled=is_admin()
                            )
     return decorated_function
 
@@ -197,7 +215,8 @@ def mylinks():
                             token_qr_codes=token_qr_codes,
                             token_folders=token_folders,
                             token_url=token_url,
-                            token_valid_to=token_valid_to
+                            token_valid_to=token_valid_to,
+                            admin_enabled=is_admin()
                            )
 
 
