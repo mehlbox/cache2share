@@ -45,12 +45,16 @@
   <div class="wrapper">
     <div class="container">
       {% if admin_enabled %}
-      <div style="margin: 20px;">
-        <a href="{{ url_for('index') }}" style="color: #ccc; text-decoration: none;">App</a><span style="color: #ccc;"> · </span>
-        <a href="{{ url_for('mylinks') }}" style="color: #ccc; text-decoration: none;">Meine Links</a><span style="color: #ccc;"> · </span>
-        <a href="{{ url_for('connections') }}" style="color: #ccc; text-decoration: none;">Verbindungen</a><span style="color: #ccc;"> · </span>
-        <a href="{{ url_for('dashboard') }}" style="color: #ccc; text-decoration: none;">Auswertung</a><span style="color: #ccc;"> · </span>
-        <a href="{{ url_for('folder_secret_config_editor') }}" id="edit-folder-config" style="color: #ccc; text-decoration: none;">Folder Config Editor</a>
+      <div style="color: #ccc; margin: 20px; border: 1px solid #ccc; padding: 10px; background-color: #979797;">
+        <a href="{{ url_for('index') }}" style="color: #ccc; text-decoration: none;">App</a>
+        <span> | </span>
+        <a href="{{ url_for('mylinks') }}" style="color: #ccc; text-decoration: none;">Meine Links</a>
+        <span> | </span>
+        <a href="{{ url_for('connections') }}" style="color: #ccc; text-decoration: none;">Verbindungen</a>
+        <span> | </span>
+        <a href="{{ url_for('dashboard') }}" style="color: #ccc; text-decoration: none;">Auswertung</a>
+        <span> | </span>
+        <a href="{{ url_for('folder_secret_config_editor') }}" style="color: #ccc; text-decoration: none;" id="edit-folder-config" >Ordnerkonfiguration</a>
       </div>
       {% endif %}
       <div id="breadcrumbs" class="breadcrumb"></div>

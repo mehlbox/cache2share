@@ -12,13 +12,35 @@ import zlib
 import hmac
 import hashlib
 
+FOLDER_CONFIG_FILENAME = 'folder_secret_config.json'
+APP_CONFIG_FILENAME = 'app_config.json'
 
-
-with open("app_config.json", 'r') as file:
+# initial read of the config files
+with open(APP_CONFIG_FILENAME, 'r') as file:
     app_config = json.load(file)
 
-with open('folder_secret_config.json') as file:
+with open(FOLDER_CONFIG_FILENAME) as file:
     folder_config = json.load(file)
+
+# functions to be used by other modules
+def load_folder_config():
+    global folder_config
+    with open(FOLDER_CONFIG_FILENAME) as file:
+        folder_config = json.load(file)
+    return folder_config
+
+def load_app_config():
+    global app_config
+    with open(APP_CONFIG_FILENAME, 'r') as file:
+        app_config = json.load(file)
+    return app_config
+
+def return_folder_config():
+    return folder_config
+
+def return_app_config():
+    return app_config
+
 
 def is_admin():
     """
@@ -26,15 +48,6 @@ def is_admin():
     """
     return session.get('admin', False)
 
-def require_admin(f):
-    @wraps(f)
-    @require_secret
-    def decorated_function(*args, **kwargs):        
-        if is_admin():
-            return f(*args, **kwargs)
-        else:
-            return "You don't have admin permission", 403
-    return decorated_function
 
 def require_secret(f):
     @wraps(f)
@@ -149,6 +162,24 @@ def require_secret(f):
                             admin_enabled=is_admin()
                            )
     return decorated_function
+
+def require_admin(f):
+    @wraps(f)
+    @require_secret
+    def decorated_function(*args, **kwargs):        
+        if is_admin():
+            return f(*args, **kwargs)
+        else:
+            return "You don't have admin permission", 403
+    return decorated_function
+
+@require_admin
+def save_folder_config(data):
+    global folder_config
+    folder_config = data
+    with open(FOLDER_CONFIG_FILENAME, 'w') as file:
+        json.dump(folder_config, file, indent=4)
+    return folder_config
 
 @require_secret
 def mylinks():

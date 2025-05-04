@@ -9,7 +9,6 @@ import mimetypes
 from datetime import datetime, date, timedelta
 import diskcache
 import threading
-import json
 import time
 from flask_socketio import SocketIO, emit
 import geoip2.database
@@ -24,11 +23,7 @@ import auth
 import analytics as a
 import folder_secret_config_editor as fsce
 
-with open("app_config.json", 'r') as file:
-    app_config = json.load(file)
-    
-with open('folder_secret_config.json') as file:
-    folder_config = json.load(file)
+app_config = auth.return_app_config()
 
 cache_audio = diskcache.Cache('./filecache_audio', size_limit= app_config['filecache_size_limit_audio'] * 1024**3)
 cache_image = diskcache.Cache('./filecache_image', size_limit= app_config['filecache_size_limit_image'] * 1024**3)
@@ -55,7 +50,7 @@ app.add_url_rule('/searchcommand', view_func=search.searchcommand, methods=['POS
 app.add_url_rule('/songs_dashboard', view_func=a.songs_dashboard)
 
 app.add_url_rule('/admin/folder_secret_config_editor', view_func=auth.require_admin(fsce.folder_secret_config_editor), methods=['GET', 'POST'])
-app.add_url_rule('/admin/folder_secret_config_editor/data', view_func=auth.require_admin(fsce.folder_secret_config_data))
+app.add_url_rule('/admin/folder_secret_config_editor/data', view_func=auth.require_admin(auth.load_folder_config))
 app.add_url_rule('/admin/folder_secret_config_editor/action', view_func=auth.require_admin(fsce.folder_secret_config_action), methods=['POST'])
 
 # Grab the HOST_RULE environment variable
@@ -104,6 +99,7 @@ def list_directory_contents(directory, subpath):
     """
     directories = []
     files = []
+    folder_config = auth.return_folder_config()
     transcription_dir = os.path.join(directory, "Transkription")
     transcription_exists = os.path.isdir(transcription_dir)
 
@@ -438,9 +434,10 @@ def get_transcript(subpath):
 def create_share(subpath):
     scheme = request.scheme  # current scheme (http or https)
     host = request.host
-    if 'admin ' not in session and not session.get('admin'):
+    if 'admin' not in session and not session.get('admin'):
         return "Unauthorized", 403
 
+    folder_config = auth.return_folder_config()
     paths = {}
     for item in folder_config:
         for folder in item['folders']:
@@ -550,6 +547,7 @@ def handle_request_initial_data():
 @app.route('/<path:path>')
 @auth.require_secret
 def index(path):
+    app_config = auth.return_app_config()
     title_short = app_config.get('TITLE_SHORT', 'Default Title')
     title_long  = app_config.get('TITLE_LONG' , 'Default Title')
 
