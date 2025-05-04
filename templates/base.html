@@ -55,12 +55,12 @@
             {% endif %}
           </ul>
         </div>
-        <a class="navbar-brand" href="#">
-          {% block nav_brand %}Übersicht deiner gültigen Links{% endblock %}
-        </a>
         {% block nav_extra %}{% endblock %}
       </div>
     </nav>
+    <div class="container">
+      <h2>{% block nav_brand %}Übersicht deiner gültigen Links{% endblock %}</h2>
+    </div>
 
     {% block content %}{% endblock %}
 
