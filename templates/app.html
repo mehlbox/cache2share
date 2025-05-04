@@ -44,6 +44,15 @@
   </header>
   <div class="wrapper">
     <div class="container">
+      {% if admin_enabled %}
+      <div style="margin: 20px;">
+        <a href="{{ url_for('index') }}" style="color: #ccc; text-decoration: none;">App</a><span style="color: #ccc;"> · </span>
+        <a href="{{ url_for('mylinks') }}" style="color: #ccc; text-decoration: none;">Meine Links</a><span style="color: #ccc;"> · </span>
+        <a href="{{ url_for('connections') }}" style="color: #ccc; text-decoration: none;">Verbindungen</a><span style="color: #ccc;"> · </span>
+        <a href="{{ url_for('dashboard') }}" style="color: #ccc; text-decoration: none;">Auswertung</a><span style="color: #ccc;"> · </span>
+        <a href="{{ url_for('folder_secret_config_editor') }}" id="edit-folder-config" style="color: #ccc; text-decoration: none;">Folder Config Editor</a>
+      </div>
+      {% endif %}
       <div id="breadcrumbs" class="breadcrumb"></div>
       <div id="content"></div>
       <div id="directory-controls">
@@ -55,11 +64,6 @@
             </svg>
         </button>
       </div>
-      {% if admin_enabled %}
-      <div style="text-align: center; margin-top: 20px;">
-        <a href="{{ url_for('folder_secret_config_editor') }}" class="btn btn-secondary" id="edit-folder-config" style="color: #ccc; text-decoration: none;">admin</a>
-      </div>
-      {% endif %}
     </div>
     
     <!-- Global Audio Player in Footer -->
