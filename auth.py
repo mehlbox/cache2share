@@ -12,13 +12,41 @@ import zlib
 import hmac
 import hashlib
 
+FOLDER_CONFIG_FILENAME = 'folder_secret_config.json'
+APP_CONFIG_FILENAME = 'app_config.json'
 
-
-with open("app_config.json", 'r') as file:
+# initial read of the config files
+with open(APP_CONFIG_FILENAME, 'r') as file:
     app_config = json.load(file)
 
-with open('folder_permission_config.json') as file:
+with open(FOLDER_CONFIG_FILENAME) as file:
     folder_config = json.load(file)
+
+# functions to be used by other modules
+def load_folder_config():
+    global folder_config
+    with open(FOLDER_CONFIG_FILENAME) as file:
+        folder_config = json.load(file)
+    return folder_config
+
+def load_app_config():
+    global app_config
+    with open(APP_CONFIG_FILENAME, 'r') as file:
+        app_config = json.load(file)
+    return app_config
+
+def return_folder_config():
+    return folder_config
+
+def return_app_config():
+    return app_config
+
+
+def is_admin():
+    """
+    Check if the user is an admin based on the session.
+    """
+    return session.get('admin', False)
 
 
 def require_secret(f):
@@ -104,8 +132,10 @@ def require_secret(f):
         
         if args_admin and config_admin:
             if args_admin == config_admin:
+                print(f"Admin access granted with key: {args_admin}")
                 session['admin'] = True
             else:
+                print(f"Admin access denied with key: {args_admin}")
                 session['admin'] = False
 
         # 6) If we have folders, proceed; otherwise show index
@@ -129,8 +159,27 @@ def require_secret(f):
                             header_text_color=header_text_color,
                             main_text_color=main_text_color,
                             background_color=background_color,
+                            admin_enabled=is_admin()
                            )
     return decorated_function
+
+def require_admin(f):
+    @wraps(f)
+    @require_secret
+    def decorated_function(*args, **kwargs):        
+        if is_admin():
+            return f(*args, **kwargs)
+        else:
+            return "You don't have admin permission", 403
+    return decorated_function
+
+@require_admin
+def save_folder_config(data):
+    global folder_config
+    folder_config = data
+    with open(FOLDER_CONFIG_FILENAME, 'w') as file:
+        json.dump(folder_config, file, indent=4)
+    return folder_config
 
 @require_secret
 def mylinks():
@@ -197,7 +246,8 @@ def mylinks():
                             token_qr_codes=token_qr_codes,
                             token_folders=token_folders,
                             token_url=token_url,
-                            token_valid_to=token_valid_to
+                            token_valid_to=token_valid_to,
+                            admin_enabled=is_admin()
                            )
 
 

@@ -6,6 +6,7 @@ from auth import require_secret
 from collections import defaultdict
 import json
 import os
+import auth
 
 file_access_temp = []
 
@@ -189,11 +190,11 @@ def songs_dashboard():
     performance_data = [(count, titel) for titel, count in performance_counts.items()]
     performance_data.sort(reverse=True, key=lambda x: x[0])
     
-    return render_template('songs_dashboard.html', timeframe=timeframe_param, performance_data=performance_data, site=site, category=category)
+    return render_template('songs_dashboard.html', timeframe=timeframe_param, performance_data=performance_data, site=site, category=category, admin_enabled=auth.is_admin())
 
 @require_secret
 def connections():
-    return render_template('connections.html')
+    return render_template('connections.html', admin_enabled=auth.is_admin())
 
 @require_secret
 def dashboard():
@@ -476,7 +477,8 @@ def dashboard():
         unique_files=unique_files,
         unique_user=unique_user,
         cached_percentage=cached_percentage,
-        timeframe_data=timeframe_data
+        timeframe_data=timeframe_data,
+        admin_enabled=auth.is_admin()
     )
 
 def export_to_excel():

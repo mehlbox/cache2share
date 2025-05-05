@@ -43,6 +43,17 @@
     <h1>{{ title_long }}</h1>
   </header>
   <div class="wrapper">
+    {% if admin_enabled %}
+    <div style="color: #ccc; border: 1px solid #ccc; padding: 10px; background-color: #979797;">
+      <a href="{{ url_for('mylinks') }}" class="btn" style="color: #ccc; text-decoration: none;">Meine Links</a>
+      <span> | </span>
+      <a href="{{ url_for('connections') }}" class="btn" style="color: #ccc; text-decoration: none;">Verbindungen</a>
+      <span> | </span>
+      <a href="{{ url_for('dashboard') }}" class="btn" style="color: #ccc; text-decoration: none;">Auswertung</a>
+      <span> | </span>
+      <a href="{{ url_for('folder_secret_config_editor') }}" class="btn" style="color: #ccc; text-decoration: none;" id="edit-folder-config" >Ordnerkonfiguration</a>
+    </div>
+    {% endif %}
     <div class="container">
       <div id="breadcrumbs" class="breadcrumb"></div>
       <div id="content"></div>
