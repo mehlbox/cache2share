@@ -16,12 +16,18 @@ with open("app_config.json", 'r') as file:
 def searchcommand():
     query = request.form.get("query", "").strip()
     category = request.form.get("category", "").strip()
+    searchfolder = request.form.get("folder", "").strip()
+
     include_transcript = request.form.get("includeTranscript") in ["true", "on"]
     words = [w for w in query.split() if w]
     cursor = search_db.cursor()
     
     allowed_basefolders = list(session['folders'].keys())
-    print("Allowed base folders:", allowed_basefolders)
+
+    # if the search folder is allowed to be searched, select it
+    # if not just allowed_basefolders rules apply
+    if searchfolder != "" and searchfolder in allowed_basefolders:
+        allowed_basefolders = [searchfolder]
 
     if not include_transcript:
         conditions = []
@@ -93,10 +99,12 @@ def searchcommand():
     return jsonify(results=results)
 
 def search():
+    allowed_basefolders = list(session['folders'].keys())
     title_short = app_config.get('TITLE_SHORT', 'Default Title')
     title_long  = app_config.get('TITLE_LONG' , 'Default Title')
     return render_template("search.html",
                             title_short=title_short,
-                            title_long=title_long
+                            title_long=title_long,
+                            search_folders=allowed_basefolders
                            )
 

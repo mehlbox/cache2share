@@ -88,6 +88,16 @@
                 </div>
             </div>
         </div>
+        <!-- dropdown search folder-->
+        <div class="mb-3">
+            <label for="folder" class="form-label">In Ordner suchen:</label>
+            <select id="folder" name="folder" class="form-select">
+                <option value="">Alle</option>
+                {% for folder in search_folders %}
+                    <option value="{{ folder }}">{{ folder }}</option>
+                {% endfor %}
+            </select>
+        </div>
         <!-- Checkbox for transcript search -->
         <div class="form-check mb-3">
             <input type="checkbox" class="form-check-input" id="includeTranscript" name="includeTranscript">
@@ -198,6 +208,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const formData = new FormData();
         formData.append('query', query);
         formData.append('category', category);
+        formData.append('folder', document.getElementById('folder').value);
         formData.append('includeTranscript', includeTranscript);
 
         fetch('/searchcommand', {
