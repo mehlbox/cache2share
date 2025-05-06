@@ -4,6 +4,7 @@ html, body {
   color: var(--main-text-color);
   height: 100%;
   margin: 0;
+  /* padding: 0; */
 }
 
 /* Global Styles */
@@ -23,6 +24,7 @@ body {
     display: flex;
     align-items: center;
     padding: 10px 20px;
+    /* width: 100%; */
   }
   .site-header img.logo {
       height: 50px;
@@ -49,6 +51,12 @@ body {
 
 .container a {
   font-size: 18px;
+}
+
+.container-fluid {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Breadcrumb Styles */
@@ -294,3 +302,17 @@ footer {
 .image-item.loaded .thumbnail {
   transform: scale(1.05);
 }
+
+.qr-code {
+  max-width: 300px;
+  display: block;
+  margin: auto;
+}
+
+.card {
+  margin-bottom: 20px;
+}
+
+.locked { background-color:#eee; }
+
+.unlocked { background-color: #fff3cd; }

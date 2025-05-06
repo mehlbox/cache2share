@@ -6,6 +6,7 @@ import secrets
 import string
 import auth
 
+app_config = auth.return_app_config()
 
 # Secret alphabet
 ALPHABET = string.ascii_letters + string.digits
@@ -13,7 +14,13 @@ ALPHABET = string.ascii_letters + string.digits
 
 @auth.require_admin
 def folder_secret_config_editor():
-    return render_template('folder_secret_config_editor.html', alphabet=ALPHABET, admin_enabled=auth.is_admin())
+    title_short = app_config.get('TITLE_SHORT', 'Default Title')
+    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+    return render_template('folder_secret_config_editor.html',
+                           alphabet=ALPHABET,
+                           admin_enabled=auth.is_admin(),
+                           title_short=title_short,
+                           title_long=title_long)
 
 @auth.require_admin
 def folder_secret_config_action():
