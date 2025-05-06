@@ -10,6 +10,8 @@ import auth
 
 file_access_temp = []
 
+app_config = auth.return_app_config()
+
 # Example database name; you can change to whatever you want:
 DB_NAME = 'access_log.db'
 
@@ -190,11 +192,26 @@ def songs_dashboard():
     performance_data = [(count, titel) for titel, count in performance_counts.items()]
     performance_data.sort(reverse=True, key=lambda x: x[0])
     
-    return render_template('songs_dashboard.html', timeframe=timeframe_param, performance_data=performance_data, site=site, category=category, admin_enabled=auth.is_admin())
+    title_short = app_config.get('TITLE_SHORT', 'Default Title')
+    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+    
+    return render_template('songs_dashboard.html',
+                           timeframe=timeframe_param,
+                           performance_data=performance_data,
+                           site=site,
+                           category=category,
+                           admin_enabled=auth.is_admin(),
+                           title_short=title_short,
+                           title_long=title_long)
 
 @require_secret
 def connections():
-    return render_template('connections.html', admin_enabled=auth.is_admin())
+    title_short = app_config.get('TITLE_SHORT', 'Default Title')
+    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+    return render_template('connections.html',
+                           admin_enabled=auth.is_admin(),
+                           title_short=title_short,
+                           title_long=title_long)
 
 @require_secret
 def dashboard():
@@ -465,6 +482,9 @@ def dashboard():
     # Convert the top-files rows to a list of dictionaries
     rows = [dict(rel_path=r[0], access_count=r[1]) for r in rows]
 
+    title_short = app_config.get('TITLE_SHORT', 'Default Title')
+    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+
     return render_template(
         "dashboard.html",
         timeframe=session['timeframe'],
@@ -478,7 +498,9 @@ def dashboard():
         unique_user=unique_user,
         cached_percentage=cached_percentage,
         timeframe_data=timeframe_data,
-        admin_enabled=auth.is_admin()
+        admin_enabled=auth.is_admin(),
+        title_short=title_short,
+        title_long=title_long
     )
 
 def export_to_excel():

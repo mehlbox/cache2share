@@ -4,16 +4,10 @@
 {# page title #}
 {% block title %}Meine Links{% endblock %}
 
-{# override navbar text: #}
-{# 
-{% block nav_brand %}
-  Übersicht deiner gültigen Links
-{% endblock %}
-#}
-
 {# page‐specific content #}
 {% block content %}
 <div class="container-fluid">
+  <h2>Übersicht deiner gültigen Links</h2>
   <div class="row">
     {% if valid_secrets %}
       {% for secret in valid_secrets %}

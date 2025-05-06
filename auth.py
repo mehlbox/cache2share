@@ -235,6 +235,9 @@ def mylinks():
         token_url[token] = url
         token_valid_to[token] = token_item.get('validity', 'Unbekannt')
 
+    title_short = app_config.get('TITLE_SHORT', 'Default Title')
+    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+
     return render_template('mylinks.html',
                             valid_secrets=valid_secrets,
                             secret_qr_codes=secret_qr_codes,
@@ -247,7 +250,10 @@ def mylinks():
                             token_folders=token_folders,
                             token_url=token_url,
                             token_valid_to=token_valid_to,
-                            admin_enabled=is_admin()
+                            admin_enabled=is_admin(),
+                            
+                            title_short=title_short,
+                            title_long=title_long
                            )
 
 
