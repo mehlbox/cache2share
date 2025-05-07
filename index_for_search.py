@@ -39,41 +39,12 @@ def init_db():
     ''')
     search_db.commit()
     # If the table already existed, try to add the new columns.
-    try:
-        cursor.execute("ALTER TABLE files ADD COLUMN hitcount INTEGER DEFAULT 0")
-    except sqlite3.OperationalError:
-        # Likely the column already exists, so we ignore this error.
-        pass
-    try:
-        cursor.execute("ALTER TABLE files ADD COLUMN basefolder TEXT")
-    except sqlite3.OperationalError:
-        # Likely the column already exists, so we ignore this error.
-        pass
-    try:
-        cursor.execute("ALTER TABLE files ADD COLUMN category TEXT")
-    except sqlite3.OperationalError:
-        # Likely the column already exists, so we ignore this error.
-        pass
-    try:
-        cursor.execute("ALTER TABLE files ADD COLUMN titel TEXT")
-    except sqlite3.OperationalError:
-        # Likely the column already exists, so we ignore this error.
-        pass
-    try:
-        cursor.execute("ALTER TABLE files ADD COLUMN name TEXT")
-    except sqlite3.OperationalError:
-        # Likely the column already exists, so we ignore this error.
-        pass
-    try:
-        cursor.execute("ALTER TABLE files ADD COLUMN performance_date TEXT")
-    except sqlite3.OperationalError:
-        # Likely the column already exists, so we ignore this error.
-        pass
-    try:
-        cursor.execute("ALTER TABLE files ADD COLUMN site TEXT")
-    except sqlite3.OperationalError:
-        # Likely the column already exists, so we ignore this error.
-        pass
+    # try:
+    #     cursor.execute("ALTER TABLE files ADD COLUMN category TEXT")
+    # except sqlite3.OperationalError:
+    #     # Likely the column already exists, so we ignore this error.
+    #     pass
+    
     search_db.commit()
 
 def scan_dir(directory):
@@ -200,16 +171,15 @@ def updatefileindex():
                 date_match = re.search(r'(\d{1,2}\.\d{1,2}\.\d{2,4})', relative_path)
                 if date_match:
                     date_str = date_match.group(1)
-                    # Convert to YYYY-MM-DD format
-                    try:
-                        date_obj = datetime.strptime(date_str, '%d.%m.%Y')
-                        performance_date = date_obj.strftime('%d.%m.%Y')
-                    except ValueError:
+                    performance_date = None
+                    for fmt in ('%d.%m.%Y', '%d.%m.%y', '%Y-%m-%d'):
                         try:
-                            date_obj = datetime.strptime(date_str, '%d.%m.%y')
-                            performance_date = date_obj.strftime('%d.%m.%Y')
+                            date_obj = datetime.strptime(date_str, fmt)
+                            # Convert to ISO format YYYY-MM-DD
+                            performance_date = date_obj.strftime('%Y-%m-%d')
+                            break
                         except ValueError:
-                            performance_date = None
+                            continue
                 else:
                     performance_date = None
 
@@ -236,7 +206,52 @@ def updatefileindex():
 
     return "File index updated successfully"
 
+def convert_dates(search_db,
+                  date_formats=('%d.%m.%Y', '%d.%m.%y')):
+    """
+    Connects to the SQLite database at search_db, and for every row in table 'files':
+      - Reads the date from performance_date (expects 'dd.mm.yyyy' or 'dd.mm.yy').
+      - Parses it and reformats to ISO 'YYYY-MM-DD'.
+      - Updates the row (using id as primary key).
+    
+    Only counts rows where the conversion was successful.
+    """
+    # Regex to quickly filter out non-matching strings
+    date_regex = re.compile(r'^\d{1,2}\.\d{1,2}\.\d{2,4}$')
+    
+    cur = search_db.cursor()
+    
+    # Fetch all rows with a non-null date
+    cur.execute("SELECT id, performance_date FROM files")
+    rows = cur.fetchall()
+    
+    converted_count = 0
+    
+    for pk, raw_date in rows:
+        if not raw_date or not date_regex.match(raw_date):
+            continue
+        
+        for fmt in date_formats:
+            try:
+                dt = datetime.strptime(raw_date, fmt)
+                new_date = dt.strftime('%Y-%m-%d')
+                # Only update if the reformatted date is different
+                if new_date != raw_date:
+                    cur.execute(
+                        "UPDATE files SET performance_date = ? WHERE id = ?",
+                        (new_date, pk)
+                    )
+                    converted_count += 1
+                break  # stop trying other formats
+            except ValueError:
+                continue
+    
+    search_db.commit()
+    search_db.close()
+    print(f"Converted {converted_count} rows to ISO format.")
+
 if __name__ == "__main__":
+    convert_dates(search_db)
     init_db()  # Initialize the database schema if it doesn't exist
     updatefileindex()  # Update the file index
     search_db.close()  # Close the search database connection
