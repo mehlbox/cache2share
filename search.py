@@ -17,86 +17,90 @@ def searchcommand():
     query = request.form.get("query", "").strip()
     category = request.form.get("category", "").strip()
     searchfolder = request.form.get("folder", "").strip()
+    datefrom = request.form.get("datefrom", "").strip()
+    dateto = request.form.get("dateto", "").strip()
 
     include_transcript = request.form.get("includeTranscript") in ["true", "on"]
     words = [w for w in query.split() if w]
     cursor = search_db.cursor()
-    
-    allowed_basefolders = list(session['folders'].keys())
 
-    # if the search folder is allowed to be searched, select it
-    # if not just allowed_basefolders rules apply
-    if searchfolder != "" and searchfolder in allowed_basefolders:
+    # Determine allowed basefolders
+    allowed_basefolders = list(session['folders'].keys())
+    if searchfolder and searchfolder in allowed_basefolders:
         allowed_basefolders = [searchfolder]
 
-    if not include_transcript:
-        conditions = []
-        params = []
-        # Apply query words to relative_path and filename
-        for word in words:
-            conditions.append("(relative_path LIKE ? OR filename LIKE ?)")
-            params.extend([f"%{word}%", f"%{word}%"])
-        # Search category in filename
-        if category:
-            conditions.append("(filename LIKE ?)")
-            params.extend([f"%{category}%"])
-        # Only include rows where basefolder is in allowed_basefolders
-        if allowed_basefolders:
-            placeholders = ",".join("?" for _ in allowed_basefolders)
-            conditions.append(f"basefolder IN ({placeholders})")
-            params.extend(allowed_basefolders)
+    # Build conditions and parameters
+    conditions = []
+    params = []
 
-        sql = "SELECT * FROM files"
-        if conditions:
-            sql += " WHERE " + " AND ".join(conditions)
-
-        cursor.execute(sql, params)
-        raw_results = cursor.fetchall()
-        results = [dict(row) for row in raw_results]
-        
-        # Randomize the list before sorting to break ties randomly.
-        random.shuffle(results)
-        results.sort(key=lambda x: x["hitcount"], reverse=True)
-
+    # Choose fields for word search
+    if include_transcript:
+        fields = ['filename', 'transcript']
     else:
-        # Advanced search: include transcript. Count transcript hits.
-        conditions = []
-        params = []
-        # Apply query words for filename and transcript
-        for word in words:
-            conditions.append("(filename LIKE ? OR transcript LIKE ?)")
-            params.extend([f"%{word}%", f"%{word}%"])
-        # Search category in filename
-        if category:
-            conditions.append("(filename LIKE ?)")
-            params.extend([f"%{category}%"])
-        # Only include rows where basefolder is in allowed_basefolders
-        if allowed_basefolders:
-            placeholders = ",".join("?" for _ in allowed_basefolders)
-            conditions.append(f"basefolder IN ({placeholders})")
-            params.extend(allowed_basefolders)
+        fields = ['relative_path', 'filename']
 
-        sql = "SELECT * FROM files"
-        if conditions:
-            sql += " WHERE " + " AND ".join(conditions)
-        cursor.execute(sql, params)
-        raw_results = cursor.fetchall()
+    for word in words:
+        field_clauses = [f"{f} LIKE ?" for f in fields]
+        conditions.append(f"({ ' OR '.join(field_clauses) })")
+        for _ in fields:
+            params.append(f"%{word}%")
 
-        results = []
-        for row in raw_results:
-            result = dict(row)
-            transcript = result.get("transcript") or ""
-            total_hits = sum(transcript.lower().count(word.lower()) for word in words)
-            result["transcript_hits"] = total_hits
-            result.pop("transcript", None)
-            results.append(result)
-        
-        # Randomize the list before sorting to break ties randomly.
-        random.shuffle(results)
-        results.sort(key=lambda x: x["transcript_hits"], reverse=True)
+    # Category filter
+    if category:
+        conditions.append("filename LIKE ?")
+        params.append(f"%{category}%")
 
+    # Basefolder filter
+    if allowed_basefolders:
+        placeholders = ",".join("?" for _ in allowed_basefolders)
+        conditions.append(f"basefolder IN ({placeholders})")
+        params.extend(allowed_basefolders)
+
+    # Date range filters
+    if datefrom:
+        try:
+            conditions.append("performance_date >= ?")
+            params.append(datefrom)
+        except ValueError:
+            pass
+    if dateto:
+        try:
+            conditions.append("performance_date <= ?")
+            params.append(dateto)
+        except ValueError:
+            pass
+    # Ensure we only include entries with dates when filtering by date
+    if datefrom or dateto:
+        conditions.append("performance_date IS NOT NULL")
+
+    # Build and execute SQL
+    sql = "SELECT * FROM files"
+    if conditions:
+        sql += " WHERE " + " AND ".join(conditions)
+    cursor.execute(sql, params)
+    raw_results = cursor.fetchall()
+
+    # Process results
+    results = []
+    for row in raw_results:
+        record = dict(row)
+        if include_transcript:
+            transcript = record.get('transcript', '') or ''
+            record['transcript_hits'] = sum(
+                transcript.lower().count(w.lower()) for w in words
+            )
+            record.pop('transcript', None)
+        results.append(record)
+
+    # Randomize and sort
+    random.shuffle(results)
+    key = 'transcript_hits' if include_transcript else 'hitcount'
+    results.sort(key=lambda x: x.get(key, 0), reverse=True)
+
+    # Limit results
     results = results[:100]
     return jsonify(results=results)
+
 
 def search():
     allowed_basefolders = list(session['folders'].keys())

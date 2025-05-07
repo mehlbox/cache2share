@@ -28,6 +28,7 @@
 
   <!-- Bootstrap CSS for modern styling -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
 
   <!-- Your CSS -->
   <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
@@ -50,70 +51,116 @@
     </a>
     <h1>{{ title_long }}</h1>
 </header>
+
 <div class="search-container">
     <h1>Suche</h1>
     <form id="searchForm" method="post" class="mb-4">
+  
+      <!-- Suchwörter -->
+      <div class="mb-3">
+        <label for="query" class="h5 form-label">Suchwörter:</label>
+        <input type="text" id="query" name="query" class="form-control" required>
+      </div>
+  
+      <!-- Toggle für Suchoptionen -->
+      <div class="d-flex align-items-center mb-2">
+        <h2 class="h5 mb-0">Suchoptionen</h2>
+        <button class="btn btn-sm btn-link p-0" 
+                type="button" 
+                data-bs-toggle="collapse" 
+                data-bs-target="#searchOptions" 
+                aria-expanded="false" 
+                aria-controls="searchOptions"
+                aria-label="Toggle Suchoptionen">
+          <i class="bi bi-plus-lg"></i>
+        </button>
+      </div>
+  
+      <!-- Suchoptionen einklappbar -->
+      <div id="searchOptions" class="collapse border rounded p-3 mb-3">
+  
+        <!-- Kategorie -->
         <div class="mb-3">
-            <label for="query" class="form-label">Suchwörter:</label>
-            <input type="text" id="query" name="query" class="form-control" required>
-        </div>
-        <!-- Radio Button for Kategorie -->
-        <div class="mb-3">
-            <label class="form-label">Kategorie:</label>
-            <div>
-                <div class="form-check form-check-inline">
-                    <!-- "Alles" is default if nothing is selected -->
-                    <input class="form-check-input" type="radio" name="category" id="none" value="" checked>
-                    <label class="form-check-label" for="none">Alles</label>
-                </div>
-                <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="radio" name="category" id="lied" value="Lied">
-                    <label class="form-check-label" for="lied">Lied</label>
-                </div>
-                <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="radio" name="category" id="gedicht" value="Gedicht">
-                    <label class="form-check-label" for="gedicht">Gedicht</label>
-                </div>
-                <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="radio" name="category" id="predigt" value="Predigt">
-                    <label class="form-check-label" for="predigt">Predigt</label>
-                </div>
-                <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="radio" name="category" id="chor" value="chor">
-                    <label class="form-check-label" for="chor">Chor</label>
-                </div>
-                <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="radio" name="category" id="orchester" value="orchester">
-                    <label class="form-check-label" for="orchester">Orchester</label>
-                </div>
+          <label class="form-label">Kategorie:</label>
+          <div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="radio" name="category" id="none" value="" checked>
+              <label class="form-check-label" for="none">Alles</label>
             </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="radio" name="category" id="lied" value="Lied">
+              <label class="form-check-label" for="lied">Lied</label>
+            </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="radio" name="category" id="gedicht" value="Gedicht">
+              <label class="form-check-label" for="gedicht">Gedicht</label>
+            </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="radio" name="category" id="predigt" value="Predigt">
+              <label class="form-check-label" for="predigt">Predigt</label>
+            </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="radio" name="category" id="chor" value="chor">
+              <label class="form-check-label" for="chor">Chor</label>
+            </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="radio" name="category" id="orchester" value="orchester">
+              <label class="form-check-label" for="orchester">Orchester</label>
+            </div>
+          </div>
         </div>
-        <!-- dropdown search folder-->
+  
+        <hr>
+  
+        <!-- In Ordner suchen -->
         <div class="mb-3">
-            <label for="folder" class="form-label">In Ordner suchen:</label>
-            <select id="folder" name="folder" class="form-select">
-                <option value="">Alle</option>
-                {% for folder in search_folders %}
-                    <option value="{{ folder }}">{{ folder }}</option>
-                {% endfor %}
-            </select>
+          <label for="folder" class="form-label">In Ordner suchen:</label>
+          <select id="folder" name="folder" class="form-select">
+            <option value="">Alle</option>
+            {% for folder in search_folders %}
+              <option value="{{ folder }}">{{ folder }}</option>
+            {% endfor %}
+          </select>
         </div>
-        <!-- Checkbox for transcript search -->
+  
+        <hr>
+  
+        <!-- Transkript durchsuchen -->
         <div class="form-check mb-3">
-            <input type="checkbox" class="form-check-input" id="includeTranscript" name="includeTranscript">
-            <label class="form-check-label" for="includeTranscript">Im Transkript suchen</label>
+          <input type="checkbox" class="form-check-input" id="includeTranscript" name="includeTranscript">
+          <label class="form-check-label" for="includeTranscript">Im Transkript suchen</label>
         </div>
-        <div class="mb-3">
-            <button type="submit" class="btn btn-primary">Suchen</button>
-            <!-- Clear Button -->
-            <button type="button" id="clearBtn" class="btn btn-secondary ms-2">neue Suche</button>
-            <!-- Back Button -->
-            <button type="button" id="backBtn" class="btn btn-secondary ms-2">zurück</button>
+  
+        <hr>
+  
+        <!-- Zeitraum -->
+        <div class="row g-2 mb-3">
+          <div class="col-12 col-md-6">
+            <label for="datefrom" class="form-label">Datum von:</label>
+            <input type="date" id="datefrom" name="datefrom" class="form-control">
+          </div>
+          <div class="col-12 col-md-6">
+            <label for="dateto" class="form-label">Datum bis:</label>
+            <input type="date" id="dateto" name="dateto" class="form-control">
+          </div>
         </div>
+  
+      </div>
+      <!-- Ende Suchoptionen -->
+  
+      <!-- Buttons -->
+      <div class="mb-3">
+        <button type="submit" class="btn btn-primary">Suchen</button>
+        <button type="button" id="clearBtn" class="btn btn-secondary ms-2">zurücksetzen</button>
+        <button type="button" id="backBtn" class="btn btn-secondary ms-2">beenden</button>
+      </div>
+  
     </form>
-    <!-- Container for AJAX-loaded results -->
+  
+    <!-- AJAX-loaded results -->
     <div id="results"></div>
-</div>
+  </div> 
+  
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
@@ -209,6 +256,8 @@ document.addEventListener('DOMContentLoaded', function() {
         formData.append('query', query);
         formData.append('category', category);
         formData.append('folder', document.getElementById('folder').value);
+        formData.append('datefrom', document.getElementById('datefrom').value);
+        formData.append('dateto', document.getElementById('dateto').value);
         formData.append('includeTranscript', includeTranscript);
 
         fetch('/searchcommand', {
@@ -241,12 +290,18 @@ document.addEventListener('DOMContentLoaded', function() {
         localStorage.removeItem("searchResponse");
         localStorage.removeItem("searchQuery");
         localStorage.removeItem("searchCategory");
+        localStorage.removeItem("folder");
+        localStorage.removeItem("datefrom");
+        localStorage.removeItem("dateto");
         localStorage.removeItem("searchIncludeTranscript");
         // Reset form fields to defaults
         document.getElementById('query').value = '';
         document.querySelector('input[name="category"][value=""]').checked = true;
         const otherRadios = document.querySelectorAll('input[name="category"]:not([value=""])');
         otherRadios.forEach(radio => radio.checked = false);
+        document.getElementById('folder').value = ''; // Reset to "Alle"
+        document.getElementById('datefrom').value = ''; // Reset date from
+        document.getElementById('dateto').value = ''; // Reset date to
         document.getElementById('includeTranscript').checked = false;
         // Clear the results div
         document.getElementById('results').innerHTML = '';
