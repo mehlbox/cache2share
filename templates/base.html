@@ -1,10 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 
     <title>{% block title %}Meine Links{% endblock %}</title>
+
+
+
+
+
+
+
+
+
+
+    <!-- Android Theme Color -->
+    <meta name="theme-color" content="#000">
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
@@ -22,20 +34,19 @@
     </header>
     <div class="wrapper">
       <!-- Navigation Bar -->
-      <div style="margin-bottom: 10px; background-color:rgb(187, 187, 187); padding: 5px; ">
-        <span> </span>
-        <a href="{{ url_for('index') }}" class="btn btn-sm">App</a>
-        <span class="btn btn-sm">|</span>
-        <a href="{{ url_for('mylinks') }}" class="btn btn-sm">Meine Links</a>
-        <span class="btn btn-sm">|</span>
-        <a href="{{ url_for('connections') }}" class="btn btn-sm">Verbindungen</a>
-        <span class="btn btn-sm">|</span>
-        <a href="{{ url_for('dashboard') }}" class="btn btn-sm">Auswertung-Downloads</a>
-        <span class="btn btn-sm">|</span>
-        <a href="{{ url_for('songs_dashboard') }}" class="btn btn-sm">Auswertung-Wiederholungen</a>
+      <div class="admin-nav">
+        <a href="{{ url_for('index') }}">App</a>
+        <span> | </span>
+        <a href="{{ url_for('mylinks') }}">Meine Links</a>
+        <span> | </span>
+        <a href="{{ url_for('connections') }}">Verbindungen</a>
+        <span> | </span>
+        <a href="{{ url_for('dashboard') }}">Auswertung-Downloads</a>
+        <span> | </span>
+        <a href="{{ url_for('songs_dashboard') }}">Auswertung-Wiederholungen</a>
         {% if admin_enabled %}
-        <span class="btn btn-sm">|</span>
-        <a href="{{ url_for('folder_secret_config_editor') }}" class="btn btn-sm" id="edit-folder-config">Ordnerkonfiguration</a>
+        <span> | </span>
+        <a href="{{ url_for('folder_secret_config_editor') }}" id="edit-folder-config">Ordnerkonfiguration</a>
         {% endif %}
       </div>
 

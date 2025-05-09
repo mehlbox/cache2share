@@ -56,23 +56,31 @@ body {
 }
 
 /* Breadcrumb Styles */
-.breadcrumb {
-  margin-bottom: 15px;
-  font-size: 22px;
-}
 .breadcrumb a {
+  font-size: 19px;
   text-decoration: none;
   color: var(--main-text-color);
-  margin-right: 5px;
 }
 .breadcrumb span {
+  font-size: 19px;
   color: #ccc;
+  margin-left: 5px;
   margin-right: 5px;
+  margin-bottom: 10px;
 }
 
-.separator::before {
-  content: "\A"; /* Inserts a line break */
-  white-space: pre; /* Ensures the newline is honored */
+/* Admin Nav Styles */
+.admin-nav {
+  color: #ccc;
+  border: 1px solid #ccc;
+  padding: 10px;
+  background-color: #979797;
+}
+
+.admin-nav a {
+  color: #ccc;
+  text-decoration: none;
+  padding: 5px 0;
 }
 
 /* List Styles */
