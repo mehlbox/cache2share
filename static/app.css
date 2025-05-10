@@ -88,13 +88,6 @@ ul {
   list-style-type: none;
   padding: 0;
 }
-li {
-  margin: 10px 0;
-
-  background-color: #fff;
-  border-radius: 5px;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-}
 
 /* mouse symbol for links */
 div.directory-item, li.directory-item, li.file-item, li.link-item,
@@ -104,6 +97,10 @@ div.directory-item a, li.directory-item a, li.file-item a, li.link-item a {
 
 /* Directory Items (in a list) */
 .directory-item, .link-item, .directory-item, .file-item {
+  margin-bottom: 10px;
+  background-color: #fff;
+  border-radius: 5px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
   padding: 10px 15px;
 }
 
@@ -111,7 +108,7 @@ div.directory-item a, li.directory-item a, li.file-item a, li.link-item a {
 .directories-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  gap: 0 10px;
   text-align: center;
 }
 
