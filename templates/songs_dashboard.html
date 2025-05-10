@@ -134,13 +134,15 @@
       <tr>
         <th>Anzahl</th>
         <th>Titel</th>
+        <th>Zuletzt gesungen</th>
       </tr>
     </thead>
     <tbody>
-      {% for count, titel in performance_data %}
+      {% for item in performance_data %}
         <tr>
-          <td>{{ count }}</td>
-          <td>{{ titel }}</td>
+          <td>{{ item['count'] }}</td>
+          <td>{{ item['titel'] }}</td>
+          <td>{{ item['last_performed'] }}</td>
         </tr>
       {% endfor %}
     </tbody>
