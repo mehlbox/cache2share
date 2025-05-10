@@ -5,9 +5,7 @@ import json
 
 app = Flask(__name__)
 
-SEARCH_DB_NAME = 'search.db'
-
-search_db = sqlite3.connect(SEARCH_DB_NAME, check_same_thread=False)
+search_db = sqlite3.connect('search.db', check_same_thread=False)
 search_db.row_factory = sqlite3.Row
 
 with open("app_config.json", 'r') as file:
@@ -100,15 +98,3 @@ def searchcommand():
     # Limit results
     results = results[:100]
     return jsonify(results=results)
-
-
-def search():
-    allowed_basefolders = list(session['folders'].keys())
-    title_short = app_config.get('TITLE_SHORT', 'Default Title')
-    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
-    return render_template("search.html",
-                            title_short=title_short,
-                            title_long=title_long,
-                            search_folders=allowed_basefolders
-                           )
-

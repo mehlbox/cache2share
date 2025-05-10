@@ -1,6 +1,11 @@
 // read the CSS variable from :root (or any selector)
 const cssVar = getComputedStyle(document.documentElement).getPropertyValue('--dark-background').trim();
 
+// player DOM elements
+const nowPlayingInfo = document.getElementById('nowPlayingInfo');
+const audioPlayer = document.getElementById('globalAudio');
+const audioPlayerContainer = document.getElementById('audioPlayerContainer');
+
 const playerButton = document.querySelector('.player-button'),
       audio = document.querySelector('audio'),
       timeline = document.querySelector('.timeline'),
@@ -118,4 +123,83 @@ async function downloadAudio() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+}
+
+// Global variable to store the current fetch's AbortController.
+let currentFetchController = null;
+
+async function startPlaying(relUrl) {
+      // Pause the audio and clear its source.
+      audioPlayer.pause();
+      audioPlayer.src = '';
+
+      // Display the audio player container.
+      audioPlayerContainer.style.display = "block";
+
+      // Set a timeout to display a loader message if needed.
+      const loaderTimeout = setTimeout(() => {
+        playerButton.innerHTML = playIcon;
+        nowPlayingInfo.textContent = "Wird geladen...";
+      }, 500);
+      
+      footer.style.display = 'flex';
+
+      // Abort any previous fetch if still running.
+      if (currentFetchController) {
+        currentFetchController.abort();
+      }
+      currentFetchController = new AbortController();
+
+      const mediaUrl = `/media/${relUrl}`;
+
+      try {
+        // Perform a HEAD request to verify media availability.
+        const response = await fetch(mediaUrl, { method: 'HEAD', signal: currentFetchController.signal });
+        clearTimeout(loaderTimeout);
+
+        if (response.status === 403) {
+          nowPlayingInfo.textContent = "Fehler: Zugriff verweigert.";
+          window.location.href = '/';
+          return;
+        } else if (!response.ok) {
+          nowPlayingInfo.textContent = `Fehler: Unerwarteter Status (${response.status}).`;
+          console.error('Unexpected response status:', response.status);
+          return;
+        }
+        
+        // Set the media URL, load, and play the audio.
+        audioPlayer.src = mediaUrl;
+        audioPlayer.load();
+        await audioPlayer.play();
+        currentTrackPath = relUrl;
+        playerButton.innerHTML = pauseIcon;
+
+        // Process file path for display.
+        const pathParts = relUrl.split('/');
+        const folderName = pathParts[pathParts.length - 2];
+        const fileName = pathParts.pop();
+        const pathStr = pathParts.join('/');
+        
+        // Update Media Session metadata if available.
+        if ('mediaSession' in navigator) {
+            navigator.mediaSession.metadata = new MediaMetadata({
+            title: fileName.replace(/\.[^/.]+$/, ''), // remove extension
+            artist: folderName,
+            artwork: [
+              { src: '/icons/logo-192x192.png', sizes: '192x192', type: 'image/png' }
+            ]
+            });
+        }
+        
+        nowPlayingInfo.innerHTML = pathStr.replace(/\//g, ' > ') +
+          '<br><span style="font-size: larger; font-weight: bold;">' +
+          fileName.replace('.mp3', '') + '</span>';
+      } catch (error) {
+        if (error.name === 'AbortError') {
+          console.log('Previous fetch aborted.');
+        } else {
+          console.error('Error fetching media:', error);
+          nowPlayingInfo.textContent = "Fehler: Netzwerkproblem oder ungültige URL.";
+        }
+      };
 }

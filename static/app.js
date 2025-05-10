@@ -3,6 +3,26 @@ let currentMusicFiles = []; // Array of objects with at least { path, index }
 let currentMusicIndex = -1; // Index of the current music file
 let currentTrackPath  = "";
 
+// Cache common DOM elements
+const mainContainer = document.querySelector('main');
+const searchContainer = document.querySelector('search');
+const footer = document.querySelector('footer');
+
+console.log(mainContainer, searchContainer, footer);
+
+function viewSearch() {
+  // Hide the main container and show the search container
+  mainContainer.style.display = 'none';
+  searchContainer.style.display = 'block';
+}
+
+function viewMain() {
+  // Hide the search container and show the main container
+  searchContainer.style.display = 'none';
+  mainContainer.style.display = 'block';
+}
+
+
 // Helper function: decode each segment then re-encode to avoid double encoding.
 function encodeSubpath(subpath) {
   if (!subpath) return '';
@@ -100,7 +120,7 @@ function renderContent(data) {
           </li>`;
         });
         if (data.breadcrumbs.length === 1) {
-          contentHTML += `<li class="link-item" onclick="window.location.href='/search'"><a href="/search" class="link-link">🔎 Suche</a></li>`;
+          contentHTML += `<li class="link-item" onclick="viewSearch()"><a onclick="viewSearch() class="link-link">🔎 Suche</a></li>`;
         }
         contentHTML += '</ul>';
       }
@@ -236,15 +256,8 @@ function attachEventListeners() {
     });
   });
 
-// Cache common DOM elements
-const nowPlayingInfo = document.getElementById('nowPlayingInfo');
-const audioPlayer = document.getElementById('globalAudio');
-const playerButton = document.querySelector('.player-button');
-const audioPlayerContainer = document.getElementById('audioPlayerContainer');
-const footer = document.querySelector('footer');
 
-// Global variable to store the current fetch's AbortController.
-let currentFetchController = null;
+
 
 document.querySelectorAll('.play-file').forEach(link => {
   link.addEventListener('click', async function (event) {
@@ -261,85 +274,16 @@ document.querySelectorAll('.play-file').forEach(link => {
       // Update the current music index.
       currentMusicIndex = index !== undefined ? parseInt(index) : -1;
       
-      // Display the audio player container.
-      audioPlayerContainer.style.display = "block";
-      
       // Mark the clicked item as currently playing.
       this.closest('.file-item').classList.add('currently-playing');
 
-      // Abort any previous fetch if still running.
-      if (currentFetchController) {
-        currentFetchController.abort();
-      }
-      currentFetchController = new AbortController();
+      startPlaying(relUrl);
 
-      // Pause the audio and clear its source.
-      audioPlayer.pause();
-      audioPlayer.src = '';
-
-      // Set a timeout to display a loader message if needed.
-      const loaderTimeout = setTimeout(() => {
-        playerButton.innerHTML = playIcon;
-        nowPlayingInfo.textContent = "Wird geladen...";
-      }, 500);
-      
-      footer.style.display = 'flex';
-
-      const mediaUrl = `/media/${relUrl}`;
-
-      try {
-        // Perform a HEAD request to verify media availability.
-        const response = await fetch(mediaUrl, { method: 'HEAD', signal: currentFetchController.signal });
-        clearTimeout(loaderTimeout);
-
-        if (response.status === 403) {
-          nowPlayingInfo.textContent = "Fehler: Zugriff verweigert.";
-          window.location.href = '/';
-          return;
-        } else if (!response.ok) {
-          nowPlayingInfo.textContent = `Fehler: Unerwarteter Status (${response.status}).`;
-          console.error('Unexpected response status:', response.status);
-          return;
-        }
+      // Delay preloading to avoid blocking playback.
+      setTimeout(preload_audio, 1000);
         
-        // Set the media URL, load, and play the audio.
-        audioPlayer.src = mediaUrl;
-        audioPlayer.load();
-        await audioPlayer.play();
-        currentTrackPath = relUrl;
-        playerButton.innerHTML = pauseIcon;
 
-        // Process file path for display.
-        const pathParts = relUrl.split('/');
-        const folderName = pathParts[pathParts.length - 2];
-        const fileName = pathParts.pop();
-        const pathStr = pathParts.join('/');
-        
-        // Update Media Session metadata if available.
-        if ('mediaSession' in navigator) {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: currentMusicFiles[currentMusicIndex].title,
-            artist: folderName,
-            artwork: [
-              { src: '/icons/logo-192x192.png', sizes: '192x192', type: 'image/png' }
-            ]
-          });
-        }
-        
-        nowPlayingInfo.innerHTML = pathStr.replace(/\//g, ' > ') +
-          '<br><span style="font-size: larger; font-weight: bold;">' +
-          fileName.replace('.mp3', '') + '</span>';
-        
-        // Delay preloading to avoid blocking playback.
-        setTimeout(preload_audio, 1000);
-      } catch (error) {
-        if (error.name === 'AbortError') {
-          console.log('Previous fetch aborted.');
-        } else {
-          console.error('Error fetching media:', error);
-          nowPlayingInfo.textContent = "Fehler: Netzwerkproblem oder ungültige URL.";
-        }
-      }
+
     } else if (fileType === 'image') {
       // Open the gallery modal for image files.
       openGalleryModal(relUrl);
