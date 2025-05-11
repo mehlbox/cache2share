@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             ? `<p class="card-text">Treffer im Transkript: ${file.transcript_hits}</p>` 
                             : `<p class="card-text">Downloads: ${file.hitcount}</p>`
                         }
+                        <p class="card-text">Datum: ${file.performance_date}</p>
                     </div>
                 `;
                 resultsDiv.appendChild(card);

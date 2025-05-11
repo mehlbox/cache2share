@@ -2,6 +2,7 @@ import sqlite3
 from flask import Flask, render_template, request, request, jsonify, session
 import random
 import json
+from datetime import datetime
 
 app = Flask(__name__)
 
@@ -88,6 +89,13 @@ def searchcommand():
                 transcript.lower().count(w.lower()) for w in words
             )
             record.pop('transcript', None)
+        # convert date to TT.MM.YYYY format
+        if record.get('performance_date'):
+            try:
+                performance_date = datetime.strptime(record['performance_date'], "%Y-%m-%d")
+                record['performance_date'] = performance_date.strftime("%d.%m.%Y")
+            except (ValueError, TypeError):
+                record['performance_date'] = None
         results.append(record)
 
     # Randomize and sort

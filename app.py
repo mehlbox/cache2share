@@ -547,12 +547,11 @@ def handle_request_initial_data():
 @auth.require_secret
 def index(path):
     app_config = auth.return_app_config()
-    title_short = app_config.get('TITLE_SHORT', 'Default Title')
-    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
 
     return render_template("app.html",
-                            title_short=title_short,
-                            title_long=title_long,
+                           search_folders = list(session['folders'].keys()),
+                            title_short=app_config.get('TITLE_SHORT', 'Default Title'),
+                            title_long=app_config.get('TITLE_LONG' , 'Default Title'),
                             admin_enabled=auth.is_admin()
                            )
 
