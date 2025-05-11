@@ -140,7 +140,8 @@ async function startPlaying(relUrl) {
       const loaderTimeout = setTimeout(() => {
         playerButton.innerHTML = playIcon;
         nowPlayingInfo.textContent = "Wird geladen...";
-      }, 500);
+      }, 250);
+      const spinnerTimer = setTimeout(showSpinner, 500);
       
       footer.style.display = 'flex';
 
@@ -171,6 +172,8 @@ async function startPlaying(relUrl) {
         audioPlayer.src = mediaUrl;
         audioPlayer.load();
         await audioPlayer.play();
+        clearTimeout(spinnerTimer);
+        hideSpinner();
         currentTrackPath = relUrl;
         playerButton.innerHTML = pauseIcon;
 

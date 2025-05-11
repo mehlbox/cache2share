@@ -192,13 +192,27 @@ function renderContent(data) {
   attachEventListeners();
 }
 
+// Helper function to show the spinner
+function showSpinner() {
+  const overlay = document.getElementById('fullscreen-loader');
+  if (overlay) overlay.style.display = 'flex';
+}
+
+function hideSpinner() {
+  const overlay = document.getElementById('fullscreen-loader');
+  if (overlay) overlay.style.display = 'none';
+}
+
 // Fetch directory data from the API.
 function loadDirectory(subpath) {
+  const spinnerTimer = setTimeout(showSpinner, 500);
   const encodedPath = encodeSubpath(subpath);
   const apiUrl = '/api/path/' + encodedPath;
   return fetch(apiUrl)
     .then(response => response.json())
     .then(data => {
+      clearTimeout(spinnerTimer);
+      hideSpinner();
       renderContent(data);
       if (data.playfile) {
         const playFileLink = document.querySelector(`.play-file[data-url="${data.playfile}"]`);
@@ -210,6 +224,8 @@ function loadDirectory(subpath) {
       return data; // return data for further chaining
     })
     .catch(error => {
+      clearTimeout(spinnerTimer);
+      hideSpinner();
       console.error('Error loading directory:', error);
       document.getElementById('content').innerHTML = `<p>Error loading directory!</p><p>${error}</p>`;
       throw error; // Propagate the error
@@ -282,8 +298,6 @@ document.querySelectorAll('.play-file').forEach(link => {
       // Delay preloading to avoid blocking playback.
       setTimeout(preload_audio, 1000);
         
-
-
     } else if (fileType === 'image') {
       // Open the gallery modal for image files.
       openGalleryModal(relUrl);
