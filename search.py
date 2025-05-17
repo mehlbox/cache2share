@@ -96,6 +96,7 @@ def searchcommand():
                 record['performance_date'] = performance_date.strftime("%d.%m.%Y")
             except (ValueError, TypeError):
                 record['performance_date'] = None
+        record['query'] = query
         results.append(record)
 
     # Randomize and sort

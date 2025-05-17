@@ -140,6 +140,10 @@ a.show-transcript:hover {
   color: rgb(113, 146, 167);
 }
 
+.highlight {
+  background-color: yellow;
+}
+
 a.create-share {
   text-decoration: none;
   color: var(--main-text-color);

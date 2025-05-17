@@ -314,6 +314,7 @@ document.querySelectorAll('.play-file').forEach(link => {
     link.addEventListener('click', function (event) {
       event.preventDefault();
       const url = this.getAttribute('data-url');
+      const highlight = this.getAttribute('highlight');
       fetch(url)
         .then(response => {
           if (!response.ok) {
@@ -322,6 +323,23 @@ document.querySelectorAll('.play-file').forEach(link => {
           return response.text();
         })
         .then(data => {
+          // Highlight words in the transcript (substring match, case-insensitive)
+          if (highlight) {
+            // Escape special regex chars
+            const escapeRegExp = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+            // Split on whitespace, escape each word, and join with |
+            const words = highlight
+              .trim()
+              .split(/\s+/)
+              .map(escapeRegExp)
+              .filter(Boolean);
+
+            if (words.length) {
+              const regex = new RegExp(`(${words.join('|')})`, 'gi');
+              data = data.replace(regex, '<span class="highlight">$1</span>');
+            }
+          }
           document.getElementById('transcriptContent').innerHTML = marked.parse(data);
           document.getElementById('transcriptModal').style.display = 'block';
         })
@@ -357,7 +375,14 @@ document.querySelectorAll('.play-file').forEach(link => {
         });
     });
   });
-}
+
+  // Handle back/forward navigation.
+  window.addEventListener('popstate', function (event) {
+    const subpath = event.state ? event.state.subpath : '';
+    loadDirectory(subpath);
+  });
+
+} // End of attachEventListeners function
 
 // Modal close logic for transcript modal.
 document.addEventListener('DOMContentLoaded', function () {
@@ -379,11 +404,6 @@ document.addEventListener('DOMContentLoaded', function () {
   loadDirectory(initialSubpath);
 });
 
-// Handle back/forward navigation.
-window.addEventListener('popstate', function (event) {
-  const subpath = event.state ? event.state.subpath : '';
-  loadDirectory(subpath);
-});
 
 
 let isReloadButtonVisible = true; // Boolean to track the visibility of the reload button.

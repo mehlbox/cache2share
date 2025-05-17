@@ -10,20 +10,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 const card = document.createElement('div');
                 const filenameWithoutExtension = file.filename.split('.').slice(0, -1).join('.');
                 const parentFolder = file.relative_path.split('/').slice(0, -1).join('/');
+                const transcriptURL = '/transcript/' + parentFolder + '/Transkription/' + filenameWithoutExtension + '.md';
                 card.className = 'card';
                 card.innerHTML = `
                     <div class="card-body">
                         <p><button class="btn btn-light" onclick="startPlaying('${file.relative_path}')" style="width:100%;">🔊 ${filenameWithoutExtension}</button></p>
                         <p><button onclick="window.open('/path/${file.relative_path}', '_self');" class="btn btn-light btn-sm" style="width:100%;">📁 ${parentFolder}</button></p>
-                        <p class="card-text">Datum: ${file.performance_date}</p>
-                        ${ file.transcript_hits !== undefined 
-                            ? `<p class="card-text">Treffer im Transkript: ${file.transcript_hits}</p>` 
-                            : `<p class="card-text">Downloads: ${file.hitcount}</p>`
-                        }
+                        <p class="card-text">Anzahl Downloads: ${file.hitcount}</p>
+                        ${ file.performance_date !== undefined ? `<p class="card-text">Datum: ${file.performance_date}</p>` : ``}
+                        ${ file.transcript_hits  !== undefined ? `<p class="card-text">Treffer im Transkript: ${file.transcript_hits} <a href="#" class="show-transcript" data-url="${transcriptURL}" highlight="${file.query}">&#128196;</a></p>` : ``}
                     </div>
                 `;
                 resultsDiv.appendChild(card);
             });
+            attachEventListeners();
         } else {
             resultsDiv.innerHTML = '<p>No results found.</p>';
         }
