@@ -213,7 +213,12 @@ function loadDirectory(subpath) {
     .then(data => {
       clearTimeout(spinnerTimer);
       hideSpinner();
-      renderContent(data);
+      if (data.breadcrumbs) {
+        renderContent(data);
+      } else if (data.error) {
+        document.getElementById('content').innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+      }
       if (data.playfile) {
         const playFileLink = document.querySelector(`.play-file[data-url="${data.playfile}"]`);
         if (playFileLink) {
