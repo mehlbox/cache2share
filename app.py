@@ -23,6 +23,7 @@ import search
 import auth
 import analytics as a
 import folder_secret_config_editor as fsce
+import helperfunctions as hf
 
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
@@ -243,6 +244,7 @@ def serve_sw():
 @app.route('/api/path/<path:subpath>')
 @auth.require_secret
 def api_browse(subpath):
+    
     if subpath == '': # root directory
         foldernames = []
         for foldername, _ in session['folders'].items():
@@ -251,7 +253,20 @@ def api_browse(subpath):
         return jsonify({
             'breadcrumbs': generate_breadcrumbs(),
             'directories': foldernames,
-            'files': []
+            'files': [],
+            'folder_today': a.return_folder_today()
+        })
+
+    if subpath == 'today':
+        foldernames = []
+        for item in a.return_folder_today():
+            foldernames.append({'name': item['rel_path'], 'path': item['rel_path']})
+
+        return jsonify({
+            'breadcrumbs': generate_breadcrumbs(),
+            'directories': foldernames,
+            'files': [],
+            'folder_today': []
         })
 
     root, *relative_parts = subpath.split('/')
@@ -283,7 +298,8 @@ def api_browse(subpath):
     response = {
         'breadcrumbs': breadcrumbs,
         'directories': directories,
-        'files': files
+        'files': files,
+        'folder_today': a.return_folder_today()
     }
     
     # If a filename was selected include it.
