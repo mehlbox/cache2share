@@ -263,7 +263,7 @@ def api_browse(subpath):
             foldernames.append({'name': item['rel_path'], 'path': item['rel_path']})
 
         return jsonify({
-            'breadcrumbs': generate_breadcrumbs(),
+            'breadcrumbs': generate_breadcrumbs(subpath),
             'directories': foldernames,
             'files': [],
             'folder_today': []
