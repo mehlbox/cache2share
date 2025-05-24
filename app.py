@@ -254,19 +254,25 @@ def api_browse(subpath):
             'breadcrumbs': generate_breadcrumbs(),
             'directories': foldernames,
             'files': [],
-            'folder_today': a.return_folder_today()
+            'folder_today': a.return_folder_today(),
+            'folder_yesterday': a.return_folder_yesterday()
         })
 
-    if subpath == 'today':
+    if subpath == 'heute' or subpath == 'gestern':
         foldernames = []
-        for item in a.return_folder_today():
-            foldernames.append({'name': item['rel_path'], 'path': item['rel_path']})
+        if len(a.return_folder_today()) > 0:
+            for item in a.return_folder_today():
+                foldernames.append({'name': item['rel_path'], 'path': item['rel_path']})
+        elif len(a.return_folder_yesterday()) > 0:
+            for item in a.return_folder_yesterday():
+                foldernames.append({'name': item['rel_path'], 'path': item['rel_path']})
 
         return jsonify({
             'breadcrumbs': generate_breadcrumbs(subpath),
             'directories': foldernames,
             'files': [],
-            'folder_today': []
+            'folder_today': [],
+            'folder_yesterday': []
         })
 
     root, *relative_parts = subpath.split('/')
@@ -299,7 +305,8 @@ def api_browse(subpath):
         'breadcrumbs': breadcrumbs,
         'directories': directories,
         'files': files,
-        'folder_today': a.return_folder_today()
+        'folder_today': a.return_folder_today(),
+        'folder_yesterday': a.return_folder_yesterday()
     }
     
     # If a filename was selected include it.
