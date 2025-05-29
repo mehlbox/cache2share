@@ -1,3 +1,4 @@
+from flask import session
 from datetime import datetime
 import re
 import os
@@ -118,6 +119,13 @@ def generate_top_list(category):
     with log_db:
         cursor = log_db.execute(query, params_for_filter)
         rows = cursor.fetchall()
+
+    # Filter by allowed basefolders
+    allowed_basefolders = list(session['folders'].keys())
+    rows = [
+        (rel_path, access_count) for rel_path, access_count in rows
+        if any(rel_path.startswith(folder) for folder in allowed_basefolders)
+    ]
 
     # Convert rows to a list of dictionaries and add category
     rows = [
