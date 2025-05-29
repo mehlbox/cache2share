@@ -52,31 +52,18 @@ timeline.addEventListener('touchend', () => { isSeeking = false;
 });
 timeline.addEventListener('touchcancel', () => { isSeeking = false; });
 
-// --- When metadata is loaded, set slider range in seconds ---
-audio.addEventListener('loadedmetadata', () => {
-  timeline.min = 0;
-  timeline.max = audio.duration;
-  timeline.value = 0;
-  timeline.style.backgroundSize = '0% 100%';
-});
-
-
-
-audio.addEventListener('play', () => {
-  if ('mediaSession' in navigator)
-    navigator.mediaSession.playbackState = 'playing';
-});
-audio.addEventListener('pause', () => {
-  if ('mediaSession' in navigator)
-    navigator.mediaSession.playbackState = 'paused';
-});
-
-
-
 
 // --- Seek function: directly set audio.currentTime using slider's value (in seconds) ---
 function changeSeek() {
   audio.currentTime = timeline.value;
+
+  if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
+    navigator.mediaSession.setPositionState({
+      duration:     audio.duration,
+      playbackRate: audio.playbackRate,
+      position:     audio.currentTime
+    });
+  }
 }
 
 // --- Utility: Format seconds as mm:ss ---
@@ -95,6 +82,37 @@ function updateTimeline() {
     timeInfo.textContent = `${formatTime(audio.currentTime)} / ${formatTime(audio.duration)}`;
   }
 }
+
+// --- When metadata is loaded, set slider range in seconds ---
+audio.addEventListener('loadedmetadata', () => {
+  timeline.min = 0;
+  timeline.max = audio.duration;
+  timeline.value = 0;
+  timeline.style.backgroundSize = '0% 100%';
+});
+
+// --- Update timeline and time info on time update ---
+audio.addEventListener('timeupdate', () => {
+  updateTimeline();
+
+  if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
+    navigator.mediaSession.setPositionState({
+      duration:     audio.duration,
+      playbackRate: audio.playbackRate,
+      position:     audio.currentTime
+    });
+  }
+});
+
+// --- Update media session metadata when audio is loaded ---
+audio.addEventListener('play', () => {
+  if ('mediaSession' in navigator)
+    navigator.mediaSession.playbackState = 'playing';
+});
+audio.addEventListener('pause', () => {
+  if ('mediaSession' in navigator)
+    navigator.mediaSession.playbackState = 'paused';
+});
 
 audio.ontimeupdate = updateTimeline;
 
@@ -252,6 +270,16 @@ if ('mediaSession' in navigator) {
         nextLink.click();
       }
     }
+  });
+
+  // Handler for the seek backward and seek forward actions
+  navigator.mediaSession.setActionHandler('seekbackward', details => {
+    const offset = details.seekOffset || 10;
+    audio.currentTime = Math.max(0, audio.currentTime - offset);
+  });
+  navigator.mediaSession.setActionHandler('seekforward', details => {
+    const offset = details.seekOffset || 10;
+    audio.currentTime = Math.min(audio.duration, audio.currentTime + offset);
   });
 
   // Handler for the seek backward action
