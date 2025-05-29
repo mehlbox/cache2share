@@ -110,13 +110,13 @@ def updatefileindex():
                 # Retrieve the hit count for this file.
                 hit_count = get_hit_count(relative_path)
                 
-                category, titel, name, performance_date, site = None, None, None, None, None
-                
                 # Determine the site
                 if foldername == 'Gottesdienste Speyer':
                     site = 'Speyer'
                 elif foldername == 'Gottesdienste Schwegenheim':
                     site = 'Schwegenheim'
+                else:
+                    site = None
 
                 # Check for a corresponding transcript file in a sibling "Transkription" folder.
                 parent_dir = os.path.dirname(entry_path)
@@ -130,46 +130,7 @@ def updatefileindex():
                     except Exception:
                         transcript = None
 
-                # extract category and titel from filename
-                filename_ext = os.path.splitext(entry.name)[0]
-                left_side, right_side = filename_ext.split('-', 1) if '-' in filename_ext else (filename_ext, None)
-                try:
-                    int(left_side.strip())
-                    # first part is only a number
-                    previous_right_side = right_side
-                    left_side, right_side = previous_right_side.split('-', 1) if '-' in previous_right_side else (previous_right_side, None)
-                except:
-                    # first part not a number
-                    pass
-                
-                if 'predig' in left_side.lower():
-                    category = 'Predigt'
-                elif 'wort' in left_side.lower() or 'einladung' in left_side.lower():
-                    category = 'Vorwort'
-                elif 'chor' in left_side.lower():
-                    category = 'Chor'
-                elif 'orchester' in left_side.lower():
-                    category = 'Orchester'
-                elif 'gruppenlied' in left_side.lower() or 'jugendlied' in left_side.lower():
-                    category = 'Gruppenlied'
-                elif 'gemeinsam' in left_side.lower() or 'gesang' in left_side.lower() or 'lied' in left_side.lower():
-                    category = 'Gemeinsamer Gesang'
-                elif 'gedicht' in left_side.lower():
-                    category = 'Gedicht'
-                elif 'instrumental' in left_side.lower() or 'musikstück' in left_side.lower():
-                    category = 'Instrumental'
-                else:
-                    category = None
-
-                if right_side:
-                    titel, name = right_side.split('-', 1) if '-' in right_side else (right_side, None)
-                    if category == 'Predigt' or category == 'Vorwort' or category == 'Gedicht':
-                        if not name: # kein Titel, nur Name
-                            name = titel
-                            titel = None
-                else:
-                    titel = None
-                    name = None
+                category, titel, name = hf.extract_structure_from_string(entry.name)
                     
                 performance_date = hf.extract_date_from_string(relative_path)
 

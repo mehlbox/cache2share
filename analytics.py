@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import geoip2.database
 from auth import require_secret
 from collections import defaultdict
+import pandas as pd
 import json
 import os
 import auth
@@ -389,6 +390,16 @@ def dashboard():
         cursor = log_db.execute(query, params_for_filter)
         rows = cursor.fetchall()
 
+    # Convert rows to a list of dictionaries and add category
+    rows = [
+        {
+            'rel_path': rel_path,
+            'access_count': access_count,
+            'category': hf.extract_structure_from_string(rel_path)[0]
+        }
+        for rel_path, access_count in rows
+    ]
+
     # 2. Distinct device trend
     #    We'll group by hour if "today", by day if "7days"/"30days", by month if "365days"
     if session['timeframe'] == 'last24hours':
@@ -588,9 +599,6 @@ def dashboard():
     location_data.sort(key=lambda x: x['count'], reverse=True)
     location_data = location_data[:20]
 
-    # Convert the top-files rows to a list of dictionaries
-    rows = [dict(rel_path=r[0], access_count=r[1]) for r in rows]
-
     title_short = app_config.get('TITLE_SHORT', 'Default Title')
     title_long  = app_config.get('TITLE_LONG' , 'Default Title')
 
@@ -614,7 +622,6 @@ def dashboard():
 
 def export_to_excel():
     """Export search_db to an Excel file and store it locally."""
-    import pandas as pd
 
     # Query all data from the search_db
     query = "SELECT * FROM files"
