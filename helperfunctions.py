@@ -67,19 +67,25 @@ def extract_structure_from_string(input_string):
     
     if 'predig' in left_side.lower():
         category = 'Predigt'
-    elif 'wort' in left_side.lower() or 'einladung' in left_side.lower():
+    elif 'wort' in left_side.lower() or 'einladung' in left_side.lower() or 'begrüßung' in left_side.lower() or 'ansprache' in left_side.lower() or 'einleitung' in left_side.lower():
         category = 'Vorwort'
+    elif 'kinderchor' in left_side.lower():
+        category = 'Kinderchor'
+    elif 'jugendchor' in left_side.lower():
+        category = 'Jugendchor'
+    elif 'orchester' in input_string.lower() or 'sinfonie' in input_string.lower() or 'symphonie' in input_string.lower():
+        category = 'Orchester'
     elif 'chor' in left_side.lower():
         category = 'Chor'
-    elif 'orchester' in left_side.lower():
-        category = 'Orchester'
-    elif 'gruppenlied' in left_side.lower() or 'jugendlied' in left_side.lower():
-        category = 'Gruppenlied'
-    elif 'gemeinsam' in left_side.lower() or 'gesang' in left_side.lower() or 'lied' in left_side.lower():
+    elif 'gemeinsam' in left_side.lower() or 'gemeindelied' in left_side.lower() or 'gemeinsamer gesang' in input_string.lower():
         category = 'Gemeinsamer Gesang'
+    elif 'gruppenlied' in left_side.lower() or 'jugend' in left_side.lower() or 'lied' in left_side.lower():
+        category = 'Gruppenlied'
     elif 'gedicht' in left_side.lower():
         category = 'Gedicht'
-    elif 'instrumental' in left_side.lower() or 'musikstück' in left_side.lower():
+    elif 'vortrag' in left_side.lower() or 'erzä' in left_side.lower() or 'program' in left_side.lower():
+        category = 'Erzählung'
+    elif 'instrumental' in input_string.lower() or 'musikstück' in left_side.lower() or 'harfenstück' in left_side.lower():
         category = 'Instrumental'
     else:
         category = None

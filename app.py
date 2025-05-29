@@ -279,13 +279,14 @@ def api_browse(subpath):
         foldernames = []
         files = []
         split_path = subpath.split('/')
+        
+        valid_categories = ['Predigt', 'Erzählung', 'Gedicht', 'Gemeinsamer Gesang', 'Chor', 'Kinderchor', 'Jugendchor', 'Orchester', 'Instrumental', 'Gruppenlied']
 
         if len(split_path) == 1 and split_path[0] == 'toplist':
             foldernames = [
-                {'name': 'Predigten', 'path': 'toplist/Predigt'},
-                {'name': 'Chorlieder', 'path': 'toplist/Chor'},
-                {'name': 'Gemeinsamer Gesang', 'path': 'toplist/Gemeinsamer Gesang'},
-                {'name': 'Gruppenlieder', 'path': 'toplist/Gruppenlied'},
+                {
+                    'name': categorie,  'path': 'toplist/' + categorie
+                } for categorie in valid_categories
             ]
         elif len(split_path) > 1 and split_path[0] == 'toplist':
             files = hf.generate_top_list(split_path[1])

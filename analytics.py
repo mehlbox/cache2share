@@ -400,12 +400,14 @@ def dashboard():
         for rel_path, access_count in rows
     ]
 
-    top20_overall = rows[:20]
-    top20_predigt = [r for r in rows if r['category'] == 'Predigt'][:20]
-    top20_chor    = [r for r in rows if r['category'] == 'Chor'][:20]
-    top20_ggesang = [r for r in rows if r['category'] == 'Gemeinsamer Gesang'][:20]
-    top20_glied   = [r for r in rows if r['category'] == 'Gruppenlied'][:20]
-
+    categories = set(r['category'] for r in rows) # distinct categories
+    top20 = [
+        {
+            'category': categorie,
+            'files': [r for r in rows if r['category'] == categorie][:20]
+        }
+        for categorie in categories
+    ]
 
     # 2. Distinct device trend
     #    We'll group by hour if "today", by day if "7days"/"30days", by month if "365days"
@@ -612,11 +614,7 @@ def dashboard():
     return render_template(
         "dashboard.html",
         timeframe=session['timeframe'],
-        top20_overall = top20_overall,
-        top20_predigt = top20_predigt,
-        top20_chor    = top20_chor,
-        top20_ggesang = top20_ggesang,
-        top20_glied   = top20_glied,
+        top20 = top20,
         distinct_device_data=distinct_device_data,
         user_agent_data=user_agent_data,
         folder_data=folder_data,

@@ -211,38 +211,25 @@
       </div>
 
       <!-- Detailed Table of Top File Accesses -->
-      {% for top20 in [top20_overall, top20_predigt, top20_chor, top20_ggesang, top20_glied] %}
+      {% for top20_item in top20 %}
       <div class="card mb-4">
         <div class="card-header">
-          Top 20 Dateizugriffe 
-          {% if top20 == top20_overall %}
-          (Gesamt)
-          {% elif top20 == top20_predigt %}
-          (Predigt)
-          {% elif top20 == top20_chor %}
-          (Chor)
-          {% elif top20 == top20_ggesang %}
-          (Gemeinsamer Gesang)
-          {% elif top20 == top20_glied %}
-          (Gruppenlieder)
-          {% endif %}
+          Top 20 Dateizugriffe ({{ top20_item['category'] }})
         </div>
         <div class="card-body">
           <div class="table-responsive">
             <table class="table table-striped">
               <thead>
                 <tr>
-                  <th>File Path</th>
                   <th>Access Count</th>
-                  <th>Kategorie</th>
+                  <th>File Path</th>
                 </tr>
               </thead>
               <tbody>
-                {% for row in top20 %}
+                {% for row in top20_item['files'] %}
                 <tr>
-                  <td>{{ row.rel_path }}</td>
                   <td>{{ row.access_count }}</td>
-                  <td>{{ row.category }}</td>
+                  <td>{{ row.rel_path }}</td>
                 </tr>
                 {% else %}
                 <tr>
