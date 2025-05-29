@@ -378,36 +378,7 @@ def dashboard():
         params_for_filter = (start_str, filetype + '%')
 
     # 1. Top files by access count
-    query = f'''
-        SELECT rel_path, COUNT(*) as access_count
-        FROM file_access_log
-        WHERE timestamp >= ? {filetype_filter_sql}
-        GROUP BY rel_path
-        ORDER BY access_count DESC
-        LIMIT 1000
-    '''
-    with log_db:
-        cursor = log_db.execute(query, params_for_filter)
-        rows = cursor.fetchall()
-
-    # Convert rows to a list of dictionaries and add category
-    rows = [
-        {
-            'rel_path': rel_path,
-            'access_count': access_count,
-            'category': hf.extract_structure_from_string(rel_path)[0]
-        }
-        for rel_path, access_count in rows
-    ]
-
-    categories = set(r['category'] for r in rows) # distinct categories
-    top20 = [
-        {
-            'category': categorie,
-            'files': [r for r in rows if r['category'] == categorie][:20]
-        }
-        for categorie in categories
-    ]
+    # removed and moved to file_access() function
 
     # 2. Distinct device trend
     #    We'll group by hour if "today", by day if "7days"/"30days", by month if "365days"
@@ -614,7 +585,6 @@ def dashboard():
     return render_template(
         "dashboard.html",
         timeframe=session['timeframe'],
-        top20 = top20,
         distinct_device_data=distinct_device_data,
         user_agent_data=user_agent_data,
         folder_data=folder_data,
@@ -628,6 +598,84 @@ def dashboard():
         title_short=title_short,
         title_long=title_long
     )
+
+
+@require_secret
+def file_access():
+    if 'timeframe' not in session:
+        session['timeframe'] = 'last24hours'
+    session['timeframe'] = request.args.get('timeframe', session['timeframe'])
+    
+    now = datetime.now()
+
+    filetype = 'audio/'
+
+    # Determine start time based on session['timeframe']
+    if session['timeframe'] == 'last24hours':
+        start_dt = now - timedelta(hours=24)
+    elif session['timeframe'] == '7days':
+        start_dt = now - timedelta(days=7)
+    elif session['timeframe'] == '30days':
+        start_dt = now - timedelta(days=30)
+    elif session['timeframe'] == '365days':
+        start_dt = now - timedelta(days=365)
+    else:
+        start_dt = now - timedelta(hours=24)
+
+    # We'll compare the textual timestamp (ISO 8601).
+    start_str = start_dt.isoformat()
+
+    # Filter for mimes that start with the given type
+    filetype_filter_sql = "AND mime LIKE ?"
+    params_for_filter = (start_str, filetype + '%')
+
+    # 1. Top files by access count
+    query = f'''
+        SELECT rel_path, COUNT(*) as access_count
+        FROM file_access_log
+        WHERE timestamp >= ? {filetype_filter_sql}
+        GROUP BY rel_path
+        ORDER BY access_count DESC
+        LIMIT 1000
+    '''
+    with log_db:
+        cursor = log_db.execute(query, params_for_filter)
+        rows = cursor.fetchall()
+
+    # Convert rows to a list of dictionaries and add category
+    rows = [
+        {
+            'rel_path': rel_path,
+            'access_count': access_count,
+            'category': hf.extract_structure_from_string(rel_path)[0]
+        }
+        for rel_path, access_count in rows
+    ]
+
+    # Get possible categories from the rows
+    categories = sorted({r['category'] for r in rows if r['category'] is not None})
+    all_categories = [None] + categories
+    top20 = []
+    for category in all_categories:
+        label = category if category is not None else 'Keine Kategorie gefunden !'
+        files = [r for r in rows if r['category'] == category][:20]
+        top20.append({
+            'category': label,
+            'files': files
+        })
+
+    title_short = app_config.get('TITLE_SHORT', 'Default Title')
+    title_long  = app_config.get('TITLE_LONG' , 'Default Title')
+
+    return render_template(
+        "file_access.html",
+        timeframe=session['timeframe'],
+        top20 = top20,
+        admin_enabled=auth.is_admin(),
+        title_short=title_short,
+        title_long=title_long
+    )
+
 
 def export_to_excel():
     """Export search_db to an Excel file and store it locally."""

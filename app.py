@@ -43,6 +43,7 @@ if os.environ.get('FLASK_ENV') == 'production':
     app.config['SESSION_COOKIE_SECURE'] = True
 
 app.add_url_rule('/dashboard', view_func=a.dashboard)
+app.add_url_rule('/file_access', view_func=a.file_access)
 app.add_url_rule('/connections', view_func=a.connections)
 app.add_url_rule('/mylinks', view_func=auth.mylinks)
 app.add_url_rule('/remove_secret', view_func=auth.remove_secret, methods=['POST'])
@@ -206,6 +207,8 @@ def generate_breadcrumbs(subpath=None):
         path_accum = ""
         for part in parts:
             path_accum = f"{path_accum}/{part}" if path_accum else part
+            if 'toplist' in part:
+                part = part.replace('toplist', 'oft angehört')
             breadcrumbs.append({'name': part, 'path': path_accum})
     return breadcrumbs
 
