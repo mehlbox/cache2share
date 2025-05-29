@@ -7,8 +7,11 @@ from collections import defaultdict
 import json
 import os
 import auth
+import helperfunctions as hf
 
 file_access_temp = []
+folder_today = []
+folder_yesterday = []
 
 app_config = auth.return_app_config()
 
@@ -98,11 +101,13 @@ def parse_timestamp(ts_str):
         raise
 
 def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached):
-    """Insert a file access record into the database and prune entries older than 10 minutes."""
-    global file_access_temp
-    # Create a timezone-aware timestamp (local time with offset)
-    timestamp = datetime.now(timezone.utc).astimezone()
-    iso_ts = timestamp.isoformat()
+    """Insert a file access record into the database and prune entries older than 10 minutes,
+    and track today’s files separately in folder_today."""
+    global file_access_temp, folder_today, folder_yesterday
+
+    # Create a timezone-aware timestamp
+    now = datetime.now(timezone.utc).astimezone()
+    iso_ts = now.isoformat()
 
     # Convert the IP address to a location
     city, country = lookup_location(ip_address)
@@ -113,17 +118,99 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
                 (timestamp, rel_path, filesize, mime, city, country, user_agent, device_id, cached)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (iso_ts, rel_path, filesize, mime, city, country, user_agent, device_id, cached))
-    
-    # Remove entries older than 10 minutes using our robust parser.
-    cutoff_time = datetime.now(timezone.utc).astimezone() - timedelta(minutes=10)
+
+    # Prune temp entries older than 10 minutes
+    cutoff = now - timedelta(minutes=10)
     file_access_temp[:] = [
         entry for entry in file_access_temp
-        if parse_timestamp(entry[0]) >= cutoff_time
+        if parse_timestamp(entry[0]) >= cutoff
+    ]
+
+    # Keep only today's entries in folder_today
+    today_str = iso_ts.split('T', 1)[0]
+    folder_today[:] = [
+        entry for entry in folder_today
+        if entry['date_str'] == today_str
     ]
     
-    # Add the new entry at the beginning of the list
-    file_access_temp.insert(0, [iso_ts, rel_path, filesize, mime, f"{city}, {country}", user_agent, device_id, cached])
+    # Keep only yesterday's entries in folder_yesterday
+    yesterday_str = (now - timedelta(days=1)).isoformat().split('T', 1)[0]
+    folder_yesterday[:] = [
+        entry for entry in folder_yesterday
+        if entry['date_str'] == yesterday_str
+    ]
+
+    # If this new access is from today, record it
+    # Compare the helper’s YYYY-MM-DD string to today’s ISO date string
+    date_from_path = hf.extract_date_from_string(rel_path)
+
+    if date_from_path == today_str:
+        # get just the folder part (everything before the final '/')
+        folder_path = rel_path.rsplit('/', 1)[0] if '/' in rel_path else rel_path
+        # only append if that folder isn't already in folder_today
+        if not any(entry['rel_path'] == folder_path for entry in folder_today):
+            folder_today.append({'date_str': today_str, 'rel_path': folder_path})
+
+    # If this new access is from yesterday, record it
+    if date_from_path == yesterday_str:
+        # get just the folder part (everything before the final '/')
+        folder_path = rel_path.rsplit('/', 1)[0] if '/' in rel_path else rel_path
+        # only append if that folder isn't already in folder_yesterday
+        if not any(entry['rel_path'] == folder_path for entry in folder_yesterday):
+            folder_yesterday.append({'date_str': yesterday_str, 'rel_path': folder_path})
+
+    # Finally, insert the new access at the top of the temp log
+    file_access_temp.insert(0, [
+        iso_ts,
+        rel_path,
+        filesize,
+        mime,
+        f"{city}, {country}",
+        user_agent,
+        device_id,
+        cached
+    ])
+
     return True
+
+
+def return_folder_today():
+    """
+    Return only those folder_today entries whose first segment
+    (up to the first '/') is in session['folders'].keys().
+    """
+    valid_keys = set(session.get('folders', {}).keys())
+
+    filtered = []
+    for entry in folder_today:
+        # get the part before the first slash
+        top_level = entry['rel_path'].split('/', 1)[0]
+
+        # include only if this segment is one of the session keys
+        if top_level in valid_keys:
+            filtered.append(entry)
+
+    return filtered
+
+
+def return_folder_yesterday():
+    """
+    Return only those folder_yesterday entries whose first segment
+    (up to the first '/') is in session['folders'].keys().
+    """
+    valid_keys = set(session.get('folders', {}).keys())
+
+    filtered = []
+    for entry in folder_yesterday:
+        # get the part before the first slash
+        top_level = entry['rel_path'].split('/', 1)[0]
+
+        # include only if this segment is one of the session keys
+        if top_level in valid_keys:
+            filtered.append(entry)
+
+    return filtered
+
 
 def return_file_access():
     """Return recent file access logs from memory (the last 10 minutes)."""
@@ -139,6 +226,7 @@ def return_file_access():
         return file_access_temp
     else:
         return []
+
 
 def songs_dashboard():
     # — SESSION & PARAM HANDLING (unchanged) —
