@@ -211,6 +211,7 @@
       </div>
 
       <!-- Detailed Table of Top File Accesses -->
+      {% for top20 in [top20_overall, top20_predigt, top20_chor, top20_ggesang, top20_glied] %}
       <div class="card mb-4">
         <div class="card-header">
           Detaillierte Dateizugriffe (Top 20)
@@ -226,7 +227,7 @@
                 </tr>
               </thead>
               <tbody>
-                {% for row in rows %}
+                {% for row in top20 %}
                 <tr>
                   <td>{{ row.rel_path }}</td>
                   <td>{{ row.access_count }}</td>
@@ -242,6 +243,7 @@
           </div>
         </div>
       </div>
+      {% endfor %}
     </div>
     {% endblock %}
 

@@ -384,7 +384,7 @@ def dashboard():
         WHERE timestamp >= ? {filetype_filter_sql}
         GROUP BY rel_path
         ORDER BY access_count DESC
-        LIMIT 20
+        LIMIT 1000
     '''
     with log_db:
         cursor = log_db.execute(query, params_for_filter)
@@ -399,6 +399,13 @@ def dashboard():
         }
         for rel_path, access_count in rows
     ]
+
+    top20_overall = rows[:20]
+    top20_predigt = [r for r in rows if r['category'] == 'Predigt'][:20]
+    top20_chor    = [r for r in rows if r['category'] == 'Chor'][:20]
+    top20_ggesang = [r for r in rows if r['category'] == 'Gemeinsamer Gesang'][:20]
+    top20_glied   = [r for r in rows if r['category'] == 'Gruppenlied'][:20]
+
 
     # 2. Distinct device trend
     #    We'll group by hour if "today", by day if "7days"/"30days", by month if "365days"
@@ -605,7 +612,11 @@ def dashboard():
     return render_template(
         "dashboard.html",
         timeframe=session['timeframe'],
-        rows=rows,
+        top20_overall = top20_overall,
+        top20_predigt = top20_predigt,
+        top20_chor    = top20_chor,
+        top20_ggesang = top20_ggesang,
+        top20_glied   = top20_glied,
         distinct_device_data=distinct_device_data,
         user_agent_data=user_agent_data,
         folder_data=folder_data,
