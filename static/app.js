@@ -45,9 +45,6 @@ function paintFile() {
       if (currentMusicFileElement) {
         const fileItem = currentMusicFileElement.closest('.file-item');
         fileItem.classList.add('currently-playing');
-        // setTimeout(() => {
-        //   fileItem.scrollIntoView({ block: "center", inline: "nearest" });
-        // }, 300);
       }
     }
   }
@@ -310,7 +307,7 @@ document.querySelectorAll('.play-file').forEach(link => {
       // Mark the clicked item as currently playing.
       this.closest('.file-item').classList.add('currently-playing');
 
-      startPlaying(relUrl);
+      player.loadTrack(relUrl);
 
       // Delay preloading to avoid blocking playback.
       setTimeout(preload_audio, 1000);
