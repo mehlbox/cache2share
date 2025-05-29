@@ -274,6 +274,29 @@ def api_browse(subpath):
             'folder_today': [],
             'folder_yesterday': []
         })
+        
+    if subpath.startswith('toplist'):
+        foldernames = []
+        files = []
+        split_path = subpath.split('/')
+        if len(split_path) == 1 and split_path[0] == 'toplist':
+            foldernames = [
+                {'name': 'Predigten', 'path': 'toplist/predigt'},
+                {'name': 'Chorlieder', 'path': 'toplist/chor'},
+                {'name': 'Gemeinsamer Gesang', 'path': 'toplist/gemeinsamer_gesang'},
+                {'name': 'Gruppengesang', 'path': 'toplist/gruppengesang'},
+            ]
+        elif len(split_path) > 1 and split_path[0] == 'toplist':
+            files = [
+                hf.generate_top_list(split_path[1])
+            ]
+
+        return jsonify({
+            'breadcrumbs': generate_breadcrumbs(subpath),
+            'directories': foldernames,
+            'files': files
+        })
+        
 
     root, *relative_parts = subpath.split('/')
     base_path = session['folders'][root]

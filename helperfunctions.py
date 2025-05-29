@@ -1,6 +1,10 @@
 from datetime import datetime
 import re
 import os
+import sqlite3
+from datetime import datetime, timedelta
+
+log_db = sqlite3.connect("access_log.db", check_same_thread=False)
 
 def extract_date_from_string(string_with_date):
     # grab X.Y.Z where X,Y,Z are 1–4 digits
@@ -90,3 +94,48 @@ def extract_structure_from_string(input_string):
         name = None
 
     return category, titel, name
+
+def generate_top_list(category):
+    
+    now = datetime.now()
+
+    # We'll compare the timestamp
+    start_dt = now - timedelta(days=30)
+    start_str = start_dt.isoformat()
+    
+    # Filter for mimes that start with the given type
+    params_for_filter = (start_str)
+
+    # 1. Top files by access count
+    query = f'''
+        SELECT rel_path, COUNT(*) as access_count
+        FROM file_access_log
+        WHERE timestamp >= ? AND mime LIKE 'audio/%'
+        GROUP BY rel_path
+        ORDER BY access_count DESC
+        LIMIT 1000
+    '''
+    with log_db:
+        cursor = log_db.execute(query, params_for_filter)
+        rows = cursor.fetchall()
+
+    # Convert rows to a list of dictionaries and add category
+    rows = [
+        {
+            'rel_path': rel_path,
+            'category': extract_structure_from_string(rel_path)[0]
+        }
+        for rel_path in rows
+    ]
+    
+    rows = [r for r in rows if r['category'] == category][:20]
+    
+    filelist = [
+        {
+            'name': rel_path,
+            'path': rel_path
+        }
+        for rel_path in [r['rel_path'] for r in rows]
+    ]
+
+    return filelist
