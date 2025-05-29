@@ -279,17 +279,16 @@ def api_browse(subpath):
         foldernames = []
         files = []
         split_path = subpath.split('/')
+
         if len(split_path) == 1 and split_path[0] == 'toplist':
             foldernames = [
-                {'name': 'Predigten', 'path': 'toplist/predigt'},
-                {'name': 'Chorlieder', 'path': 'toplist/chor'},
-                {'name': 'Gemeinsamer Gesang', 'path': 'toplist/gemeinsamer_gesang'},
-                {'name': 'Gruppengesang', 'path': 'toplist/gruppengesang'},
+                {'name': 'Predigten', 'path': 'toplist/Predigt'},
+                {'name': 'Chorlieder', 'path': 'toplist/Chor'},
+                {'name': 'Gemeinsamer Gesang', 'path': 'toplist/Gemeinsamer Gesang'},
+                {'name': 'Gruppenlieder', 'path': 'toplist/Gruppenlied'},
             ]
         elif len(split_path) > 1 and split_path[0] == 'toplist':
-            files = [
-                hf.generate_top_list(split_path[1])
-            ]
+            files = hf.generate_top_list(split_path[1])
 
         return jsonify({
             'breadcrumbs': generate_breadcrumbs(subpath),

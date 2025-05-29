@@ -117,7 +117,7 @@ function renderContent(data) {
           contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="gestern">📅 Gestern</a></li>`;
         }
         if (data.breadcrumbs.length === 1 ) {
-          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="toplist">👥 oft gehört</a></li>`;
+          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="toplist">🔥 oft angehört</a></li>`;
         }
         console.log(data.folder_today, data.folder_yesterday);
         data.directories.forEach(dir => {

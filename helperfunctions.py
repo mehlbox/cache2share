@@ -104,7 +104,7 @@ def generate_top_list(category):
     start_str = start_dt.isoformat()
     
     # Filter for mimes that start with the given type
-    params_for_filter = (start_str)
+    params_for_filter = (start_str,)
 
     # 1. Top files by access count
     query = f'''
@@ -123,17 +123,18 @@ def generate_top_list(category):
     rows = [
         {
             'rel_path': rel_path,
+            'access_count': access_count,
             'category': extract_structure_from_string(rel_path)[0]
         }
-        for rel_path in rows
+        for rel_path, access_count in rows
     ]
-    
     rows = [r for r in rows if r['category'] == category][:20]
-    
+
     filelist = [
         {
-            'name': rel_path,
-            'path': rel_path
+            'name': rel_path.split('/')[-1],
+            'path': rel_path,
+            'file_type': 'music'
         }
         for rel_path in [r['rel_path'] for r in rows]
     ]
