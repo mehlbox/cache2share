@@ -238,6 +238,7 @@ def custom_logo(filename):
     response.headers['Cache-Control'] = 'public, max-age=86400'
     return response
 
+
 @app.route('/sw.js')
 def serve_sw():
     return send_from_directory(os.path.join(app.root_path, 'static'), 'sw.js', mimetype='application/javascript')

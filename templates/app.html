@@ -8,7 +8,7 @@
 
     <meta property="og:title" content="{{ title_long }}" />
     <meta property="og:description" content="... uns aber, die wir gerettet werden, ist es eine Gotteskraft." />
-    <meta property="og:image" content="/icon/logo-200x200.png" />
+    <meta property="og:image" content="/icon/logo-192x192.png" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
     <meta name="description" content="... uns aber, die wir gerettet werden, ist es eine Gotteskraft.">
@@ -23,7 +23,7 @@
     <meta name="theme-color" content="#000">
     
     <!-- Apple-specific tags -->
-    <link rel="touch-icon" href="{{ url_for('static', filename='icons/icon-192x192.png') }}">
+    <link rel="touch-icon" href="/icon/logo-192x192.png">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-status-bar-style" content="default">
     <meta name="mobile-web-app-title" content="Gottesdienste">
@@ -253,8 +253,6 @@
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('{{ url_for("static", filename="sw.js") }}')
-          .then(reg => console.log('Service worker registered.', reg))
-          .catch(err => console.error('Service worker not registered.', err));
       });
     }
     </script>
