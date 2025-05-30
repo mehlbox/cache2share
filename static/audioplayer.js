@@ -88,7 +88,7 @@ class SimpleAudioPlayer {
       this.audio.currentTime = this.timeline.value;
 
       // immediate Android sync
-      if (navigator.mediaSession?.setPositionState) {
+      if (navigator.mediaSession?.setPositionState && Number.isFinite(this.audio.duration)) {
         navigator.mediaSession.setPositionState({
           duration:     this.audio.duration,
           playbackRate: this.audio.playbackRate,
@@ -129,13 +129,33 @@ class SimpleAudioPlayer {
     this.timeInfo.textContent =
       `${this._formatTime(this.audio.currentTime)} / ${this._formatTime(this.audio.duration)}`;
     // 4) Push to Android widget
-    if (navigator.mediaSession?.setPositionState) {
+    if (navigator.mediaSession?.setPositionState && Number.isFinite(this.audio.duration)) {
       navigator.mediaSession.setPositionState({
         duration:     this.audio.duration,
         playbackRate: this.audio.playbackRate,
         position:     this.audio.currentTime
       });
     }
+  }
+
+  async fileDownload() {
+    const src   = this.audio.currentSrc || this.audio.src;
+    if (!src) return;
+
+    // Build the URL with your download flag + cache‑buster
+    const downloadUrl = new URL(src, window.location.href);
+    downloadUrl.searchParams.set('download', 'true');
+    downloadUrl.searchParams.set('_',       Date.now());
+
+    // Create a “real” link to that URL and click it
+    const a = document.createElement('a');
+    a.href = downloadUrl.toString();
+    a.download = '';          // tell Safari “this is a download”
+    a.target   = '_blank';    // force a real navigation on iOS
+    // NOTE: do NOT set a.download here – we want the server's Content-Disposition to drive it
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   }
 
   async loadTrack(relUrl) {
@@ -159,9 +179,9 @@ class SimpleAudioPlayer {
       // Full breadcrumb
       const parts      = relUrl.split('/');
       const file       = parts.pop();
-      const folderPath = parts.join(' › ');
+      const folderPath = parts.join(' › ').replace('Gottesdienste S','S'); // Special case
       this.nowInfo.innerHTML =
-        `${folderPath} › <strong>${file.replace(/\.[^/.]+$/, '')}</strong>`;
+        `${folderPath}<br><strong>${file.replace(/\.[^/.]+$/, '')}</strong>`;
 
       if ('mediaSession' in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -222,7 +242,7 @@ class SimpleAudioPlayer {
 
     // Heartbeat for widget
     this._posInterval = setInterval(() => {
-      if (!this.audio.paused && navigator.mediaSession.setPositionState) {
+      if (!this.audio.paused && navigator.mediaSession?.setPositionState && Number.isFinite(this.audio.duration)) {
         navigator.mediaSession.setPositionState({
           duration:     this.audio.duration,
           playbackRate: this.audio.playbackRate,
