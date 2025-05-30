@@ -488,9 +488,10 @@ def serve_file(subpath):
     
     if as_attachment:
         response.headers['X-Content-Type-Options'] = 'nosniff'
-    
-    if not as_attachment :
+        response.headers['Content-Disposition'] = 'attachment'
+    else:
         response.headers['Content-Disposition'] = 'inline'
+
     response.headers['Cache-Control'] = 'public, max-age=86400'
 
     # 7) Logging

@@ -1,4 +1,4 @@
-const VERSION = '1.18';
+const VERSION = '1.19';
 const CACHE_NAME = `gottesdienste-v${VERSION}`;
 const assets = [
   '/', 
