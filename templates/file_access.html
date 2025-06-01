@@ -9,7 +9,7 @@
 
     <!-- Main Container -->
     <div class="container">
-      <h2>Auswertung-Dateizugriffe</h2>
+      <h2>Top 20 Dateizugriffe</h2>
 
       <!-- Dropdown Controls -->
       <div class="mb-4 d-flex flex-wrap gap-2">
@@ -21,6 +21,8 @@
               Last 24 Hours
             {% elif session['timeframe'] == '7days' %}
               Last 7 Days
+            {% elif session['timeframe'] == '14days' %}
+              Last 14 Days
             {% elif session['timeframe'] == '30days' %}
               Last 30 Days
             {% elif session['timeframe'] == '365days' %}
@@ -40,6 +42,12 @@
               <a class="dropdown-item {% if session['timeframe'] == '7days' %}active{% endif %}" 
                 href="{{ url_for('file_access', timeframe='7days') }}">
                 Last 7 Days
+              </a>
+            </li>
+            <li>
+              <a class="dropdown-item {% if session['timeframe'] == '14days' %}active{% endif %}" 
+                href="{{ url_for('file_access', timeframe='14days') }}">
+                Last 14 Days
               </a>
             </li>
             <li>
@@ -63,7 +71,7 @@
       {% for top20_item in top20 %}
       <div class="card mb-4">
         <div class="card-header d-flex justify-content-between align-items-center">
-          <span>Top 20 Dateizugriffe ({{ top20_item['category'] }})</span>
+          <span>{{ top20_item['category'] }}</span>
           <span class="toggle-icon" aria-label="collapse" role="button" tabindex="0">+</span>
         </div>
         <div class="card-body collapsable">
@@ -93,8 +101,6 @@
       </div>
       {% endfor %}
     </div>
-    {% endblock %}
-
-    {% block scripts %}
-    
 {% endblock %}
+    
+
