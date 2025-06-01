@@ -62,10 +62,11 @@
       <!-- Detailed Table of Top File Accesses -->
       {% for top20_item in top20 %}
       <div class="card mb-4">
-        <div class="card-header">
-          Top 20 Dateizugriffe ({{ top20_item['category'] }})
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>Top 20 Dateizugriffe ({{ top20_item['category'] }})</span>
+          <span class="toggle-icon" aria-label="collapse" role="button" tabindex="0">+</span>
         </div>
-        <div class="card-body">
+        <div class="card-body collapsable">
           <div class="table-responsive">
             <table class="table table-striped">
               <thead>
@@ -95,5 +96,5 @@
     {% endblock %}
 
     {% block scripts %}
-
+    
 {% endblock %}

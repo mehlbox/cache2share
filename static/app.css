@@ -347,3 +347,24 @@ footer {
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+.card-body.collapsable {
+  display: none;
+  transition: max-height 0.3s ease;
+  overflow: hidden;
+
+}
+
+.card-body.collapsable.show {
+  display: block;
+  max-height: 1000px; 
+}
+
+.toggle-icon {
+  font-size: 1.25rem;
+  user-select: none;
+}
+
+.toggle-icon:hover {
+  color: #007bff;
+}
