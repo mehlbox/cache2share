@@ -346,9 +346,16 @@ def api_browse(subpath):
 def serve_file(subpath):
     # 1) Locate the real file on disk
     root, *relative_parts = subpath.split('/')
-    base_path = session['folders'].get(root)
-    full_path = os.path.join(base_path or '', *relative_parts)
-    
+
+    dltoken = request.args.get('dltoken')
+    if dltoken:
+        as_attachment = True
+        full_path = auth.decode_token(dltoken)['filename']
+    else:
+        as_attachment = False
+        base_path = session['folders'].get(root)
+        full_path = os.path.join(base_path or '', *relative_parts)
+
     try:
         full_path = check_path(full_path)
     except (ValueError, PermissionError) as e:
@@ -463,9 +470,6 @@ def serve_file(subpath):
 
     # 6) Build response for non-image
     filesize = os.path.getsize(file_path)
-    
-    # Figure out download flag and filename
-    ask_download = request.args.get('download') == 'true'
     filename = os.path.basename(full_path)
 
     # Single send_file call with proper attachment handling
@@ -473,10 +477,10 @@ def serve_file(subpath):
         file_path,
         mimetype=mime,
         conditional=True,
-        as_attachment=ask_download,
-        download_name=filename if ask_download else None
+        as_attachment=as_attachment,
+        download_name=filename if as_attachment else None
     )
-    if not ask_download:
+    if not as_attachment:
         response.headers['Content-Disposition'] = 'inline'
     response.headers['Cache-Control'] = 'public, max-age=86400'
 
@@ -562,12 +566,11 @@ def create_token(subpath):
                            )
 
 
-@app.route("/create_dl_token/<path:subpath>")
+@app.route("/create_dltoken/<path:subpath>")
 @auth.require_secret
-def create_dl_token(subpath):
+def create_dltoken(subpath):
     scheme = request.scheme  # current scheme (http or https)
     host = request.host
-    print(f"Creating download token for subpath: {subpath}")
     # 1) Locate the real file on disk
     root, *relative_parts = subpath.split('/')
     base_path = session['folders'].get(root)
@@ -575,7 +578,6 @@ def create_dl_token(subpath):
     
     try:
         full_path = check_path(full_path)
-        print(f"Full path after check: {full_path}")
     except (ValueError, PermissionError) as e:
         return jsonify({'Unauthorized': str(e)}), 403
 
@@ -583,16 +585,14 @@ def create_dl_token(subpath):
         app.logger.error(f"File not found: {full_path}")
         return "File not found", 404
 
-    validity_date = (datetime.now() + timedelta(days=1)).strftime('%d.%m.%Y')
+    validity_date = datetime.now().strftime('%d.%m.%Y')
     data = {
         "validity": validity_date,
-        "filename": full_path
+        "filename": str(full_path)
     }
     
     token = auth.generate_token(data)
-
-    url = f"{scheme}://{host}?dl_token={token}"
-
+    url = f"{scheme}://{host}/media/{subpath}?dltoken={token}"
     return url
 
 

@@ -139,20 +139,30 @@ class SimpleAudioPlayer {
   }
 
   async fileDownload() {
-    const src   = this.audio.currentSrc || this.audio.src;
+    const src = this.audio.currentSrc || this.audio.src;
     if (!src) return;
 
-    // Build the URL with your download flag + cache‑buster
-    const downloadUrl = new URL(src, window.location.href);
-    downloadUrl.searchParams.set('download', 'true');
-    downloadUrl.searchParams.set('_',       Date.now());
+    // Extract the subpath from the src
+    const urlObj = new URL(src, window.location.href);
+    let subpath = urlObj.pathname;
+    subpath = subpath.slice('/media'.length);
 
-    // Create a “real” link to that URL and click it
+    // Fetch the tokenized URL from your backend
+    let tokenizedUrl;
+    try {
+      const resp = await fetch(`/create_dltoken${subpath}`);
+      if (!resp.ok) return;
+      tokenizedUrl = await resp.text();
+    } catch {
+      return;
+    }
+
+    // Build the URL with cache-buster
+    const downloadUrl = new URL(tokenizedUrl, window.location.href);
+
+    // Create a link and click it
     const a = document.createElement('a');
     a.href = downloadUrl.toString();
-    a.download = '';          // tell Safari “this is a download”
-    a.target   = '_blank';    // force a real navigation on iOS
-    // NOTE: do NOT set a.download here – we want the server's Content-Disposition to drive it
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

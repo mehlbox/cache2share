@@ -73,6 +73,12 @@ def require_secret(f):
         # 1) Get secretand token from query params (if any)
         args_secret = request.args.get('secret')
         args_token = request.args.get('token')
+        args_dltoken = request.args.get('dltoken')
+        
+        # 1b) immediately return if dltoken is provided
+        if args_dltoken:
+            if is_valid_token(args_dltoken):
+                return f(*args, **kwargs)
 
         # 2) Initialize 'valid_secrets' in the session if missing
         if 'valid_secrets' not in session:
