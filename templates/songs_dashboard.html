@@ -46,6 +46,8 @@
               type="button" id="timeframeDropdown" data-bs-toggle="dropdown" aria-expanded="false">
         {% if session['songs_dashboard_timeframe'] == '7' %}
           Last 7 Days
+        {% elif session['songs_dashboard_timeframe'] == '14' %}
+          Last 14 Days
         {% elif session['songs_dashboard_timeframe'] == '30' %}
           Last 30 Days
         {% elif session['songs_dashboard_timeframe'] == '90' %}
@@ -63,6 +65,12 @@
           <a class="dropdown-item {% if session['songs_dashboard_timeframe'] == '7' %}active{% endif %}" 
             href="{{ url_for('songs_dashboard', timeframe='7') }}">
             Last 7 Days
+          </a>
+        </li>
+        <li>
+          <a class="dropdown-item {% if session['songs_dashboard_timeframe'] == '14' %}active{% endif %}" 
+            href="{{ url_for('songs_dashboard', timeframe='14') }}">
+            Last 14 Days
           </a>
         </li>
         <li>

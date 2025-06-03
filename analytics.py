@@ -353,6 +353,8 @@ def dashboard():
         start_dt = now - timedelta(hours=24)
     elif session['timeframe'] == '7days':
         start_dt = now - timedelta(days=7)
+    elif session['timeframe'] == '14days':
+        start_dt = now - timedelta(days=14)
     elif session['timeframe'] == '30days':
         start_dt = now - timedelta(days=30)
     elif session['timeframe'] == '365days':
@@ -381,7 +383,7 @@ def dashboard():
     # removed and moved to file_access() function
 
     # 2. Distinct device trend
-    #    We'll group by hour if "today", by day if "7days"/"30days", by month if "365days"
+    #    We'll group by hour if "today", by day if 7days/14days/30days, by month if 365days
     if session['timeframe'] == 'last24hours':
         # Group by hour: substr(timestamp, 12, 2) -> HH
         query = f'''
@@ -391,7 +393,7 @@ def dashboard():
             GROUP BY bucket
             ORDER BY bucket
         '''
-    elif session['timeframe'] in ('7days', '30days'):
+    elif session['timeframe'] in ('7days', '14days', '30days'):
         # Group by day: substr(timestamp, 1, 10) -> YYYY-MM-DD
         query = f'''
             SELECT substr(timestamp, 1, 10) AS bucket, COUNT(DISTINCT device_id) AS count
@@ -426,7 +428,7 @@ def dashboard():
     ]
 
     # 3. Download trend
-    #    We'll group by hour if "today", by day if "7days"/"30days", by month if "365days".
+    #    We'll group by hour if "today", by day if 7days/14days/30days, by month if 365days.
     if session['timeframe'] == 'last24hours':
         # Hour: substr(timestamp, 12, 2) -> HH
         query = f'''
@@ -436,7 +438,7 @@ def dashboard():
             GROUP BY bucket
             ORDER BY bucket
         '''
-    elif session['timeframe'] in ('7days', '30days'):
+    elif session['timeframe'] in ('7days', '14days', '30days'):
         # Day: substr(timestamp, 1, 10) -> YYYY-MM-DD
         query = f'''
             SELECT substr(timestamp, 1, 10) AS bucket, COUNT(*) AS count

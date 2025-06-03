@@ -107,7 +107,7 @@ def generate_top_list(category):
     now = datetime.now()
 
     # We'll compare the timestamp
-    start_dt = now - timedelta(days=30)
+    start_dt = now - timedelta(days=14)
     start_str = start_dt.isoformat()
     
     # Filter for mimes that start with the given type
