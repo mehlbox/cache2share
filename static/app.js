@@ -364,11 +364,11 @@ document.querySelectorAll('.play-file').forEach(link => {
     });
   });
 
-  // create share icon clicks.
+  // create token icon clicks.
   document.querySelectorAll('.create-share').forEach(link => {
     link.addEventListener('click', function (event) {
       event.preventDefault();
-      const url = '/create_share/' + this.getAttribute('data-url');
+      const url = '/create_token/' + this.getAttribute('data-url');
       console.log(url);
       fetch(url)
         .then(response => {

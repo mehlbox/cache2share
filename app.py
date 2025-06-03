@@ -352,7 +352,7 @@ def serve_file(subpath):
     try:
         full_path = check_path(full_path)
     except (ValueError, PermissionError) as e:
-        return jsonify({'error': str(e)}), 403
+        return jsonify({'Unauthorized': str(e)}), 403
 
     if not os.path.isfile(full_path):
         app.logger.error(f"File not found: {full_path}")
@@ -511,9 +511,9 @@ def get_transcript(subpath):
     return content, 200, {'Content-Type': 'text/markdown; charset=utf-8'}
 
 
-@app.route("/create_share/<path:subpath>")
+@app.route("/create_token/<path:subpath>")
 @auth.require_secret
-def create_share(subpath):
+def create_token(subpath):
     scheme = request.scheme  # current scheme (http or https)
     host = request.host
     if 'admin' not in session and not session.get('admin'):
@@ -541,7 +541,7 @@ def create_share(subpath):
         ]
     }
     
-    token = auth.generate_secret_key_compressed(data)
+    token = auth.generate_token(data)
 
     url = f"{scheme}://{host}?token={token}"
     qr = qrcode.QRCode(version=1, box_size=10, border=4)
@@ -552,7 +552,7 @@ def create_share(subpath):
     img.save(buffer, format="PNG")
     buffer.seek(0)
     img_base64 = base64.b64encode(buffer.getvalue()).decode('ascii')
-    token_item = auth.decode_secret_key_compressed(token)
+    token_item = auth.decode_token(token)
 
     return render_template('view_token.html',
                             token_qr_code=img_base64,
@@ -560,6 +560,40 @@ def create_share(subpath):
                             token_url=url,
                             token_valid_to=token_item.get('validity', 'Unbekannt')
                            )
+
+
+@app.route("/create_dl_token/<path:subpath>")
+@auth.require_secret
+def create_dl_token(subpath):
+    scheme = request.scheme  # current scheme (http or https)
+    host = request.host
+    print(f"Creating download token for subpath: {subpath}")
+    # 1) Locate the real file on disk
+    root, *relative_parts = subpath.split('/')
+    base_path = session['folders'].get(root)
+    full_path = os.path.join(base_path or '', *relative_parts)
+    
+    try:
+        full_path = check_path(full_path)
+        print(f"Full path after check: {full_path}")
+    except (ValueError, PermissionError) as e:
+        return jsonify({'Unauthorized': str(e)}), 403
+
+    if not os.path.isfile(full_path):
+        app.logger.error(f"File not found: {full_path}")
+        return "File not found", 404
+
+    validity_date = (datetime.now() + timedelta(days=1)).strftime('%d.%m.%Y')
+    data = {
+        "validity": validity_date,
+        "filename": full_path
+    }
+    
+    token = auth.generate_token(data)
+
+    url = f"{scheme}://{host}?dl_token={token}"
+
+    return url
 
 
 def query_recent_connections():

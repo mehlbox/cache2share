@@ -123,7 +123,7 @@ def require_secret(f):
                     session['folders'][folder_info['foldername']] = folder_info['folderpath']
 
         for token_in_session in session.get('valid_tokens', []):
-            token_item = decode_secret_key_compressed(token_in_session)
+            token_item = decode_token(token_in_session)
             for folder_info in token_item['folders']:
                 session['folders'][folder_info['foldername']] = folder_info['folderpath']
 
@@ -230,7 +230,7 @@ def mylinks():
         img_base64 = base64.b64encode(buffer.getvalue()).decode('ascii')
         token_qr_codes[token] = img_base64
         
-        token_item = decode_secret_key_compressed(token)
+        token_item = decode_token(token)
         token_folders[token]  = token_item.get('folders')
         token_url[token] = url
         token_valid_to[token] = token_item.get('validity', 'Unbekannt')
@@ -279,14 +279,14 @@ def is_valid_token(secret_key: str, hmac_length: int = 32) -> bool:
     date has not yet passed.
 
     Returns True if:
-      - signature matches (via decode_secret_key_compressed)
+      - signature matches (via decode_token)
       - the payload contains a "validity" field in DD.MM.YYYY format
       - today's date <= validity date
 
     Otherwise returns False.
     """
     try:
-        payload = decode_secret_key_compressed(secret_key, hmac_length)
+        payload = decode_token(secret_key, hmac_length)
     except ValueError:
         return False
 
@@ -326,7 +326,7 @@ def _shorten_keys(obj: Any, mapping: Dict[str,str]) -> Any:
     else:
         return obj
 
-def generate_secret_key_compressed(
+def generate_token(
     payload: dict,
     hmac_length: int = 32
 ) -> str:
@@ -364,12 +364,12 @@ def generate_secret_key_compressed(
     return f"{encoded}{signature}{length_hex}"
 
 
-def decode_secret_key_compressed(
+def decode_token(
     secret_key: str,
     hmac_length: int = 32
 ) -> dict:
     """
-    Reverse of generate_secret_key_compressed:
+    Reverse of generate_token:
       - verify signature (using same hmac_length)
       - base64-decode → zlib-decompress → JSON
       - restore original keys
@@ -431,8 +431,8 @@ if __name__ == '__main__':
         ]
     }
 
-    token = generate_secret_key_compressed(payload)
+    token = generate_token(payload)
     print("Token:", token)
 
-    result = decode_secret_key_compressed(token)
+    result = decode_token(token)
     print("Decoded payload:", result)
