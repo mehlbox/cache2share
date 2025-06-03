@@ -615,6 +615,8 @@ def file_access():
         start_dt = now - timedelta(hours=24)
     elif session['timeframe'] == '7days':
         start_dt = now - timedelta(days=7)
+    elif session['timeframe'] == '14days':
+        start_dt = now - timedelta(days=14)
     elif session['timeframe'] == '30days':
         start_dt = now - timedelta(days=30)
     elif session['timeframe'] == '365days':
