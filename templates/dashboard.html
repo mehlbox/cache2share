@@ -20,6 +20,8 @@
               Last 24 Hours
             {% elif session['timeframe'] == '7days' %}
               Last 7 Days
+            {% elif session['timeframe'] == '14days' %}
+              Last 14 Days
             {% elif session['timeframe'] == '30days' %}
               Last 30 Days
             {% elif session['timeframe'] == '365days' %}
@@ -39,6 +41,12 @@
               <a class="dropdown-item {% if session['timeframe'] == '7days' %}active{% endif %}" 
                 href="{{ url_for('dashboard', timeframe='7days') }}">
                 Last 7 Days
+              </a>
+            </li>
+            <li>
+              <a class="dropdown-item {% if session['timeframe'] == '14days' %}active{% endif %}" 
+                href="{{ url_for('dashboard', timeframe='14days') }}">
+                Last 14 Days
               </a>
             </li>
             <li>
