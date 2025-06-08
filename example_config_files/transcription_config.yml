@@ -1,0 +1,7 @@
+model_name: "medium"
+gpu_only: false
+
+folder_list:
+    # Windows path example
+    - "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV"
+    - "\\\\REDACTED-IP\\Jugend\\Gottesdienste Archiv"
