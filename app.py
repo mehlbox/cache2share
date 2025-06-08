@@ -24,6 +24,7 @@ import auth
 import analytics as a
 import folder_secret_config_editor as fsce
 import helperfunctions as hf
+import fnmatch
 
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
@@ -136,7 +137,7 @@ def list_directory_contents(directory, subpath):
     music_exts = ('.mp3',)
     image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
     
-    blocked_filenames = ['Thumbs.db']
+    blocked_filenames = ['Thumbs.db', '*.mrk']
     
     try:
         with os.scandir(directory) as it:
@@ -146,12 +147,12 @@ def list_directory_contents(directory, subpath):
                 if entry.name.startswith('.'):
                     continue
                 
-                # Skip blocked_filenames
-                if entry.name in blocked_filenames:
+                # Skip blocked_filenames using fnmatch for wildcards
+                if any(fnmatch.fnmatch(entry.name, pattern) for pattern in blocked_filenames):
                     continue
 
                 if entry.is_dir(follow_symlinks=False):
-                    if entry.name in ["Transkription", "@eaDir"]:
+                    if entry.name in ["Transkription", "@eaDir", ".ai"]:
                         continue
                     rel_path = os.path.join(subpath, entry.name) if subpath else entry.name
                     
@@ -237,6 +238,7 @@ def custom_logo(filename):
     response = send_file(image_io, mimetype='image/png')
     response.headers['Cache-Control'] = 'public, max-age=86400'
     return response
+
 
 @app.route('/sw.js')
 def serve_sw():
@@ -471,17 +473,30 @@ def serve_file(subpath):
     # 6) Build response for non-image
     filesize = os.path.getsize(file_path)
     filename = os.path.basename(full_path)
+    
+    if as_attachment:
+        download_name = filename
+        mimetype = 'application/octet-stream'
+    else:
+        download_name = None
+        mimetype = mime
+        
 
     # Single send_file call with proper attachment handling
     response = send_file(
         file_path,
-        mimetype=mime,
+        mimetype=mimetype,
         conditional=True,
         as_attachment=as_attachment,
         download_name=filename if as_attachment else None
     )
-    if not as_attachment:
+    
+    if as_attachment:
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Content-Disposition'] = 'attachment'
+    else:
         response.headers['Content-Disposition'] = 'inline'
+
     response.headers['Cache-Control'] = 'public, max-age=86400'
 
     # 7) Logging
