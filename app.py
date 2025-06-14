@@ -249,6 +249,7 @@ def serve_sw():
 @app.route('/api/path/<path:subpath>')
 @auth.require_secret
 def api_browse(subpath):
+    toplist_categories = app_config.get('toplist_categories', None)
     
     if subpath == '': # root directory
         foldernames = []
@@ -260,7 +261,8 @@ def api_browse(subpath):
             'directories': foldernames,
             'files': [],
             'folder_today': a.return_folder_today(),
-            'folder_yesterday': a.return_folder_yesterday()
+            'folder_yesterday': a.return_folder_yesterday(),
+            'toplist_enabled': bool(toplist_categories)
         })
 
     if subpath == 'heute' or subpath == 'gestern':
@@ -284,14 +286,12 @@ def api_browse(subpath):
         foldernames = []
         files = []
         split_path = subpath.split('/')
-        
-        valid_categories = ['Predigt', 'Erzählung', 'Gedicht', 'Gemeinsamer Gesang', 'Chor', 'Kinderchor', 'Jugendchor', 'Orchester', 'Instrumental', 'Gruppenlied']
 
         if len(split_path) == 1 and split_path[0] == 'toplist':
             foldernames = [
                 {
                     'name': categorie,  'path': 'toplist/' + categorie
-                } for categorie in valid_categories
+                } for categorie in toplist_categories
             ]
         elif len(split_path) > 1 and split_path[0] == 'toplist':
             files = hf.generate_top_list(split_path[1])
