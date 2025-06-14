@@ -1,5 +1,8 @@
+pyaml
+librosa
 openai-whisper
 #https://pytorch.org/get-started/locally/
-torch==2.5.1
-torchvision==0.20.1
-torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cu124
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch
+torchvision
+torchaudio
