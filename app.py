@@ -673,6 +673,22 @@ def handle_request_initial_data():
     ]
     emit('recent_connections', connections)
 
+@socketio.on('request_map_data')
+def handle_request_map_data():
+    """Send initial map data with geographic coordinates"""
+    rows = a.return_file_access_with_geo()
+    connections = []
+    for row in rows:
+        if row[8] and row[9]:  # lat and lon exist
+            connections.append({
+                'timestamp': row[0],
+                'city': row[4],
+                'country': row[5],
+                'lat': row[8],
+                'lon': row[9]
+            })
+    emit('map_initial_data', {'connections': connections})
+
 # Catch-all route to serve the single-page application template.
 @app.route('/', defaults={'path': ''})
 @app.route('/<path:path>')
