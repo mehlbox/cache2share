@@ -222,6 +222,23 @@ def generate_breadcrumbs(subpath=None):
             breadcrumbs.append({'name': part, 'path': path_accum})
     return breadcrumbs
 
+
+def human_readable_size(num_bytes):
+    """
+    Convert a byte count into a human-readable string (e.g., 1.2 MB).
+    """
+    if num_bytes is None:
+        return "-"
+    try:
+        num = float(num_bytes)
+    except (TypeError, ValueError):
+        return "-"
+    units = ['B', 'KB', 'MB', 'GB', 'TB']
+    for unit in units:
+        if num < 1024 or unit == units[-1]:
+            return f"{num:.1f} {unit}" if num % 1 else f"{int(num)} {unit}"
+        num /= 1024
+
 @app.route('/icon/<string:size>.png')
 def serve_resized_icon(size):
     cached_image_bytes = get_cached_image(size)
@@ -632,6 +649,7 @@ def query_recent_connections():
                     'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
                     'full_path': row[1],
                     'filesize': row[2],
+                    'filesize_human': human_readable_size(row[2]),
                     'mime_typ': row[3],
                     'location': row[4],
                     'user_agent': row[5],
@@ -673,6 +691,7 @@ def handle_request_initial_data():
             'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
             'full_path': row[1],
             'filesize' : row[2],
+            'filesize_human': human_readable_size(row[2]),
             'mime_typ' : row[3],
             'location': row[4],
             'user_agent': row[5],

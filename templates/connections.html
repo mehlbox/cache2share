@@ -101,16 +101,20 @@
       <h2 style="margin: 0;">Verbindungen der letzten 10 Minuten</h2>
       <div class="stats">
         <div class="stat-item">
-          <div class="stat-label">Active Dots</div>
-          <div class="stat-value" id="active-dots">0</div>
-        </div>
-        <div class="stat-item">
           <div class="stat-label">Last Connection</div>
           <div class="stat-value" id="last-connection" style="font-size: 14px;">-</div>
         </div>
         <div class="stat-item">
           <div class="stat-label">Total Connections</div>
           <div class="stat-value" id="totalConnections">0</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Total File Size</div>
+          <div class="stat-value" id="totalSize">0 B</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Cached %</div>
+          <div class="stat-value" id="cachedPercent">0%</div>
         </div>
       </div>
     </div>
@@ -228,8 +232,6 @@
     }
 
     function updateMapStats() {
-        document.getElementById('active-dots').textContent = activeDots.size;
-        
         let mostRecent = null;
         activeDots.forEach(dot => {
             if (!mostRecent || dot.lastUpdate > mostRecent) {
@@ -250,6 +252,28 @@
         if (minutes < 60) return `${minutes}m ago`;
         const hours = Math.floor(minutes / 60);
         return `${hours}h ago`;
+    }
+
+    function formatBytes(bytes) {
+        if (!bytes && bytes !== 0) return "-";
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        let num = bytes;
+        let unitIndex = 0;
+        while (num >= 1024 && unitIndex < units.length - 1) {
+            num /= 1024;
+            unitIndex++;
+        }
+        const rounded = num % 1 === 0 ? num.toFixed(0) : num.toFixed(1);
+        return `${rounded} ${units[unitIndex]}`;
+    }
+
+    function toBool(val) {
+        if (val === true || val === 1) return true;
+        if (typeof val === 'string') {
+            const lower = val.toLowerCase();
+            return lower === 'true' || lower === '1' || lower === 'yes';
+        }
+        return false;
     }
 
     function animateDots() {
@@ -306,6 +330,14 @@
     // Table functions
     function updateStats(data) {
       document.getElementById("totalConnections").textContent = data.length;
+      const totalBytes = data.reduce((sum, rec) => {
+        const val = parseFloat(rec.filesize);
+        return sum + (isNaN(val) ? 0 : val);
+      }, 0);
+      document.getElementById("totalSize").textContent = formatBytes(totalBytes);
+      const cachedCount = data.reduce((sum, rec) => sum + (toBool(rec.cached) ? 1 : 0), 0);
+      const pct = data.length ? ((cachedCount / data.length) * 100).toFixed(0) : 0;
+      document.getElementById("cachedPercent").textContent = `${pct}%`;
     }
 
     function createRow(record, animate=true) {
@@ -321,7 +353,7 @@
         <td>${record.location}</td>
         <td>${record.user_agent}</td>
         <td>${record.full_path}</td>
-        <td>${record.filesize}</td>
+        <td title="${record.filesize}">${record.filesize_human || record.filesize}</td>
         <td>${record.mime_typ}</td>
         <td>${record.cached}</td>
       `;
