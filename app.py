@@ -1,7 +1,12 @@
-import eventlet
-eventlet.monkey_patch()
-from flask import Flask, render_template, send_file, url_for, jsonify, request, session, send_from_directory, make_response, abort
 import os
+
+# Use eventlet only in production; keep dev on threading to avoid monkey_patch issues with reloader
+FLASK_ENV = os.environ.get('FLASK_ENV', 'production')
+if FLASK_ENV == 'production':
+    import eventlet
+    eventlet.monkey_patch()
+
+from flask import Flask, render_template, send_file, url_for, jsonify, request, session, send_from_directory, make_response, abort
 from PIL import Image, ImageOps
 import io
 from functools import wraps
@@ -40,7 +45,7 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
 app.config['SECRET_KEY'] = app_config['SECRET_KEY']
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=90)
-if os.environ.get('FLASK_ENV') == 'production':
+if FLASK_ENV == 'production':
     app.config['SESSION_COOKIE_SAMESITE'] = 'None'
     app.config['SESSION_COOKIE_SECURE'] = True
 
@@ -69,7 +74,7 @@ allowed_domains = re.findall(pattern, host_rule)
 
 socketio = SocketIO(
     app,
-    async_mode='eventlet',
+async_mode='eventlet' if FLASK_ENV == 'production' else 'threading',
     cors_allowed_origins=allowed_domains
 )
 background_thread_running = False

@@ -16,7 +16,8 @@ services:
           propagation: rshared
     environment:
       - FLASK_APP=app.py
-      - FLASK_ENV=production
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
     networks:
       - traefik
     labels:
@@ -37,10 +38,10 @@ services:
       # Internal port
       - "traefik.http.services.${CONTAINER_NAME}.loadbalancer.server.port=5000"
 
-    # Production-ready Gunicorn command with eventlet
+    # Dev server with autoreload for live code changes
     command: >
       sh -c "pip install -r requirements.txt &&
-            gunicorn --worker-class eventlet -w 1 -b 0.0.0.0:5000 app:app"
+            flask run --host=0.0.0.0 --port=5000 --reload"
 
 
 networks:

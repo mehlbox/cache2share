@@ -128,11 +128,12 @@ function renderContent(data) {
           }
           contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}">${link_symbol} ${dir.name}</a>${share_link}</li>`;
         });
-        if (data.breadcrumbs.length === 1) {
-          contentHTML += `<li class="link-item" onclick="viewSearch()"><a onclick="viewSearch() class="link-link">🔎 Suche</a></li>`;
-        }
         contentHTML += '</ul>';
       }
+    }
+    // Add search link at top level above directories/files
+    if (data.breadcrumbs.length === 1) {
+      contentHTML = `<ul><li class="link-item" onclick="viewSearch()"><a onclick="viewSearch()" class="link-link">🔎 Suche</a></li></ul>` + contentHTML;
     }
 
     // Render files (including music and non-image files)

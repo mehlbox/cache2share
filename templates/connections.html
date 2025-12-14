@@ -12,7 +12,6 @@
       display: flex;
       gap: 20px;
       height: 85vh;
-      padding: 20px;
     }
     .map-section {
       flex: 1;
@@ -38,6 +37,9 @@
       border-radius: 8px;
       margin-bottom: 15px;
       box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+    .page-content {
+      padding: 20px;
     }
     .stats {
       display: flex;
@@ -94,53 +96,51 @@
 {% endblock %}
 
 {% block content %}
-  <div class="split-view">
-    <!-- Map Section -->
-    <div class="map-section">
-      <div class="section-header">
-        <h2 style="margin: 0 0 10px 0;">Live Connection Map</h2>
-        <div class="stats">
-          <div class="stat-item">
-            <div class="stat-label">Active Dots</div>
-            <div class="stat-value" id="active-dots">0</div>
-          </div>
-          <div class="stat-item">
-            <div class="stat-label">Last Connection</div>
-            <div class="stat-value" id="last-connection" style="font-size: 14px;">-</div>
-          </div>
+  <div class="page-content">
+    <div class="section-header">
+      <h2 style="margin: 0;">Verbindungen der letzten 10 Minuten</h2>
+      <div class="stats">
+        <div class="stat-item">
+          <div class="stat-label">Active Dots</div>
+          <div class="stat-value" id="active-dots">0</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Last Connection</div>
+          <div class="stat-value" id="last-connection" style="font-size: 14px;">-</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Total Connections</div>
+          <div class="stat-value" id="totalConnections">0</div>
         </div>
       </div>
-      <div id="map"></div>
     </div>
 
-    <!-- Table Section -->
-    <div class="table-section">
-      <div class="section-header">
-        <h2 style="margin: 0;">Verbindungen der letzten 10 Minuten</h2>
-        <div class="stats">
-          <div class="stat-item">
-            <div class="stat-label">Total Connections</div>
-            <div class="stat-value" id="totalConnections">0</div>
-          </div>
-        </div>
+    <div class="split-view">
+      <!-- Map Section -->
+      <div class="map-section">
+        <div id="map"></div>
       </div>
-      <div class="table-container">
-        <table class="table table-hover">
-          <thead class="table-secondary">
-            <tr>
-              <th>Timestamp</th>
-              <th>Location</th>
-              <th>User Agent</th>
-              <th>File Path</th>
-              <th>File Size</th>
-              <th>MIME-Typ</th>
-              <th>Cached</th>
-            </tr>
-          </thead>
-          <tbody id="connectionsTableBody">
-            {# dynamically populated via Socket.IO #}
-          </tbody>
-        </table>
+
+      <!-- Table Section -->
+      <div class="table-section">
+        <div class="table-container">
+          <table class="table table-hover">
+            <thead class="table-secondary">
+              <tr>
+                <th>Timestamp</th>
+                <th>Location</th>
+                <th>User Agent</th>
+                <th>File Path</th>
+                <th>File Size</th>
+                <th>MIME-Typ</th>
+                <th>Cached</th>
+              </tr>
+            </thead>
+            <tbody id="connectionsTableBody">
+              {# dynamically populated via Socket.IO #}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
