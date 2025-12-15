@@ -191,15 +191,20 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
             folder_yesterday.append({'date_str': yesterday_str, 'rel_path': folder_path})
 
     # Finally, insert the new access at the top of the temp log
+    # Keep existing columns stable; append raw geo data for map use.
     file_access_temp.insert(0, [
-        iso_ts,
-        rel_path,
-        filesize,
-        mime,
-        f"{city}, {country}",
-        user_agent,
-        device_id,
-        cached
+        iso_ts,            # 0 timestamp
+        rel_path,          # 1 path
+        filesize,          # 2 size
+        mime,              # 3 mime
+        f"{city}, {country}",  # 4 location label
+        user_agent,        # 5 UA
+        device_id,         # 6 device
+        cached,            # 7 cached flag
+        city,              # 8 city
+        country,           # 9 country
+        lat,               # 10 latitude
+        lon                # 11 longitude
     ])
 
     return True

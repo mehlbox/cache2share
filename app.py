@@ -703,17 +703,22 @@ def handle_request_initial_data():
 
 @socketio.on('request_map_data')
 def handle_request_map_data():
-    """Send initial map data with geographic coordinates"""
-    rows = a.return_file_access_with_geo()
+    """Send initial map data from in-memory log to avoid hitting the DB."""
+    rows = a.return_file_access()
     connections = []
     for row in rows:
-        if row[8] and row[9]:  # lat and lon exist
+        # lat/lon are appended at indexes 10/11 in analytics.log_file_access
+        lat = row[10] if len(row) > 10 else None
+        lon = row[11] if len(row) > 11 else None
+        city = row[8] if len(row) > 8 else None
+        country = row[9] if len(row) > 9 else None
+        if lat and lon:
             connections.append({
                 'timestamp': row[0],
-                'city': row[4],
-                'country': row[5],
-                'lat': row[8],
-                'lon': row[9]
+                'city': city,
+                'country': country,
+                'lat': lat,
+                'lon': lon
             })
     emit('map_initial_data', {'connections': connections})
 
