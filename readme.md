@@ -9,6 +9,13 @@ This is a self-hosted media sharing and indexing platform designed for secure an
   - **Primary Folders (Secret Links):** Centralized configuration with full admin control. Suitable for public events.
   - **Subfolders (Token Links):** Can be shared ad hoc, without central admin access. Ideal for limited-audience events.
 
+- **News/Messages System**  
+  - Blog-style news cards with date/time stamps
+  - Admin interface for creating, editing, and deleting messages
+  - Markdown support for rich content formatting
+  - Separate tab for browsing files and viewing messages
+  - Chronological display (newest first)
+
 - **Transcription and Search**  
   - Local transcription of audio files
   - Full-text search through transcripts
@@ -138,6 +145,22 @@ docker compose up -d
 ### 5. Admin Access
 
 To unlock administrative controls on your device, use the dedicated admin access link.
+
+### 6. Managing Messages/News
+
+The application includes a news/messages system that allows admins to post announcements and updates:
+
+- **Viewing Messages**: All users can view messages by clicking the "Nachrichten" tab in the main interface
+- **Adding Messages**: Admins can click "Nachricht hinzufügen" to create a new message
+- **Editing Messages**: Click the "Bearbeiten" button on any message card
+- **Deleting Messages**: Click the "Löschen" button to remove a message
+
+Messages are stored in `messages.json` and support:
+- **Markdown formatting** for rich content (headings, lists, links, code blocks, etc.)
+- **Date/time stamps** for chronological organization
+- **Blog-style display** with newest messages first
+
+To pre-populate messages, you can manually edit `messages.json` or copy from `example_config_files/messages.json` as a template.
 
 ## Contribution
 

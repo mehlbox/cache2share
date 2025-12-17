@@ -24,6 +24,7 @@ from pathlib import Path
 import re
 import qrcode
 import base64
+import json
 import search
 import auth
 import analytics as a
@@ -65,6 +66,80 @@ app.add_url_rule('/admin/folder_secret_config_editor/action', view_func=auth.req
 app.add_url_rule('/admin/search_db_analyzer', view_func=auth.require_admin(sdb.search_db_analyzer))
 app.add_url_rule('/admin/search_db_analyzer/query', view_func=auth.require_admin(sdb.search_db_query), methods=['POST'])
 app.add_url_rule('/admin/search_db_analyzer/folders', view_func=auth.require_admin(sdb.search_db_folders))
+
+# Messages/News routes
+MESSAGES_FILENAME = 'messages.json'
+
+def load_messages():
+    """Load messages from JSON file."""
+    try:
+        with open(MESSAGES_FILENAME, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+
+def save_messages(messages):
+    """Save messages to JSON file."""
+    with open(MESSAGES_FILENAME, 'w', encoding='utf-8') as f:
+        json.dump(messages, f, ensure_ascii=False, indent=2)
+
+@app.route('/api/messages', methods=['GET'])
+@auth.require_secret
+def get_messages():
+    """Get all messages."""
+    messages = load_messages()
+    # Sort by datetime descending (newest first)
+    messages.sort(key=lambda x: x.get('datetime', ''), reverse=True)
+    return jsonify(messages)
+
+@app.route('/api/messages', methods=['POST'])
+@auth.require_admin
+def create_message():
+    """Create a new message."""
+    data = request.get_json()
+    messages = load_messages()
+    
+    # Generate new ID
+    new_id = max([m.get('id', 0) for m in messages], default=0) + 1
+    
+    new_message = {
+        'id': new_id,
+        'title': data.get('title', ''),
+        'content': data.get('content', ''),
+        'datetime': data.get('datetime', datetime.now().isoformat())
+    }
+    
+    messages.append(new_message)
+    save_messages(messages)
+    
+    return jsonify(new_message), 201
+
+@app.route('/api/messages/<int:message_id>', methods=['PUT'])
+@auth.require_admin
+def update_message(message_id):
+    """Update an existing message."""
+    data = request.get_json()
+    messages = load_messages()
+    
+    for message in messages:
+        if message['id'] == message_id:
+            message['title'] = data.get('title', message['title'])
+            message['content'] = data.get('content', message['content'])
+            message['datetime'] = data.get('datetime', message['datetime'])
+            save_messages(messages)
+            return jsonify(message)
+    
+    return jsonify({'error': 'Message not found'}), 404
+
+@app.route('/api/messages/<int:message_id>', methods=['DELETE'])
+@auth.require_admin
+def delete_message(message_id):
+    """Delete a message."""
+    messages = load_messages()
+    messages = [m for m in messages if m['id'] != message_id]
+    save_messages(messages)
+    
+    return jsonify({'success': True})
 
 # Grab the HOST_RULE environment variable
 host_rule = os.getenv("HOST_RULE", "")

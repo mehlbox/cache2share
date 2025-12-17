@@ -116,7 +116,7 @@ function renderContent(data) {
         if (data.breadcrumbs.length === 1 && data.toplist_enabled) {
           contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="toplist">🔥 oft angehört</a></li>`;
         }
-        console.log(data.folder_today, data.folder_yesterday);
+        
         data.directories.forEach(dir => {
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
             share_link = `<a href="#" class="create-share" data-url="${dir.path}">⚙️</a>`;
