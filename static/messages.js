@@ -258,9 +258,14 @@ function openMessageModal(messageId = null) {
       messageIdInput.value = message.id;
       titleInput.value = message.title;
       
-      // Format datetime for input
+      // Format datetime for input (convert to local time)
       const date = new Date(message.datetime);
-      const formattedDate = date.toISOString().slice(0, 16);
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      const hours = String(date.getHours()).padStart(2, '0');
+      const minutes = String(date.getMinutes()).padStart(2, '0');
+      const formattedDate = `${year}-${month}-${day}T${hours}:${minutes}`;
       datetimeInput.value = formattedDate;
       
       contentInput.value = message.content;
@@ -271,9 +276,14 @@ function openMessageModal(messageId = null) {
     messageIdInput.value = '';
     titleInput.value = '';
     
-    // Set current datetime
+    // Set current datetime (use local time)
     const now = new Date();
-    const formattedNow = now.toISOString().slice(0, 16);
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const hours = String(now.getHours()).padStart(2, '0');
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const formattedNow = `${year}-${month}-${day}T${hours}:${minutes}`;
     datetimeInput.value = formattedNow;
     
     contentInput.value = '';

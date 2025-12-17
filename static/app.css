@@ -528,6 +528,30 @@ footer {
   margin-bottom: 10px;
 }
 
+.message-content h1 {
+  font-size: 1.5rem;
+}
+
+.message-content h2 {
+  font-size: 1.3rem;
+}
+
+.message-content h3 {
+  font-size: 1.1rem;
+}
+
+.message-content h4 {
+  font-size: 1rem;
+}
+
+.message-content h5 {
+  font-size: 0.9rem;
+}
+
+.message-content h6 {
+  font-size: 0.85rem;
+}
+
 .message-content p {
   margin-bottom: 10px;
 }

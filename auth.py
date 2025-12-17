@@ -103,17 +103,17 @@ def require_secret(f):
 
         # 4) Re-check validity of each secret and token to also catch previous ones
         #    If a secret is no longer valid (or not in config), remove it.
-        for secret_in_session in session['valid_secrets'][:]:
+        for secret_in_session in session.get('valid_secrets', [])[:]:
             # Find the current config item with matching secret
             config_item = next(
                 (c for c in folder_config if c['secret'] == secret_in_session),
                 None
             )
-            # If the config item doesn’t exist or is invalid, remove secret
+            # If the config item doesn't exist or is invalid, remove secret
             if config_item is None or not is_valid_secret(config_item, secret_in_session):
                 session['valid_secrets'].remove(secret_in_session)
 
-        for token_in_session in session['valid_tokens'][:]:
+        for token_in_session in session.get('valid_tokens', [])[:]:
             if not is_valid_token(token_in_session):
                 session['valid_tokens'].remove(token_in_session)
 
@@ -130,7 +130,6 @@ def require_secret(f):
                 session['admin'] = False
 
         # 5) Build session['folders'] fresh from the valid secrets
-        # If admin, grant access to ALL folders
         session['folders'] = {}
         
         if is_admin():
@@ -139,7 +138,7 @@ def require_secret(f):
                 for folder_info in config_item['folders']:
                     session['folders'][folder_info['foldername']] = folder_info['folderpath']
         else:
-            # Normal users only get folders from their valid secrets/tokens
+            # Normal users only get folders from their valid secrets
             for secret_in_session in session.get('valid_secrets', []):
                 config_item = next(
                     (c for c in folder_config if c['secret'] == secret_in_session),
@@ -149,10 +148,21 @@ def require_secret(f):
                     for folder_info in config_item['folders']:
                         session['folders'][folder_info['foldername']] = folder_info['folderpath']
 
-            for token_in_session in session.get('valid_tokens', []):
+        # Add token folders for both admin and regular users
+        for token_in_session in session.get('valid_tokens', []):
+            try:
                 token_item = decode_token(token_in_session)
-                for folder_info in token_item['folders']:
+                print(f"DEBUG: Decoded token: {token_item}")
+                for folder_info in token_item.get('folders', []):
+                    print(f"DEBUG: Adding folder '{folder_info['foldername']}' -> '{folder_info['folderpath']}'")
                     session['folders'][folder_info['foldername']] = folder_info['folderpath']
+            except Exception as e:
+                print(f"ERROR: Failed to process token: {e}")
+        
+        # Mark session as modified to ensure it's saved
+        session.modified = True
+        print(f"DEBUG: Final session['folders'] keys: {list(session['folders'].keys())}")
+        print(f"DEBUG: session['valid_tokens']: {session.get('valid_tokens', [])}")
 
         # 6) If we have folders, proceed; otherwise show index
         if session['folders']:
@@ -161,14 +171,16 @@ def require_secret(f):
             if 'device_id' not in session:
                 session['device_id'] = os.urandom(32).hex()
 
-            # AUTO-JUMP FOR TOKENS
-            try:
-                if args_token and is_valid_token(args_token):
-                    token_item = decode_token(args_token)
-                    target_foldername = token_item['folders'][0]['foldername']
-                    return redirect(f"path/{target_foldername}")
-            except Exception as e:
-                print(f"Error during auto-jump: {e}")
+            # AUTO-JUMP FOR TOKENS - Disabled for now to debug
+            # try:
+            #     if args_token and is_valid_token(args_token):
+            #         token_item = decode_token(args_token)
+            #         target_foldername = token_item['folders'][0]['foldername']
+            #         # Mark session as modified to ensure it's saved before redirect
+            #         session.modified = True
+            #         return redirect(f"/path/{target_foldername}")
+            # except Exception as e:
+            #     print(f"Error during auto-jump: {e}")
 
             return f(*args, **kwargs)
         else:

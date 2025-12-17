@@ -900,11 +900,23 @@ def handle_request_map_data():
 @auth.require_secret
 def index(path):
     app_config = auth.return_app_config()
+    
+    # Generate dynamic Open Graph meta tags for Telegram preview
+    og_title = app_config.get('TITLE_LONG', 'Default Title')
+    og_description = "... uns aber, die wir gerettet werden, ist es eine Gotteskraft."
+    
+    # If secret or token is provided, show folder names in description
+    folder_names = list(session['folders'].keys())
+    if folder_names:
+        folder_list = ", ".join(folder_names)
+        og_description = folder_list
 
     return render_template("app.html",
-                           search_folders = list(session['folders'].keys()),
+                           search_folders = folder_names,
                             title_short=app_config.get('TITLE_SHORT', 'Default Title'),
                             title_long=app_config.get('TITLE_LONG' , 'Default Title'),
+                            og_title=og_title,
+                            og_description=og_description,
                             admin_enabled=auth.is_admin()
                            )
 
