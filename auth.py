@@ -117,22 +117,7 @@ def require_secret(f):
             if not is_valid_token(token_in_session):
                 session['valid_tokens'].remove(token_in_session)
 
-        # 5) Build session['folders'] fresh from the valid secrets
-        session['folders'] = {}
-        for secret_in_session in session.get('valid_secrets', []):
-            config_item = next(
-                (c for c in folder_config if c['secret'] == secret_in_session),
-                None
-            )
-            if config_item:
-                for folder_info in config_item['folders']:
-                    session['folders'][folder_info['foldername']] = folder_info['folderpath']
-
-        for token_in_session in session.get('valid_tokens', []):
-            token_item = decode_token(token_in_session)
-            for folder_info in token_item['folders']:
-                session['folders'][folder_info['foldername']] = folder_info['folderpath']
-
+        # Check for admin access first
         args_admin = request.args.get('admin', None)
         config_admin = app_config.get('ADMIN_KEY', None)
         
@@ -143,6 +128,31 @@ def require_secret(f):
             else:
                 print(f"Admin access denied with key: {args_admin}")
                 session['admin'] = False
+
+        # 5) Build session['folders'] fresh from the valid secrets
+        # If admin, grant access to ALL folders
+        session['folders'] = {}
+        
+        if is_admin():
+            # Admin gets access to all folders in the config
+            for config_item in folder_config:
+                for folder_info in config_item['folders']:
+                    session['folders'][folder_info['foldername']] = folder_info['folderpath']
+        else:
+            # Normal users only get folders from their valid secrets/tokens
+            for secret_in_session in session.get('valid_secrets', []):
+                config_item = next(
+                    (c for c in folder_config if c['secret'] == secret_in_session),
+                    None
+                )
+                if config_item:
+                    for folder_info in config_item['folders']:
+                        session['folders'][folder_info['foldername']] = folder_info['folderpath']
+
+            for token_in_session in session.get('valid_tokens', []):
+                token_item = decode_token(token_in_session)
+                for folder_info in token_item['folders']:
+                    session['folders'][folder_info['foldername']] = folder_info['folderpath']
 
         # 6) If we have folders, proceed; otherwise show index
         if session['folders']:
