@@ -681,6 +681,33 @@ footer {
   border-color: #4da3ff;
 }
 
+.calendar-day-sunday,
+.calendar-day-holiday {
+  background: #fff7f7;
+}
+
+.calendar-day-today.calendar-day-sunday,
+.calendar-day-today.calendar-day-holiday {
+  background: linear-gradient(135deg, #f7fbff 0%, #f7fbff 60%, #fff2f2 100%);
+}
+
+.calendar-day-sunday .calendar-day-header,
+.calendar-day-holiday .calendar-day-header {
+  color: #b93838;
+}
+
+.calendar-holiday-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffe3e3;
+  color: #b93838;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .calendar-day:last-child {
   border-bottom: none;
 }
