@@ -24,15 +24,7 @@
       </div>
     </div>
 
-    <div class="calendar-weekday-header">
-      <div>Mo</div>
-      <div>Di</div>
-      <div>Mi</div>
-      <div>Do</div>
-      <div>Fr</div>
-      <div>Sa</div>
-      <div>So</div>
-    </div>
+    <div class="calendar-weekday-header"></div>
 
     <div id="calendar-days" class="calendar-grid">
       <!-- Populated via inline script below -->
@@ -157,16 +149,38 @@
     return holidays.get(toLocalISO(date)) || '';
   }
 
+  function isDesktopView() {
+    return window.matchMedia && window.matchMedia('(min-width: 992px)').matches;
+  }
+
   function getCalendarRange() {
     const weeks = window._calendarIsAdmin ? 12 : 4;
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    // shift back to Monday (0 = Sunday)
-    const diffToMonday = (start.getDay() + 6) % 7;
-    start.setDate(start.getDate() - diffToMonday);
+
+    if (isDesktopView()) {
+      // shift back to Monday (0 = Sunday)
+      const diffToMonday = (start.getDay() + 6) % 7;
+      start.setDate(start.getDate() - diffToMonday);
+    }
+
     const end = new Date(start);
     end.setDate(end.getDate() + (weeks * 7) - 1);
     return { start, end };
+  }
+
+  function renderWeekdayHeader(startDate) {
+    const header = document.querySelector('.calendar-weekday-header');
+    if (!header) return;
+    header.innerHTML = '';
+    const formatDayShort = new Intl.DateTimeFormat('de-DE', { weekday: 'short' });
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(startDate);
+      d.setDate(startDate.getDate() + i);
+      const div = document.createElement('div');
+      div.textContent = formatDayShort.format(d);
+      header.appendChild(div);
+    }
   }
 
   (function renderInitialCalendarRange() {
@@ -181,6 +195,8 @@
     const formatDayName = new Intl.DateTimeFormat('de-DE', { weekday: 'long' });
     const formatDate = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const { start, end } = getCalendarRange();
+    const todayIso = toLocalISO(new Date());
+    renderWeekdayHeader(start);
     const dayCount = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
 
     for (let i = 0; i < dayCount; i++) {
@@ -202,6 +218,9 @@
       }
       if (holidayName) {
         dayBlock.classList.add('calendar-day-holiday');
+      }
+      if (isDesktopView() && isoDate < todayIso) {
+        dayBlock.classList.add('calendar-day-hidden');
       }
 
       dayBlock.innerHTML = `

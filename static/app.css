@@ -656,7 +656,7 @@ footer {
   border: 1px solid #ddd;
   border-top: 0;
   border-radius: 0 0 6px 6px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .calendar-weekday-header {
@@ -712,6 +712,11 @@ footer {
   border-bottom: none;
 }
 
+.calendar-day-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 @media (min-width: 992px) {
   .calendar-grid {
     grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -727,7 +732,12 @@ footer {
     border: 1px solid #ddd;
     border-bottom: 0;
     border-radius: 8px 8px 0 0;
-    overflow: hidden;
+    overflow: visible;
+    position: sticky;
+    top: 70px;
+    z-index: 900;
+    background: var(--card-background, #fff);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
   }
 
   .calendar-day {
