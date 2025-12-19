@@ -667,11 +667,18 @@ footer {
   background: var(--card-background, #fff);
   border-bottom: 1px solid #ddd;
   padding: 8px 10px 4px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .calendar-day-today {
-  border: 2px solid #4da3ff;
-  padding: 6px 8px 2px;
+  background: #f7fbff;
+  box-shadow: inset 0 0 0 2px #4da3ff;
+  border-color: #4da3ff;
 }
 
 .calendar-day:last-child {
@@ -749,15 +756,18 @@ footer {
   vertical-align: middle;
 }
 
+.calendar-table-wrapper {
+  width: 100%;
+}
+
 @media (min-width: 992px) {
   .calendar-table-wrapper {
     box-sizing: border-box;
-    margin-left: -12px;
-    margin-right: -12px;
+    margin: 0;
     max-height: 400px;
     overflow-y: auto;
     overflow-x: auto;
-    padding: 0 12px;
+    padding: 0;
   }
 }
 
