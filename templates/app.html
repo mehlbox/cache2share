@@ -61,12 +61,14 @@
     </div>
     {% endif %}
     
+    {% if features %}
     <!-- Tab Navigation -->
     <nav class="main-tabs">
-      <button class="tab-button active" data-tab="browse">Audio/Photo</button>
-      <button class="tab-button" data-tab="messages">Nachrichten</button>
-      <button class="tab-button" data-tab="calendar">Kalender</button>
+      {% if "files"    in features %}<button class="tab-button active" data-tab="browse">Audio/Photo</button>{% endif %}
+      {% if "messages" in features %}<button class="tab-button" data-tab="messages">Nachrichten</button>{% endif %}
+      {% if "calendar" in features %}<button class="tab-button" data-tab="calendar">Kalender</button>{% endif %}
     </nav>
+    {% endif %}
     
     <!-- Browse Section -->
     <main id="browse-section" class="tab-content active">

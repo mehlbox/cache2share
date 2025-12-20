@@ -1197,6 +1197,7 @@ def index(path):
                            search_folders = folder_names,
                             title_short=app_config.get('TITLE_SHORT', 'Default Title'),
                             title_long=app_config.get('TITLE_LONG' , 'Default Title'),
+                            features=app_config.get('FEATURES', None),
                             og_title=og_title,
                             og_description=og_description,
                             admin_enabled=auth.is_admin()
