@@ -197,7 +197,7 @@ class SimpleAudioPlayer {
         navigator.mediaSession.metadata = new MediaMetadata({
           title : file.replace(/\.[^/.]+$/, ''),
           artist: parts.pop(),
-          artwork: [{ src:'/icons/logo-192x192.png', sizes:'192x192', type:'image/png' }]
+          artwork: [{ src:'/icon/logo-192x192.png', sizes:'192x192', type:'image/png' }]
         });
       }
     } catch (err) {
@@ -265,5 +265,4 @@ class SimpleAudioPlayer {
 
 // Initialize instance
 const player = new SimpleAudioPlayer();
-
 

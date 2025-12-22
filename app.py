@@ -614,13 +614,14 @@ def human_readable_size(num_bytes):
         num /= 1024
 
 @app.route('/icon/<string:size>.png')
+@app.route('/icons/<string:size>.png')  # legacy path
 def serve_resized_icon(size):
     cached_image_bytes = get_cached_image(size)
     response = send_file(
         io.BytesIO(cached_image_bytes),
         mimetype='image/png'
     )
-    response.headers['Cache-Control'] = 'public, max-age=86400'
+    response.headers['Cache-Control'] = 'public, max-age=86400, immutable'
     return response
 
 @app.route('/custom_logo/<string:filename>.png')
