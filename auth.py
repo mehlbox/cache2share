@@ -152,17 +152,17 @@ def require_secret(f):
         for token_in_session in session.get('valid_tokens', []):
             try:
                 token_item = decode_token(token_in_session)
-                print(f"DEBUG: Decoded token: {token_item}")
+                # print(f"DEBUG: Decoded token: {token_item}")
                 for folder_info in token_item.get('folders', []):
-                    print(f"DEBUG: Adding folder '{folder_info['foldername']}' -> '{folder_info['folderpath']}'")
+                    # print(f"DEBUG: Adding folder '{folder_info['foldername']}' -> '{folder_info['folderpath']}'")
                     session['folders'][folder_info['foldername']] = folder_info['folderpath']
             except Exception as e:
                 print(f"ERROR: Failed to process token: {e}")
         
         # Mark session as modified to ensure it's saved
         session.modified = True
-        print(f"DEBUG: Final session['folders'] keys: {list(session['folders'].keys())}")
-        print(f"DEBUG: session['valid_tokens']: {session.get('valid_tokens', [])}")
+        # print(f"DEBUG: Final session['folders'] keys: {list(session['folders'].keys())}")
+        # print(f"DEBUG: session['valid_tokens']: {session.get('valid_tokens', [])}")
 
         # 6) If we have folders, proceed; otherwise show index
         if session['folders']:

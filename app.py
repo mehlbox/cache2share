@@ -766,6 +766,9 @@ def serve_file(subpath):
     if not os.path.isfile(full_path):
         app.logger.error(f"File not found: {full_path}")
         return "File not found", 404
+    
+    filesize = os.path.getsize(full_path)
+    filename = os.path.basename(full_path)
 
     # 2) Prep request info
     mime, _ = mimetypes.guess_type(full_path)
@@ -871,7 +874,12 @@ def serve_file(subpath):
         cache_key = hashlib.md5(subpath.encode('utf-8')).hexdigest()
         cache_dir = os.path.join(cache.directory, cache_key[:2])
         os.makedirs(cache_dir, exist_ok=True)
-        cache_file_path = os.path.join(cache_dir, f"{cache_key}.tmp")
+        fd, cache_file_path = tempfile.mkstemp(
+            prefix=f"{cache_key}_",
+            suffix=".tmp",
+            dir=cache_dir
+        )
+        os.close(fd)
         
         # Start copying to our cache file in chunks
         def copy_to_cache_chunked():
@@ -886,6 +894,11 @@ def serve_file(subpath):
                 
                 # Once complete, register with diskcache for proper management
                 try:
+                    if subpath in cache:
+                        if os.path.exists(cache_file_path):
+                            os.remove(cache_file_path)
+                        app.logger.info(f"Cache already populated for {subpath}, skipped duplicate registration")
+                        return
                     with open(cache_file_path, 'rb') as f:
                         cache.set(subpath, f, read=True)
                     # Remove our temp file since diskcache now has it
@@ -924,9 +937,6 @@ def serve_file(subpath):
             abort(503, description="Service temporarily unavailable - cache initialization failed")
 
     # 6) Build response for non-image
-    filesize = os.path.getsize(full_path)
-    filename = os.path.basename(full_path)
-    
     if as_attachment:
         download_name = filename
         mimetype = 'application/octet-stream'
@@ -952,7 +962,10 @@ def serve_file(subpath):
                         # No data available yet, wait a bit
                         time.sleep(0.1)
         
-        response = make_response(generate())
+        if request.method == 'HEAD':
+            response = make_response('', 200)
+        else:
+            response = make_response(generate())
         response.headers['Content-Type'] = mimetype
         response.headers['Content-Length'] = str(filesize)
         response.headers['Accept-Ranges'] = 'bytes'
@@ -978,6 +991,9 @@ def serve_file(subpath):
             response.headers['Content-Disposition'] = 'inline'
 
     response.headers['Cache-Control'] = 'public, max-age=86400'
+    
+    if request.method == 'HEAD':
+        response.set_data(b'')
 
     # 7) Logging
     if do_log:
