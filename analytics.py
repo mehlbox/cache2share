@@ -114,10 +114,13 @@ def parse_timestamp(ts_str):
         # If it's some other ValueError, re-raise it.
         raise
 
-def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached):
+def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached, method="GET"):
     """Insert a file access record into the database and prune entries older than 10 minutes,
-    and track today’s files separately in folder_today."""
+    and track today’s files separately in folder_today. HTTP method is *not* persisted to the
+    database; it is kept only in the in-memory buffer to distinguish HEAD vs GET for the
+    recent-logs feed."""
     global file_access_temp, folder_today, folder_yesterday
+    http_method = (method or "GET").upper()
 
     # Create a timezone-aware timestamp
     now = datetime.now(timezone.utc).astimezone()
@@ -192,6 +195,7 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
 
     # Finally, insert the new access at the top of the temp log
     # Keep existing columns stable; append raw geo data for map use.
+    # Keep method only in memory for the 10-minute feed (DB remains untouched by method).
     file_access_temp.insert(0, [
         iso_ts,            # 0 timestamp
         rel_path,          # 1 path
@@ -204,7 +208,8 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
         city,              # 8 city
         country,           # 9 country
         lat,               # 10 latitude
-        lon                # 11 longitude
+        lon,               # 11 longitude
+        http_method        # 12 http method (in-memory only)
     ])
 
     return True
@@ -263,6 +268,25 @@ def return_file_access():
             ".ogg", ".wma", ".aiff", ".alac", ".opus"
         ))
 
+    def is_get(entry):
+        """Allow only GET requests in the recent feed to avoid HEAD-prefetch noise."""
+        method_val = "GET"
+        if len(entry) > 12 and entry[12]:
+            method_val = str(entry[12]).upper()
+        return method_val != "HEAD"
+
+    def has_bytes(entry):
+        """Ignore zero-byte requests (e.g., Apple prefetches asking for 0 bytes)."""
+        try:
+            size_val = entry[2]
+            if size_val is None:
+                return False
+            # handle str or numeric
+            size_num = float(size_val)
+            return size_num > 0
+        except Exception:
+            return False
+
     if not file_access_temp:
         return []
 
@@ -273,8 +297,11 @@ def return_file_access():
         entry for entry in file_access_temp
         if datetime.fromisoformat(entry[0]) >= cutoff_time
     ]
-    # Only expose audio file accesses to the UI
-    return [entry for entry in file_access_temp if is_audio(entry)]
+    audio_entries = [
+        entry for entry in file_access_temp
+        if is_audio(entry) and is_get(entry) and has_bytes(entry)
+    ]
+    return audio_entries
 
 
 def return_file_access_with_geo():

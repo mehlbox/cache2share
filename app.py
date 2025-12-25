@@ -781,12 +781,36 @@ def serve_file(subpath):
     is_audio_get     = mime.startswith('audio/') and request.method == 'GET'
     ip_address = request.remote_addr
     user_agent = request.headers.get('User-Agent')
+    range_header = request.headers.get('Range', '')
+
+    def is_range_prefetch(header, ua):
+        """
+        Detect tiny range requests (common Apple prefetch) so we can skip logging duplicates.
+        """
+        if not header:
+            return False
+        try:
+            if not header.lower().startswith('bytes='):
+                return False
+            range_spec = header.split('=', 1)[1]
+            start_str, end_str = range_spec.split('-', 1)
+            if not start_str.isdigit() or not end_str.isdigit():
+                return False
+            start = int(start_str)
+            end = int(end_str)
+            length = end - start + 1
+            if length <= 1024 and start == 0:
+                return True
+        except Exception:
+            return False
+        return False
 
     # Logging: log every client GET (cached or not), but skip CDN prefetches (X-Cache-Request)
-    # and HEAD probes to avoid double-counting.
+    # and HEAD probes to avoid double-counting. Also skip tiny range-prefetches (e.g., Apple).
     do_log = (
         not is_cache_request    # skip if upstream CDN asked us to cache
         and request.method != 'HEAD'
+        and not is_range_prefetch(range_header, user_agent)
     )
 
     # 3) Pick cache
@@ -869,7 +893,8 @@ def serve_file(subpath):
                 ip_address,
                 user_agent,
                 session['device_id'],
-                cached_hit
+                cached_hit,
+                request.method
             )
         return response
 
@@ -1023,7 +1048,8 @@ def serve_file(subpath):
             ip_address,
             user_agent,
             session['device_id'],
-            cached_hit
+            cached_hit,
+            request.method
         )
     return response
 
