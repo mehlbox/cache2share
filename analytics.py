@@ -249,19 +249,32 @@ def return_folder_yesterday():
 
 
 def return_file_access():
-    """Return recent file access logs from memory (the last 10 minutes)."""
+    """Return recent audio file access logs from memory (the last 10 minutes)."""
     global file_access_temp
-    if file_access_temp:
-        # Create a timezone-aware cutoff time
-        cutoff_time = datetime.now(timezone.utc).astimezone() - timedelta(minutes=10)
-        # Only keep entries with timestamps greater than or equal to cutoff_time
-        file_access_temp[:] = [
-            entry for entry in file_access_temp
-            if datetime.fromisoformat(entry[0]) >= cutoff_time
-        ]
-        return file_access_temp
-    else:
+
+    def is_audio(entry):
+        """Check whether a log entry references an audio file."""
+        mime_val = (entry[3] or "").lower()
+        if mime_val.startswith("audio/"):
+            return True
+        path_val = (entry[1] or "").lower()
+        return path_val.endswith((
+            ".mp3", ".wav", ".flac", ".m4a", ".aac",
+            ".ogg", ".wma", ".aiff", ".alac", ".opus"
+        ))
+
+    if not file_access_temp:
         return []
+
+    # Create a timezone-aware cutoff time
+    cutoff_time = datetime.now(timezone.utc).astimezone() - timedelta(minutes=10)
+    # Only keep entries with timestamps greater than or equal to cutoff_time
+    file_access_temp[:] = [
+        entry for entry in file_access_temp
+        if datetime.fromisoformat(entry[0]) >= cutoff_time
+    ]
+    # Only expose audio file accesses to the UI
+    return [entry for entry in file_access_temp if is_audio(entry)]
 
 
 def return_file_access_with_geo():
