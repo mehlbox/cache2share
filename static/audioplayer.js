@@ -168,7 +168,11 @@ class SimpleAudioPlayer {
     document.body.removeChild(a);
   }
 
-  async loadTrack(relUrl) {
+  async loadTrack(relUrl, reqId) {
+    this.currentRelUrl = relUrl;
+    const requestId = reqId || (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2)));
+    const urlWithReq = `/media/${relUrl}${relUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(requestId)}`;
+
     this.audio.pause();
     this.container.style.display = 'block';
     this.nowInfo.textContent = 'Loading…';
@@ -177,13 +181,13 @@ class SimpleAudioPlayer {
     this.abortCtrl = new AbortController();
 
     try {
-      const head = await fetch(`/media/${relUrl}`, {
+      const head = await fetch(urlWithReq, {
         method: 'HEAD',
         signal: this.abortCtrl.signal
       });
       if (!head.ok) throw new Error(`Status ${head.status}`);
 
-      this.audio.src = `/media/${relUrl}`;
+      this.audio.src = urlWithReq;
       await this.audio.play();
 
       // Full breadcrumb
@@ -265,4 +269,3 @@ class SimpleAudioPlayer {
 
 // Initialize instance
 const player = new SimpleAudioPlayer();
-

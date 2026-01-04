@@ -263,6 +263,9 @@ function preload_audio() {
   }
 }
 
+const TRACK_CLICK_DEBOUNCE_MS = 3000;
+let lastTrackClick = { url: null, ts: 0 };
+
 // Attach event listeners for directory, breadcrumb, file, and transcript links.
 function attachEventListeners() {
   // Directory link clicks.
@@ -295,20 +298,33 @@ document.querySelectorAll('.play-file').forEach(link => {
     event.preventDefault();
 
     const { fileType, url: relUrl, index } = this.dataset;
-    
-    // Remove the class from all file items.
-    document.querySelectorAll('.file-item').forEach(item => {
-      item.classList.remove('currently-playing');
-    });
+    const now = Date.now();
 
     if (fileType === 'music') {
+      // If this is the same track already loaded, ignore to avoid extra GETs and unselects.
+      if (player.currentRelUrl === relUrl) {
+        return;
+      }
+
+      // Remove the class from all file items.
+      document.querySelectorAll('.file-item').forEach(item => {
+        item.classList.remove('currently-playing');
+      });
+
+      // Debounce repeated clicks on the same track to avoid extra GETs.
+      if (lastTrackClick.url === relUrl && now - lastTrackClick.ts < TRACK_CLICK_DEBOUNCE_MS) {
+        return;
+      }
+      lastTrackClick = { url: relUrl, ts: now };
+
       // Update the current music index.
       currentMusicIndex = index !== undefined ? parseInt(index) : -1;
       
       // Mark the clicked item as currently playing.
       this.closest('.file-item').classList.add('currently-playing');
 
-      player.loadTrack(relUrl);
+      const reqId = crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2));
+      player.loadTrack(relUrl, reqId);
 
       // Delay preloading to avoid blocking playback.
       setTimeout(preload_audio, 1000);
@@ -318,7 +334,9 @@ document.querySelectorAll('.play-file').forEach(link => {
       openGalleryModal(relUrl);
     } else {
       // serve like a download
-      window.location.href = `/media/${relUrl}`;
+      const reqId = crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2));
+      const urlWithReq = `/media/${relUrl}${relUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(reqId)}`;
+      window.location.href = urlWithReq;
     }
   });
 });

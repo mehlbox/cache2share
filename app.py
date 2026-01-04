@@ -35,6 +35,7 @@ import helperfunctions as hf
 import search_db_analyzer as sdb
 import fnmatch
 import openpyxl
+from collections import OrderedDict
 
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
@@ -43,6 +44,27 @@ cache_audio = diskcache.Cache('./filecache_audio', size_limit= app_config['filec
 cache_image = diskcache.Cache('./filecache_image', size_limit= app_config['filecache_size_limit_image'] * 1024**3)
 cache_video = diskcache.Cache('./filecache_video', size_limit= app_config['filecache_size_limit_video'] * 1024**3)
 cache_other = diskcache.Cache('./filecache_other', size_limit= app_config['filecache_size_limit_other'] * 1024**3)
+
+_logged_request_ids = OrderedDict()
+_logged_request_ids_lock = threading.Lock()
+_LOGGED_REQUEST_IDS_MAX = 2048
+
+
+def _is_duplicate_request(req_id: str) -> bool:
+    if not req_id:
+        return False
+    with _logged_request_ids_lock:
+        return req_id in _logged_request_ids
+
+
+def _mark_request_logged(req_id: str):
+    if not req_id:
+        return
+    with _logged_request_ids_lock:
+        _logged_request_ids[req_id] = None
+        _logged_request_ids.move_to_end(req_id)
+        if len(_logged_request_ids) > _LOGGED_REQUEST_IDS_MAX:
+            _logged_request_ids.popitem(last=False)
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
@@ -782,6 +804,7 @@ def serve_file(subpath):
     ip_address = request.remote_addr
     user_agent = request.headers.get('User-Agent')
     range_header = request.headers.get('Range', '')
+    req_id = request.args.get('req') or request.headers.get('X-Request-Id')
 
     def is_range_prefetch(header, ua):
         """
@@ -886,16 +909,18 @@ def serve_file(subpath):
         response.headers['Cache-Control'] = 'public, max-age=86400'
 
         if do_log and not small:
-            a.log_file_access(
-                cache_key,
-                os.path.getsize(file_path),
-                mime,
-                ip_address,
-                user_agent,
-                session['device_id'],
-                cached_hit,
-                request.method
-            )
+            if not _is_duplicate_request(req_id):
+                a.log_file_access(
+                    cache_key,
+                    os.path.getsize(file_path),
+                    mime,
+                    ip_address,
+                    user_agent,
+                    session['device_id'],
+                    cached_hit,
+                    request.method
+                )
+                _mark_request_logged(req_id)
         return response
 
     # 5) Non-image branch: check if cached, otherwise create partial cache file
@@ -1041,16 +1066,18 @@ def serve_file(subpath):
 
     # 7) Logging
     if do_log:
-        a.log_file_access(
-            subpath,
-            filesize,
-            mime,
-            ip_address,
-            user_agent,
-            session['device_id'],
-            cached_hit,
-            request.method
-        )
+        if not _is_duplicate_request(req_id):
+            a.log_file_access(
+                subpath,
+                filesize,
+                mime,
+                ip_address,
+                user_agent,
+                session['device_id'],
+                cached_hit,
+                request.method
+            )
+            _mark_request_logged(req_id)
     return response
 
 
