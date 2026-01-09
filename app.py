@@ -542,8 +542,13 @@ def list_directory_contents(directory, subpath):
     music_exts = ('.mp3',)
     image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
     
-    blocked_filenames = ['Thumbs.db', '*.mrk']
-    
+    blocked_filenames = [
+        'Thumbs.db',
+        '*.mrk',
+        '*.arw', '*.cr2', '*.lrf'
+    ]
+
+
     try:
         with os.scandir(directory) as it:
             # Sorting by name if required.
