@@ -73,6 +73,41 @@ function encodeSubpath(subpath) {
 // Global variable for gallery images (updated from current folder)
 let currentGalleryImages = [];
 
+// Fallback thumbnail (camera icon) when thumbnail generation is unavailable
+const thumbnailFallbackData = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+    <rect width="100%" height="100%" fill="#e5e5e5"/>
+    <g fill="#333" stroke="#333" stroke-width="4">
+      <rect x="100" y="60" width="120" height="80" rx="10" ry="10" fill="none"/>
+      <rect x="125" y="40" width="30" height="20" rx="4" ry="4" fill="#333" stroke="none"/>
+      <circle cx="160" cy="100" r="24" fill="none"/>
+      <circle cx="160" cy="100" r="10" fill="#333" stroke="none"/>
+      <circle cx="205" cy="75" r="5" fill="#333" stroke="none"/>
+    </g>
+  </svg>`
+);
+
+function handleThumbnailError(imgEl) {
+  imgEl.onerror = null; // Prevent infinite loop
+  imgEl.src = thumbnailFallbackData;
+  imgEl.classList.add('thumbnail-fallback');
+  const item = imgEl.closest('.image-item');
+  if (item) {
+    item.classList.add('loaded');
+  }
+}
+
+function handleThumbnailLoad(imgEl) {
+  // Some servers return 204 for missing thumbs, which triggers load with zero dimensions
+  if (!imgEl.naturalWidth || !imgEl.naturalHeight) {
+    handleThumbnailError(imgEl);
+    return;
+  }
+  const item = imgEl.closest('.image-item');
+  if (item) {
+    item.classList.add('loaded');
+  }
+}
 
 function paintFile() {
   // Highlight the currently playing file
@@ -125,7 +160,8 @@ function renderContent(data) {
               data-thumb-url="/media/${thumbUrl}"
               data-full-url="/media/${file.path}"
               class="thumbnail"
-              onload="this.closest('.image-item').classList.add('loaded')"
+              onload="handleThumbnailLoad(this)"
+              onerror="handleThumbnailError(this)"
             />
           </a>
           <span class="file-name">${file.name}</span>
@@ -218,7 +254,8 @@ function renderContent(data) {
                 data-thumb-url="/media/${thumbUrl}"
                 data-full-url="/media/${file.path}"
                 class="thumbnail"
-                onload="this.closest('.image-item').classList.add('loaded')"
+                onload="handleThumbnailLoad(this)"
+                onerror="handleThumbnailError(this)"
               />
             </a>
             <span class="file-name">${file.name}</span>

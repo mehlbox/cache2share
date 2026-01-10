@@ -244,9 +244,13 @@
   <!-- Gallery Modal for Images -->
   <div id="gallery-modal" style="display: none;">
     <button id="gallery-close">x</button>
+    <button id="gallery-info" aria-expanded="false" aria-controls="gallery-exif">i</button>
     <img id="gallery-modal-content" src="" />
     <button class="gallery-nav gallery-prev">‹</button>
     <button class="gallery-nav gallery-next">›</button>
+    <button id="gallery-play" aria-pressed="false">▶</button>
+    <div id="gallery-exif" aria-live="polite"></div>
+    <div id="gallery-filename" aria-live="polite"></div>
   </div>
   
   <div id="loader-container" style="display: none;">

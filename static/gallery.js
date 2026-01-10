@@ -3,11 +3,201 @@ let pinchZoomOccurred = false;
 let initialPinchDistance = null;
 let initialScale = 1;
 let currentScale = 1;
+let exifAbortController = null;
+let isGalleryLoading = false;
+let autoPlayTimer = null;
+let isAutoPlay = false;
+const AUTO_PLAY_INTERVAL_MS = 5000;
+let pendingAutoAdvance = false;
 
 // Assume that currentGalleryImages is already declared in app.js.
 // Only declare currentGalleryIndex if it isn't defined already.
 if (typeof currentGalleryIndex === "undefined") {
   var currentGalleryIndex = -1;
+}
+
+let currentExifRequestId = 0;
+
+function encodeGalleryPath(relUrl) {
+  if (!relUrl) {
+    return '';
+  }
+  return relUrl
+    .split('/')
+    .map(segment => encodeURIComponent(segment))
+    .join('/');
+}
+
+function escapeHtml(value) {
+  return String(value === undefined || value === null ? '' : value).replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[char]));
+}
+
+function renderExifData(exif) {
+  const exifPanel = document.getElementById('gallery-exif');
+  if (!exifPanel) {
+    return;
+  }
+
+  const entries = exif && Object.keys(exif).length > 0 ? exif : null;
+  if (!entries) {
+    exifPanel.innerHTML = '<div class="exif-row exif-placeholder">No EXIF data</div>';
+    return;
+  }
+
+  const importantKeys = [
+    'Model',
+    'Make',
+    'LensModel',
+    'DateTimeOriginal',
+    'ExposureTime',
+    'FNumber',
+    'ISOSpeedRatings',
+    'FocalLength',
+    'FocalLengthIn35mmFilm',
+    'ExposureBiasValue',
+    'WhiteBalance',
+    'Software'
+  ];
+  const rows = [];
+
+  importantKeys.forEach(key => {
+    const value = exif[key];
+    if (value !== undefined && value !== null && value !== '') {
+      rows.push([key, value]);
+    }
+  });
+
+  if (rows.length === 0) {
+    exifPanel.innerHTML = '<div class="exif-row exif-placeholder">No EXIF data</div>';
+    return;
+  }
+
+  exifPanel.innerHTML = rows.map(([key, value]) => {
+    const safeKey = escapeHtml(key);
+    const safeValue = escapeHtml(Array.isArray(value) ? value.join(', ') : value);
+    return `<div class="exif-row"><span class="exif-key">${safeKey}</span><span class="exif-value">${safeValue}</span></div>`;
+  }).join('');
+}
+
+function showExifPlaceholder(message) {
+  const exifPanel = document.getElementById('gallery-exif');
+  if (!exifPanel) {
+    return;
+  }
+  exifPanel.innerHTML = `<div class="exif-row exif-placeholder">${message}</div>`;
+}
+
+function loadExifData(relUrl) {
+  const exifPanel = document.getElementById('gallery-exif');
+  const infoButton = document.getElementById('gallery-info');
+  if (!exifPanel || !infoButton) {
+    return;
+  }
+
+  const requestId = ++currentExifRequestId;
+  if (exifAbortController) {
+    try {
+      exifAbortController.abort();
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  exifAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
+  infoButton.classList.add('loading');
+  showExifPlaceholder('Loading EXIF...');
+
+  fetch(`/media_exif/${encodeGalleryPath(relUrl)}`, exifAbortController ? { signal: exifAbortController.signal } : {})
+    .then(res => {
+      if (!res.ok) {
+        throw new Error('EXIF fetch failed');
+      }
+      return res.json();
+    })
+    .then(data => {
+      if (requestId !== currentExifRequestId) {
+        return;
+      }
+      infoButton.classList.remove('loading');
+      renderExifData((data && data.exif) || {});
+    })
+    .catch((err) => {
+      if (err && err.name === 'AbortError') {
+        return;
+      }
+      if (requestId !== currentExifRequestId) {
+        return;
+      }
+      infoButton.classList.remove('loading');
+      showExifPlaceholder('EXIF not available');
+    });
+}
+
+function toggleExifPanel() {
+  const exifPanel = document.getElementById('gallery-exif');
+  const infoButton = document.getElementById('gallery-info');
+  if (!exifPanel || !infoButton) {
+    return;
+  }
+  const isOpen = exifPanel.classList.toggle('open');
+  infoButton.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+}
+
+function resetExifPanel(clearOpen = true) {
+  const exifPanel = document.getElementById('gallery-exif');
+  const infoButton = document.getElementById('gallery-info');
+  currentExifRequestId++;
+  if (exifAbortController) {
+    try {
+      exifAbortController.abort();
+    } catch (e) {
+      /* ignore */
+    }
+    exifAbortController = null;
+  }
+  if (exifPanel) {
+    exifPanel.innerHTML = '';
+    if (clearOpen) {
+      exifPanel.classList.remove('open');
+    }
+  }
+  if (infoButton && clearOpen) {
+    infoButton.setAttribute('aria-expanded', 'false');
+    infoButton.classList.remove('loading');
+  }
+}
+
+function updateFilenameDisplay(relUrl) {
+  const filenameEl = document.getElementById('gallery-filename');
+  if (!filenameEl) {
+    return;
+  }
+
+  if (!relUrl) {
+    filenameEl.textContent = '';
+    return;
+  }
+
+  const parts = relUrl.split('/');
+  const filename = parts[parts.length - 1] || relUrl;
+  filenameEl.textContent = filename;
+}
+
+function updateNextButtonState() {
+  const nextButton = document.querySelector('.gallery-next');
+  if (!nextButton) {
+    return;
+  }
+
+  const atLastImage = currentGalleryIndex >= currentGalleryImages.length - 1;
+  nextButton.textContent = atLastImage ? 'x' : '›';
+  nextButton.setAttribute('aria-label', atLastImage ? 'Close gallery' : 'Next image');
 }
 
 function openGalleryModal(relUrl) {
@@ -18,6 +208,13 @@ function openGalleryModal(relUrl) {
 }
 
 function showGalleryImage(relUrl) {
+  if (isGalleryLoading) {
+    return;
+  }
+  isGalleryLoading = true;
+  clearAutoPlayTimer();
+  updateNextButtonState();
+  loadExifData(relUrl);
   const fullUrl = '/media/' + relUrl;
   const modal = document.getElementById('gallery-modal');
   const currentImage = document.getElementById('gallery-modal-content');
@@ -36,6 +233,7 @@ function showGalleryImage(relUrl) {
   tempImg.onload = function () {
       clearTimeout(loaderTimeout);
       loader.style.display = 'none';
+      updateFilenameDisplay(relUrl);
   
       // Select all current images in the gallery modal
       const existingImages = document.querySelectorAll('#gallery-modal img');
@@ -84,6 +282,15 @@ function showGalleryImage(relUrl) {
                   img.parentNode.removeChild(img); // Remove old images
               }
           });
+          isGalleryLoading = false;
+          if (pendingAutoAdvance && isAutoPlay) {
+              pendingAutoAdvance = false;
+              attemptAutoAdvance();
+              return;
+          }
+          if (isAutoPlay) {
+              scheduleAutoPlayCycle();
+          }
       }, 510); // 500ms for fade-out + small buffer
   
       // Preload the next image
@@ -94,6 +301,11 @@ function showGalleryImage(relUrl) {
   tempImg.onerror = function() {
     clearTimeout(loaderTimeout);
     loader.style.display = 'none';
+    isGalleryLoading = false;
+    pendingAutoAdvance = false;
+    if (isAutoPlay) {
+      scheduleAutoPlayCycle();
+    }
     console.error('Error loading image:', fullUrl);
   };
 }
@@ -107,6 +319,8 @@ function preloadNextImage() {
 
 function closeGalleryModal() {
   document.getElementById('gallery-modal').style.display = 'none';
+  isGalleryLoading = false;
+  setAutoPlay(false);
   // remove all images
   const existingImages = document.querySelectorAll('#gallery-modal img');
   existingImages.forEach(img => {
@@ -114,6 +328,11 @@ function closeGalleryModal() {
           img.parentNode.removeChild(img);
       }
   });
+  const filenameEl = document.getElementById('gallery-filename');
+  if (filenameEl) {
+    filenameEl.textContent = '';
+  }
+  resetExifPanel(true);
   // Restore scrolling.
   document.body.style.overflow = '';
 }
@@ -132,12 +351,12 @@ function handleGalleryImageClick(e) {
 
   const imgRect = this.getBoundingClientRect();
   if (e.clientX < imgRect.left + imgRect.width / 2) {
-    if (currentGalleryIndex > 0) {
+    if (!isGalleryLoading && currentGalleryIndex > 0) {
       currentGalleryIndex--;
       showGalleryImage(currentGalleryImages[currentGalleryIndex]);
     }
   } else {
-    if (currentGalleryIndex < currentGalleryImages.length - 1) {
+    if (!isGalleryLoading && currentGalleryIndex < currentGalleryImages.length - 1) {
       currentGalleryIndex++;
       showGalleryImage(currentGalleryImages[currentGalleryIndex]);
     }
@@ -173,18 +392,116 @@ function initGallerySwipe() {
     const deltaX = touchEndX - touchStartX;
     if (Math.abs(deltaX) > 50) { // Swipe threshold.
       if (deltaX > 0) { // Swipe right: previous image.
-        if (currentGalleryIndex > 0) {
+        if (!isGalleryLoading && currentGalleryIndex > 0) {
           currentGalleryIndex--;
           showGalleryImage(currentGalleryImages[currentGalleryIndex]);
         }
       } else { // Swipe left: next image.
-        if (currentGalleryIndex < currentGalleryImages.length - 1) {
+        if (!isGalleryLoading && currentGalleryIndex < currentGalleryImages.length - 1) {
           currentGalleryIndex++;
           showGalleryImage(currentGalleryImages[currentGalleryIndex]);
         }
       }
     }
   }
+}
+
+function clearAutoPlayTimer() {
+  if (autoPlayTimer) {
+    clearInterval(autoPlayTimer);
+    autoPlayTimer = null;
+  }
+}
+
+function setAutoPlay(active) {
+  const playButton = document.getElementById('gallery-play');
+  isAutoPlay = active;
+  if (playButton) {
+    playButton.textContent = active ? '⏸' : '▶';
+    playButton.setAttribute('aria-pressed', active ? 'true' : 'false');
+    playButton.classList.toggle('playing', active);
+  }
+  pendingAutoAdvance = false;
+  clearAutoPlayTimer();
+  if (active) {
+    scheduleAutoPlayCycle();
+  } else {
+    setPlayRingProgress(0);
+  }
+}
+
+function setPlayRingProgress(deg) {
+  const playButton = document.getElementById('gallery-play');
+  if (playButton) {
+    playButton.style.setProperty('--play-progress', `${deg}deg`);
+  }
+}
+
+function restartPlayAnimation() {
+  const playButton = document.getElementById('gallery-play');
+  if (!playButton) {
+    return;
+  }
+  playButton.classList.remove('playing-anim');
+  // force reflow to restart animation
+  void playButton.offsetWidth;
+  setPlayRingProgress(0);
+  playButton.classList.add('playing-anim');
+}
+
+function completePlayRing() {
+  const playButton = document.getElementById('gallery-play');
+  if (!playButton) {
+    return;
+  }
+  playButton.classList.remove('playing-anim');
+  setPlayRingProgress(360);
+}
+
+function scheduleAutoPlayCycle() {
+  if (!isAutoPlay) {
+    return;
+  }
+  clearAutoPlayTimer();
+  restartPlayAnimation();
+  autoPlayTimer = setTimeout(() => {
+    triggerAutoAdvance();
+  }, AUTO_PLAY_INTERVAL_MS);
+}
+
+function triggerAutoAdvance() {
+  completePlayRing();
+  if (isGalleryLoading) {
+    pendingAutoAdvance = true;
+    return;
+  }
+  attemptAutoAdvance();
+}
+
+function attemptAutoAdvance() {
+  pendingAutoAdvance = false;
+  if (!isAutoPlay) {
+    return;
+  }
+  if (currentGalleryIndex >= currentGalleryImages.length - 1) {
+    setAutoPlay(false);
+    return;
+  }
+  const nextUrl = currentGalleryImages[currentGalleryIndex + 1];
+  const img = new Image();
+  img.onload = function() {
+    if (!isAutoPlay) {
+      return;
+    }
+    currentGalleryIndex++;
+    showGalleryImage(nextUrl);
+  };
+  img.onerror = function() {
+    if (isAutoPlay) {
+      scheduleAutoPlayCycle();
+    }
+  };
+  img.src = '/media/' + nextUrl;
 }
 
 function handlePinchStart(e) {
@@ -229,18 +546,28 @@ function initGalleryControls() {
   const nextButton = document.querySelector('.gallery-next');
   const prevButton = document.querySelector('.gallery-prev');
   const closeButton = document.getElementById('gallery-close');
+  const infoButton = document.getElementById('gallery-info');
+  const playButton = document.getElementById('gallery-play');
 
   if (nextButton) {
       nextButton.addEventListener('click', function () {
+          if (isGalleryLoading) {
+              return;
+          }
           if (currentGalleryIndex < currentGalleryImages.length - 1) {
               currentGalleryIndex++;
               showGalleryImage(currentGalleryImages[currentGalleryIndex]);
+          } else {
+              closeGalleryModal();
           }
       });
   }
 
   if (prevButton) {
       prevButton.addEventListener('click', function () {
+          if (isGalleryLoading) {
+              return;
+          }
           if (currentGalleryIndex > 0) {
               currentGalleryIndex--;
               showGalleryImage(currentGalleryImages[currentGalleryIndex]);
@@ -250,6 +577,20 @@ function initGalleryControls() {
 
   if (closeButton) {
       closeButton.addEventListener('click', closeGalleryModal);
+  }
+
+  if (infoButton) {
+      infoButton.addEventListener('click', function (e) {
+          e.stopPropagation();
+          toggleExifPanel();
+      });
+  }
+
+  if (playButton) {
+      playButton.addEventListener('click', function (e) {
+          e.stopPropagation();
+          setAutoPlay(!isAutoPlay);
+      });
   }
 }
 

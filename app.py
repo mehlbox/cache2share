@@ -8,7 +8,7 @@ if FLASK_ENV == 'production':
     eventlet.monkey_patch()
 
 from flask import Flask, render_template, send_file, url_for, jsonify, request, session, send_from_directory, make_response, abort
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ExifTags
 import io
 from functools import wraps
 import mimetypes
@@ -544,8 +544,9 @@ def list_directory_contents(directory, subpath):
     
     blocked_filenames = [
         'Thumbs.db',
-        '*.mrk',
-        '*.arw', '*.cr2', '*.lrf'
+        '*.mrk', '*.md',
+        '*.arw', '*.cr2', '*.lrf',
+        '*.mov', '*.mp4', '*.avi', '*.mkv'
     ]
 
 
@@ -884,6 +885,14 @@ def serve_file(subpath):
             with Image.open(full_path) as orig:
 
                 img = ImageOps.exif_transpose(orig)
+                exif_bytes = None
+                try:
+                    exif = img.getexif()
+                    if exif:
+                        exif.pop(0x0112, None)  # Drop orientation tag since we already rotated the image
+                        exif_bytes = exif.tobytes()
+                except Exception:
+                    exif_bytes = None
                 variants = {
                     orig_key:  (1920, 1920),
                     small_key: ( 480,  480),
@@ -894,8 +903,10 @@ def serve_file(subpath):
                     if thumb.mode in ("RGBA", "P"):
                         thumb = thumb.convert("RGB")
                     bio = io.BytesIO()
-
-                    thumb.save(bio, format='JPEG', quality=85)
+                    save_kwargs = {'format': 'JPEG', 'quality': 85}
+                    if key == orig_key and exif_bytes:
+                        save_kwargs['exif'] = exif_bytes
+                    thumb.save(bio, **save_kwargs)
                     bio.seek(0)
                     cache.set(key, bio, read=True)
             # Read back the variant we need
@@ -1084,6 +1095,69 @@ def serve_file(subpath):
             )
             _mark_request_logged(req_id)
     return response
+
+
+@app.route("/media_exif/<path:subpath>")
+@auth.require_secret
+def media_exif(subpath):
+    root, *relative_parts = subpath.split('/')
+    base_path = session.get('folders', {}).get(root)
+    if not base_path:
+        return jsonify({'error': 'Directory not found'}), 404
+
+    full_path = os.path.join(base_path, *relative_parts)
+    try:
+        full_path = check_path(full_path)
+    except (ValueError, PermissionError) as e:
+        return jsonify({'error': str(e)}), 403
+
+    if not os.path.isfile(full_path):
+        return jsonify({'error': 'File not found'}), 404
+
+    mime, _ = mimetypes.guess_type(full_path)
+    if not mime or not mime.startswith('image/'):
+        return jsonify({'error': 'Not an image'}), 400
+
+    try:
+        with Image.open(full_path) as img:
+            exif_data = img.getexif()
+            if not exif_data:
+                return jsonify({'exif': {}})
+
+            readable = {}
+
+            ignore_tags = {'Orientation', 'ExifOffset', 'MakerNote', 'PrintImageMatching'}
+
+            def add_items(exif_dict):
+                for tag_id, value in exif_dict.items():
+                    tag = ExifTags.TAGS.get(tag_id, str(tag_id))
+                    if tag in ignore_tags:
+                        continue
+                    try:
+                        if isinstance(value, bytes):
+                            value = value.decode('utf-8', errors='ignore').strip()
+                    except Exception:
+                        pass
+                    readable[tag] = str(value)
+
+            add_items(exif_data)
+
+            # Include Exif and GPS sub-IFDs when available to surface exposure/ISO/lens details.
+            try:
+                if hasattr(ExifTags, 'IFD'):
+                    for ifd in (ExifTags.IFD.Exif, ExifTags.IFD.GPSInfo):
+                        try:
+                            sub_ifd = exif_data.get_ifd(ifd)
+                            add_items(sub_ifd)
+                        except Exception:
+                            continue
+            except Exception:
+                pass
+    except Exception as e:
+        app.logger.warning(f"EXIF read failed for {subpath}: {e}")
+        return jsonify({'exif': {}})
+
+    return jsonify({'exif': readable})
 
 
 

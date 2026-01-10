@@ -315,6 +315,11 @@ footer {
   object-fit: cover;
 }
 
+.thumbnail-fallback {
+  object-fit: contain;
+  background: #e5e5e5;
+}
+
 /* pop when loaded */
 .image-item.loaded .thumbnail {
   transform: scale(1.05);
