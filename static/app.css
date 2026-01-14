@@ -184,6 +184,11 @@ a.show-transcript:hover {
 .highlight {
   background-color: yellow;
 }
+#transcriptContent code.timecode-link {
+  cursor: pointer;
+  font-size: small;
+}
+
 
 a.create-share {
   text-decoration: none;
