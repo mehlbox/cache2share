@@ -97,6 +97,33 @@ body {
   padding: 5px 0;
 }
 
+.admin-nav .dropdown-toggle {
+  color: #ccc;
+  text-decoration: none;
+  padding: 5px 0;
+}
+
+.admin-nav .dropdown-toggle::after {
+  border-top-color: #ccc;
+}
+
+.admin-nav .dropdown-menu {
+  background-color: #f2f2f2;
+  border-color: #ccc;
+}
+
+.admin-nav .dropdown-item {
+  color: #333;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.admin-nav .dropdown-item:hover,
+.admin-nav .dropdown-item:focus {
+  background-color: #e6e6e6;
+  color: #000;
+}
+
 /* List Styles */
 ul {
   list-style-type: none;

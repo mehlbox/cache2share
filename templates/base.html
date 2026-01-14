@@ -33,17 +33,20 @@
         <span> | </span>
         <a href="{{ url_for('mylinks') }}">Meine Links</a>
         <span> | </span>
-        <a href="{{ url_for('connections') }}">Verbindungen</a>
-        <span> | </span>
-        <a href="{{ url_for('dashboard') }}">Dashbord</a>
-        <span> | </span>
-        <a href="{{ url_for('file_access') }}">Dateizugriffe</a>
-        <span> | </span>
-        <a href="{{ url_for('songs_dashboard') }}">Wiederholungen</a>
-        <span> | </span>
         <a href="{{ url_for('folder_secret_config_editor') }}" id="edit-folder-config">Ordnerkonfiguration</a>
         <span> | </span>
-        <a href="{{ url_for('search_db_analyzer') }}">Dateiindex Analyse</a>
+        <div class="dropdown d-inline-block">
+          <a class="dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+            Auswertungen
+          </a>
+          <ul class="dropdown-menu">
+            <li><a class="dropdown-item" href="{{ url_for('dashboard') }}">Dashbord</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('connections') }}">Verbindungen</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('file_access') }}">Dateizugriffe</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('songs_dashboard') }}">Wiederholungen</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('search_db_analyzer') }}">Dateiindex Analyse</a></li>
+          </ul>
+        </div>
       </div>
       {% endif %}
 
