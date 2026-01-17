@@ -1,23 +1,24 @@
 .audio-player-container {
-  background-color: #fff;
-  border-radius: 8px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
-  padding: 7px;
-  width: 100%;
+  background: linear-gradient(135deg, #f9fbff, #eef4ff);
+  border-radius: 14px;
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.12);
+  border: 1px solid #d7e3f4;
+  padding: 12px 16px;
+  width: min(1100px, 100%);
   display: none;
+  color: #1f2937;
 }
 
 /* Now Playing Info */
 .now-playing-info {
   margin-top: 5px;
-  font-size: 16px;
-  color: var(--main-text-color);
+  font-size: 15px;
+  color: #1f2937;
   text-align: center;
 }
 
 .audio-player {
-  --player-button-width: 4em;
-  --sound-button-width: 3em;
+  --control-size: 3.4em;
   --space: 0.5em;
 }
 
@@ -26,6 +27,7 @@
   align-items: center;
   width: 100%;
   gap: var(--space); /* ensures spacing between controls */
+  color: #1f2937;
 }
 
 /* Make the slider container fill the available space and stack its children vertically */
@@ -40,10 +42,10 @@
   -webkit-appearance: none;
   width: 100%;
   height: 0.5em;
-  background-color: #ccc;
+  background-color: #e6edf7;
   border-radius: 5px;
   background-size: 0% 100%;
-  background-image: linear-gradient(var(--dark-background), var(--dark-background));
+  background-image: linear-gradient(90deg, #0b1220, #0f172a);
   background-repeat: no-repeat;
   appearance: none;
   outline: none;
@@ -56,9 +58,9 @@
   width: 1em;
   height: 1em;
   border-radius: 50%;
-  background-color: var(--dark-background);
+  background-color: #0f172a;
   cursor: pointer;
-  border: none;
+  border: 2px solid #0b1220;
   outline: none;
 }
 
@@ -67,9 +69,9 @@
   width: 1em;
   height: 1em;
   border-radius: 50%;
-  background-color: var(--dark-background);
+  background-color: #0f172a;
   cursor: pointer;
-  border: none;
+  border: 2px solid #0b1220;
   outline: none;
 }
 
@@ -78,9 +80,9 @@
   width: 1em;
   height: 1em;
   border-radius: 50%;
-  background-color: var(--dark-background);
+  background-color: #0f172a;
   cursor: pointer;
-  border: none;
+  border: 2px solid #0b1220;
   outline: none;
 }
 
@@ -104,18 +106,37 @@
 
 .player-button,
 .sound-button {
-  background-color: transparent;
-  border: 0;
+  background-color: #0f172a;
+  border: 1px solid #0f172a;
   cursor: pointer;
-  padding: 0;
+  padding: 6px;
+  border-radius: 12px;
+  transition: background-color 0.2s ease, transform 0.2s ease;
 }
 
 .player-button {
-  width: var(--player-button-width);
-  height: var(--player-button-width);
+  width: var(--control-size);
+  height: var(--control-size);
 }
 
 .sound-button {
-  width: var(--sound-button-width);
-  height: var(--sound-button-width);
+  width: var(--control-size);
+  height: var(--control-size);
+}
+
+.player-button:hover,
+.sound-button:hover {
+  background-color: #0b1220;
+  transform: translateY(-1px);
+}
+
+.player-button svg path,
+.sound-button svg path {
+  fill: #f9fbff;
+}
+
+.timeline::-webkit-slider-thumb,
+.timeline::-moz-range-thumb,
+.timeline::-ms-thumb {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }

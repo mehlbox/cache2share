@@ -252,9 +252,9 @@ function renderContent(data) {
         contentHTML += '<div class="directories-grid">';
         data.directories.forEach(dir => {
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
-            share_link = `<a href="#" class="create-share" data-url="${dir.path}">⚙️</a>`;
+            share_link = `<a href="#" class="create-share" data-url="${dir.path}"><i class="bi bi-gear"></i></a>`;
           }
-          contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}">📁 ${dir.name}</a>
+          contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}"><i class="bi bi-folder"></i> ${dir.name}</a>
           ${share_link}
           </div>`;
         });
@@ -262,22 +262,22 @@ function renderContent(data) {
       } else {
         contentHTML += '<ul>';
         if (data.breadcrumbs.length === 1 && Array.isArray(data.folder_today) && data.folder_today.length > 0) {
-          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="heute">📅 Heute</a></li>`;
+          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="heute"><i class="bi bi-calendar2-day"></i> Heute</a></li>`;
         } else if (data.breadcrumbs.length === 1 && Array.isArray(data.folder_yesterday) && data.folder_yesterday.length > 0) {
-          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="gestern">📅 Gestern</a></li>`;
+          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="gestern"><i class="bi bi-calendar2-day"></i> Gestern</a></li>`;
         }
         if (data.breadcrumbs.length === 1 && data.toplist_enabled) {
-          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="toplist">🔥 oft angehört</a></li>`;
+          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="toplist"><i class="bi bi-graph-up"></i> oft angehört</a></li>`;
         }
         
         data.directories.forEach(dir => {
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
-            share_link = `<a href="#" class="create-share" data-url="${dir.path}">⚙️</a>`;
+            share_link = `<a href="#" class="create-share" data-url="${dir.path}"><i class="bi bi-gear"></i></a>`;
           }
           if (dir.path.includes('toplist')) {
-            link_symbol = '⭐';
+            link_symbol = '<i class="bi bi-star"></i>';
           } else {
-            link_symbol = '📁';
+            link_symbol = '<i class="bi bi-folder"></i>';
           }
           contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}">${link_symbol} ${dir.name}</a>${share_link}</li>`;
         });
@@ -286,7 +286,7 @@ function renderContent(data) {
     }
     // Add search link at top level above directories/files
     if (data.breadcrumbs.length === 1) {
-      contentHTML = `<ul><li class="link-item" onclick="viewSearch()"><a onclick="viewSearch()" class="link-link">🔎 Suche</a></li></ul>` + contentHTML;
+      contentHTML = `<ul><li class="link-item" onclick="viewSearch()"><a onclick="viewSearch()" class="link-link"><i class="bi bi-search"></i> Suche</a></li></ul>` + contentHTML;
     }
 
     // Render files (including music and non-image files)
@@ -294,18 +294,18 @@ function renderContent(data) {
     if (nonImageFiles.length > 0) {
       contentHTML += '<ul>';
       nonImageFiles.forEach((file, idx) => {
-        let symbol = '📄';
+        let symbol = '<i class="bi bi-file-earmark"></i>';
         if (file.file_type === 'music') {
-          symbol = '🔊';
+          symbol = '<i class="bi bi-volume-up"></i>';
           currentMusicFiles.push({ path: file.path, index: idx, title: file.name.replace('.mp3', '') });
         } else if (file.file_type === 'image') {
-          symbol = '🖼️';
+          symbol = '<i class="bi bi-image"></i>';
         }
         const indexAttr = file.file_type === 'music' ? ` data-index="${currentMusicFiles.length - 1}"` : '';
         contentHTML += `<li class="file-item">
                   <a href="#" class="play-file"${indexAttr} data-url="${file.path}" data-file-type="${file.file_type}">${symbol} ${file.name.replace('.mp3', '')}</a>`;
         if (file.has_transcript) {
-          contentHTML += `<a href="#" class="show-transcript" data-url="${file.transcript_url}" data-audio-url="${file.path}" title="Show Transcript">&#128196;</a>`;
+          contentHTML += `<a href="#" class="show-transcript" data-url="${file.transcript_url}" data-audio-url="${file.path}" title="Show Transcript"><i class="bi bi-journal-text"></i></a>`;
         }
         contentHTML += `</li>`;
       });
