@@ -34,47 +34,63 @@
           <ul class="dropdown-menu" aria-labelledby="timeframeDropdown">
             <li>
               <a class="dropdown-item {% if session['timeframe'] == 'last24hours' %}active{% endif %}" 
-                href="{{ url_for('file_access', timeframe='last24hours') }}">
+                href="{{ url_for('file_access', timeframe='last24hours', category=selected_category) }}">
                 Last 24 Hours
               </a>
             </li>
             <li>
               <a class="dropdown-item {% if session['timeframe'] == '7days' %}active{% endif %}" 
-                href="{{ url_for('file_access', timeframe='7days') }}">
+                href="{{ url_for('file_access', timeframe='7days', category=selected_category) }}">
                 Last 7 Days
               </a>
             </li>
             <li>
               <a class="dropdown-item {% if session['timeframe'] == '14days' %}active{% endif %}" 
-                href="{{ url_for('file_access', timeframe='14days') }}">
+                href="{{ url_for('file_access', timeframe='14days', category=selected_category) }}">
                 Last 14 Days
               </a>
             </li>
             <li>
               <a class="dropdown-item {% if session['timeframe'] == '30days' %}active{% endif %}" 
-                href="{{ url_for('file_access', timeframe='30days') }}">
+                href="{{ url_for('file_access', timeframe='30days', category=selected_category) }}">
                 Last 30 Days
               </a>
             </li>
             <li>
               <a class="dropdown-item {% if session['timeframe'] == '365days' %}active{% endif %}" 
-                href="{{ url_for('file_access', timeframe='365days') }}">
+                href="{{ url_for('file_access', timeframe='365days', category=selected_category) }}">
                 Last 365 Days
               </a>
             </li>
           </ul>
         </div>
+        <!-- Category Dropdown -->
+        {% if categories %}
+        <div class="dropdown">
+          <button class="btn btn-secondary dropdown-toggle" 
+                  type="button" id="categoryDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+            {{ selected_category_label }}
+          </button>
+          <ul class="dropdown-menu" aria-labelledby="categoryDropdown">
+            {% for option in categories %}
+            <li>
+              <a class="dropdown-item {% if selected_category == option.value %}active{% endif %}" 
+                href="{{ url_for('file_access', timeframe=session['timeframe'], category=option.value) }}">
+                {{ option.label }}
+              </a>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
       </div>
 
 
       <!-- Detailed Table of Top File Accesses -->
-      {% for top20_item in top20 %}
       <div class="card mb-4">
-        <div class="card-header d-flex justify-content-between align-items-center">
-          <span>{{ top20_item['category'] }}</span>
-          <span class="toggle-icon" aria-label="collapse" role="button" tabindex="0">+</span>
-        </div>
-        <div class="card-body collapsable">
+        <div class="card-header">{{ selected_category_label }}</div>
+        <div class="card-body">
+          {% if top20_files %}
           <div class="table-responsive">
             <table class="table table-striped">
               <thead>
@@ -84,23 +100,20 @@
                 </tr>
               </thead>
               <tbody>
-                {% for row in top20_item['files'] %}
+                {% for row in top20_files %}
                 <tr>
                   <td>{{ row.access_count }}</td>
                   <td>{{ row.rel_path }}</td>
-                </tr>
-                {% else %}
-                <tr>
-                  <td colspan="2">No data available for the selected timeframe.</td>
                 </tr>
                 {% endfor %}
               </tbody>
             </table>
           </div>
+          {% else %}
+          <p class="mb-0">No data available for the selected timeframe and category.</p>
+          {% endif %}
         </div>
       </div>
-      {% endfor %}
     </div>
 {% endblock %}
     
-
