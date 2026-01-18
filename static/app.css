@@ -79,10 +79,6 @@ body {
   font-size: 17px;
 }
 
-.container-fluid {
-  padding: 24px;
-}
-
 /* Carded content shell */
 main.tab-content,
 section.tab-content {
@@ -275,7 +271,7 @@ div.directory-item a, li.directory-item a, li.file-item a, li.link-item a {
 /* Grid Layout for Directories */
 .directories-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   column-gap: 14px;
   row-gap: 0;
   text-align: center;
@@ -374,7 +370,7 @@ footer .audio-player-container {
 #transcriptModal .modal-content {
   background-color: #fff;
   margin: 5% auto;
-  padding: 20px;
+  padding: 15px;
   border-radius: 5px;
   width: 90%;
   max-width: 800px;

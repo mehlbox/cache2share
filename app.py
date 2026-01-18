@@ -1224,7 +1224,9 @@ def create_token(subpath):
                             token_qr_code=img_base64,
                             token_folder=token_item.get('folders'),
                             token_url=url,
-                            token_valid_to=token_item.get('validity', 'Unbekannt')
+                            token_valid_to=token_item.get('validity', 'Unbekannt'),
+                            title_short=auth.return_app_config().get('TITLE_SHORT', ''),
+                            title_long=auth.return_app_config().get('TITLE_LONG', '')
                            )
 
 
