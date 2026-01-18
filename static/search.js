@@ -66,6 +66,9 @@ document.addEventListener('DOMContentLoaded', function() {
         e.preventDefault();
         const query = document.getElementById('query').value.trim();
         const includeTranscript = document.getElementById('includeTranscript').checked;
+        const spinnerTimer = setTimeout(() => {
+            if (typeof showSpinner === 'function') showSpinner();
+        }, 200);
 
         // Get the selected category radio button, if any
         const categoryRadio = document.querySelector('input[name="category"]:checked');
@@ -96,7 +99,12 @@ document.addEventListener('DOMContentLoaded', function() {
         formData.append('dateto', document.getElementById('dateto').value);
         formData.append('includeTranscript', includeTranscript);
 
-        fetch('/searchcommand', {
+        const settleSpinner = () => {
+            clearTimeout(spinnerTimer);
+            if (typeof hideSpinner === 'function') hideSpinner();
+        };
+
+        const fetchPromise = fetch('/searchcommand', {
             method: 'POST',
             body: formData
         })
@@ -118,6 +126,12 @@ document.addEventListener('DOMContentLoaded', function() {
         .catch(error => {
             console.error('Error:', error);
         });
+        // Always clear/hide spinner once the request settles
+        if (typeof fetchPromise.finally === 'function') {
+            fetchPromise.finally(settleSpinner);
+        } else {
+            fetchPromise.then(settleSpinner, settleSpinner);
+        }
     });
 
     // Clear button event handler

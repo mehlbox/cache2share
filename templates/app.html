@@ -50,12 +50,18 @@
   {% include 'calendar_section.html' %}
 
   <search style="display: none;">
+    <button type="button" id="backBtn" class="btn-close search-close-btn" aria-label="beenden"></button>
     <div class="container">
       <form id="searchForm" method="post" class="mb-4">
         <!-- Suchwörter -->
-        <div class="mb-3">
+        <div class="mb-3 search-query-wrap">
           <label for="query" class="h5 form-label">Suchwörter:</label>
-          <input type="text" id="query" name="query" class="form-control" required>
+          <div class="input-group">
+            <input type="text" id="query" name="query" class="form-control" required>
+            <button type="button" id="clearBtn" class="btn btn-outline-secondary input-clear-btn" aria-label="zurücksetzen">
+              <span aria-hidden="true">&times;</span>
+            </button>
+          </div>
         </div>
 
         <!-- Toggle für Suchoptionen -->
@@ -144,8 +150,6 @@
         <!-- Buttons -->
         <div class="mb-3">
           <button type="submit" class="btn btn-primary">Suchen</button>
-          <button type="button" id="clearBtn" class="btn btn-secondary ms-2">zurücksetzen</button>
-          <button type="button" id="backBtn" class="btn btn-secondary ms-2">beenden</button>
         </div>
       </form>
 

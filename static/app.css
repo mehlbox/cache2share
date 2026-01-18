@@ -29,10 +29,8 @@ body {
   z-index: 2000;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   padding: 10px 20px;
-
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .site-header img.logo {
@@ -42,7 +40,7 @@ body {
 }
 
 .site-header h1 {
-    font-size: 1.4rem;
+    font-size: 1.3rem;
     margin: 0;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -103,7 +101,30 @@ search {
   border-radius: 0 0 16px 16px;
   box-shadow: none;
   margin-top: -1px;
-  padding: 16px 0 10px;
+  padding: 16px 12px 10px;
+  position: relative;
+}
+
+/* Search view controls */
+.search-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  opacity: 0.85;
+}
+
+.input-clear-btn {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  opacity: 0.85;
+}
+
+.input-clear-btn:hover {
+  opacity: 1;
+}
+
+.search-close-btn:hover {
+  opacity: 1;
 }
 
 /* Breadcrumb Styles */
@@ -1063,4 +1084,47 @@ footer {
   margin-top: 0;
   margin-bottom: 10px;
   color: var(--brand-ink);
+}
+/* Buttons - harmonize with brand palette */
+.btn-primary {
+  background: linear-gradient(135deg, var(--brand-sky), #3b82f6);
+  border: 1px solid var(--brand-sky);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 18px rgba(59, 130, 246, 0.18);
+}
+
+.btn-primary:hover {
+  background: linear-gradient(135deg, #2563eb, var(--brand-sky));
+  border-color: #2563eb;
+  box-shadow: 0 12px 28px rgba(59, 130, 246, 0.22);
+}
+
+.btn-primary:active,
+.btn-primary:focus {
+  background: linear-gradient(135deg, #1d4ed8, #2563eb);
+  border-color: #1d4ed8;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.26) inset;
+}
+
+.btn-outline-secondary {
+  border-color: var(--border-color);
+  color: var(--brand-ink);
+  background: #fff;
+}
+
+.btn-outline-secondary:hover,
+.btn-outline-secondary:focus {
+  background: linear-gradient(135deg, #fff, #f4f7fb);
+  color: var(--brand-ink);
+  border-color: var(--border-color);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+.btn-outline-secondary:active {
+  background: #eef2f7;
+  color: var(--brand-ink);
+  border-color: var(--border-color);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08) inset;
 }
