@@ -109,6 +109,10 @@ search {
   opacity: 0.85;
 }
 
+.search-query-wrap .input-group {
+  position: relative;
+}
+
 .input-clear-btn {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
