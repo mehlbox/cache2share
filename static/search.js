@@ -5,17 +5,26 @@ document.addEventListener('DOMContentLoaded', function() {
         const resultsDiv = document.getElementById('results');
         resultsDiv.innerHTML = '<h5>Suchergebnisse:</h5>';
 
+        const audioExts = ['.mp3', '.wav', '.ogg', '.m4a', '.flac'];
+
         if (data.results && data.results.length > 0) {
             data.results.forEach(file => {
                 const card = document.createElement('div');
                 const filenameWithoutExtension = file.filename.split('.').slice(0, -1).join('.');
                 const parentFolder = file.relative_path.split('/').slice(0, -1).join('/');
                 const transcriptURL = '/transcript/' + parentFolder + '/Transkription/' + filenameWithoutExtension + '.md';
+                const isAudio = audioExts.includes((file.filetype || '').toLowerCase());
+                const encodedRelPath = encodeURI(file.relative_path);
+
                 card.className = 'card';
+                const fileAction = isAudio
+                  ? `<button class="btn btn-light play-audio-btn" onclick="player.loadTrack('${file.relative_path}')" style="width:100%;"><i class="bi bi-volume-up"></i> ${filenameWithoutExtension}</button>`
+                  : `<a class="btn btn-light download-btn" href="/media/${encodedRelPath}" download style="width:100%;"><i class="bi bi-download"></i> ${file.filename}</a>`;
+
                 card.innerHTML = `
                     <div class="card-body">
-                        <p><button class="btn btn-light" onclick="player.loadTrack('${file.relative_path}')" style="width:100%;"><i class="bi bi-volume-up"></i> ${filenameWithoutExtension}</button></p>
-                        <p><button onclick="window.open('/path/${file.relative_path}', '_self');" class="btn btn-light btn-sm" style="width:100%;"><i class="bi bi-folder"></i> ${parentFolder}</button></p>
+                        <p>${fileAction}</p>
+                        <p><button class="btn btn-light btn-sm folder-open-btn" data-folder="${parentFolder}" data-file="${file.relative_path}" style="width:100%;"><i class="bi bi-folder"></i> ${parentFolder || 'Ordner'}</button></p>
                         <p class="card-text">Anzahl Downloads: ${file.hitcount}</p>
                         ${ file.performance_date !== undefined ? `<p class="card-text">Datum: ${file.performance_date}</p>` : ``}
                         ${ file.transcript_hits  !== undefined ? `<p class="card-text">Treffer im Transkript: ${file.transcript_hits} <a href="#" class="show-transcript" data-url="${transcriptURL}" data-audio-url="${file.relative_path}" highlight="${file.query}"><i class="bi bi-journal-text"></i></a></p>` : ``}
@@ -24,6 +33,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 resultsDiv.appendChild(card);
             });
             attachEventListeners();
+            attachSearchFolderButtons();
         } else {
             resultsDiv.innerHTML = '<p>No results found.</p>';
         }
@@ -55,6 +65,22 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // Restore previously selected filetypes (multi-select). Default to audio if none stored.
+    const previousFiletypes = localStorage.getItem("searchFiletypes");
+    if (previousFiletypes) {
+        try {
+            const list = JSON.parse(previousFiletypes);
+            document.querySelectorAll('input[name=\"filetype\"]').forEach(cb => {
+                cb.checked = list.includes(cb.value);
+            });
+        } catch (e) {
+            console.error('Error parsing stored filetypes', e);
+            document.getElementById('filetype-audio').checked = true;
+        }
+    } else {
+        document.getElementById('filetype-audio').checked = true;
+    }
+
     // Restore the checkbox state for "Im Transkript suchen"
     const previousIncludeTranscript = localStorage.getItem("searchIncludeTranscript");
     if (previousIncludeTranscript !== null) {
@@ -73,6 +99,15 @@ document.addEventListener('DOMContentLoaded', function() {
         // Get the selected category radio button, if any
         const categoryRadio = document.querySelector('input[name="category"]:checked');
         const category = categoryRadio ? categoryRadio.value : '';
+
+        // Get selected filetypes (allow multiple). Default to audio if none selected.
+        const filetypeCheckboxes = document.querySelectorAll('input[name=\"filetype\"]');
+        let filetypes = Array.from(filetypeCheckboxes).filter(cb => cb.checked).map(cb => cb.value);
+        if (filetypes.length === 0) {
+            // enforce audio as default when user unchecked all
+            document.getElementById('filetype-audio').checked = true;
+            filetypes = ['audio'];
+        }
 
         // Prevent accidental re-selection of already selected radio buttons
         const radios = document.querySelectorAll('input[name="category"]');
@@ -98,6 +133,7 @@ document.addEventListener('DOMContentLoaded', function() {
         formData.append('datefrom', document.getElementById('datefrom').value);
         formData.append('dateto', document.getElementById('dateto').value);
         formData.append('includeTranscript', includeTranscript);
+        filetypes.forEach(ft => formData.append('filetype', ft));
 
         const settleSpinner = () => {
             clearTimeout(spinnerTimer);
@@ -121,6 +157,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Save the search word, selected category, and checkbox state in localStorage
             localStorage.setItem("searchQuery", query);
             localStorage.setItem("searchCategory", category);
+            localStorage.setItem("searchFiletypes", JSON.stringify(filetypes));
             localStorage.setItem("searchIncludeTranscript", includeTranscript);
         })
         .catch(error => {
@@ -140,6 +177,7 @@ document.addEventListener('DOMContentLoaded', function() {
         localStorage.removeItem("searchResponse");
         localStorage.removeItem("searchQuery");
         localStorage.removeItem("searchCategory");
+        localStorage.removeItem("searchFiletypes");
         localStorage.removeItem("folder");
         localStorage.removeItem("datefrom");
         localStorage.removeItem("dateto");
@@ -149,6 +187,9 @@ document.addEventListener('DOMContentLoaded', function() {
         document.querySelector('input[name="category"][value=""]').checked = true;
         const otherRadios = document.querySelectorAll('input[name="category"]:not([value=""])');
         otherRadios.forEach(radio => radio.checked = false);
+        document.getElementById('filetype-audio').checked = true;
+        const otherFiletypeBoxes = document.querySelectorAll('input[name=\"filetype\"]:not([value=\"audio\"])');
+        otherFiletypeBoxes.forEach(cb => cb.checked = false);
         document.getElementById('folder').value = ''; // Reset to "Alle"
         document.getElementById('datefrom').value = ''; // Reset date from
         document.getElementById('dateto').value = ''; // Reset date to
@@ -163,6 +204,30 @@ document.addEventListener('DOMContentLoaded', function() {
         viewMain();
     });
 });
+
+function attachSearchFolderButtons() {
+    document.querySelectorAll('.folder-open-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const folder = btn.dataset.folder;
+            const file = btn.dataset.file;
+            openFolderAndHighlight(folder, file);
+        });
+    });
+}
+
+function openFolderAndHighlight(folderPath, filePath) {
+    const targetFolder = folderPath || '';
+    // Switch back to main view before loading folder
+    viewMain();
+    loadDirectory(targetFolder).then(() => {
+        const target = document.querySelector(`.play-file[data-url=\"${filePath}\"]`);
+        if (target) {
+            target.classList.add('search-highlight');
+            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    });
+}
 
 function syncThemeColor() {
     // read the CSS variable from :root (or any selector)

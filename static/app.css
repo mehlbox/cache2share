@@ -1169,3 +1169,10 @@ footer .audio-player-container {
   color: var(--brand-ink);
   border-color: var(--brand-navy);
 }
+
+/* Highlight a file when opened from search */
+.search-highlight {
+  outline: 2px solid #f6c344;
+  background-color: rgba(246, 195, 68, 0.25);
+  border-radius: 4px;
+}

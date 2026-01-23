@@ -12,12 +12,23 @@ search_db.row_factory = sqlite3.Row
 with open("app_config.json", 'r') as file:
     app_config = json.load(file)
 
+FILETYPE_GROUPS = {
+    'audio': ('.mp3', '.wav', '.ogg', '.m4a', '.flac'),
+    'video': ('.mp4', '.mov', '.mkv', '.avi', '.webm'),
+    'image': ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff')
+}
+ALL_GROUP_EXTS = tuple(sorted({ext for group in FILETYPE_GROUPS.values() for ext in group}))
+
 def searchcommand():
     query = request.form.get("query", "").strip()
     category = request.form.get("category", "").strip()
     searchfolder = request.form.get("folder", "").strip()
     datefrom = request.form.get("datefrom", "").strip()
     dateto = request.form.get("dateto", "").strip()
+    filetypes = [ft.strip().lower() for ft in request.form.getlist("filetype") if ft.strip()]
+    if not filetypes:
+        # Default to audio when nothing selected
+        filetypes = ['audio']
 
     include_transcript = request.form.get("includeTranscript") in ["true", "on"]
     words = [w for w in query.split() if w]
@@ -71,6 +82,25 @@ def searchcommand():
     # Ensure we only include entries with dates when filtering by date
     if datefrom or dateto:
         conditions.append("performance_date IS NOT NULL")
+
+    # Filetype filters (multiple selection)
+    selected_groups = [ft for ft in filetypes if ft in FILETYPE_GROUPS]
+    include_other = 'other' in filetypes
+
+    # If not all groups selected, apply filter
+    if set(filetypes) != {'audio', 'video', 'image', 'other'}:
+        clauses = []
+        if selected_groups:
+            ext_list = tuple({ext for g in selected_groups for ext in FILETYPE_GROUPS[g]})
+            placeholders = ",".join("?" for _ in ext_list)
+            clauses.append(f"filetype IN ({placeholders})")
+            params.extend(ext_list)
+        if include_other:
+            placeholders = ",".join("?" for _ in ALL_GROUP_EXTS)
+            clauses.append(f"(filetype IS NULL OR filetype = '' OR filetype NOT IN ({placeholders}))")
+            params.extend(ALL_GROUP_EXTS)
+        if clauses:
+            conditions.append("(" + " OR ".join(clauses) + ")")
 
     # Build and execute SQL
     sql = "SELECT * FROM files"

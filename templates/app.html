@@ -126,6 +126,32 @@
 
           <hr>
 
+          <!-- Dateityp -->
+          <div class="mb-3">
+            <label class="form-label">Dateityp:</label>
+            <div class="d-flex flex-wrap gap-3">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="filetype" id="filetype-audio" value="audio" checked>
+                <label class="form-check-label" for="filetype-audio">Audio</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="filetype" id="filetype-video" value="video">
+                <label class="form-check-label" for="filetype-video">Video</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="filetype" id="filetype-image" value="image">
+                <label class="form-check-label" for="filetype-image">Bild</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="filetype" id="filetype-other" value="other">
+                <label class="form-check-label" for="filetype-other">Sonstige</label>
+              </div>
+            </div>
+            <small class="text-muted">Mehrfachauswahl möglich!</small>
+          </div>
+
+          <hr>
+
           <!-- Transkript durchsuchen -->
           <div class="form-check mb-3">
             <input type="checkbox" class="form-check-input" id="includeTranscript" name="includeTranscript">

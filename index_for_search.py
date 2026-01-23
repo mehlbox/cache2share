@@ -4,6 +4,7 @@ import sqlite3
 from datetime import datetime
 import re
 import helperfunctions as hf
+from collections import defaultdict
 
 SEARCH_DB_NAME = 'search.db'
 ACCESS_LOG_DB_NAME = 'access_log.db'
@@ -16,6 +17,10 @@ search_db.row_factory = sqlite3.Row
 # Open access_log.db in read-only mode.
 access_log_db = sqlite3.connect(f'file:{ACCESS_LOG_DB_NAME}?mode=ro', uri=True)
 access_log_db.row_factory = sqlite3.Row
+
+def log(message: str):
+    """Small helper to ensure console output is flushed immediately."""
+    print(message, flush=True)
 
 def init_db():
     """Initializes the database with the required schema."""
@@ -54,13 +59,16 @@ def scan_dir(directory):
         with os.scandir(directory) as it:
             for entry in it:
                 if entry.is_dir(follow_symlinks=False):
-                    # Skip transcription directories immediately.
-                    if entry.name.lower() == "transkription":
+                    # Skip unwanted directories immediately.
+                    if entry.name.startswith(('.', '@', '#')):
+                        continue
+                    if entry.name.lower() in {"transkription", ".app", "#recycle"}:
                         continue
                     yield from scan_dir(entry.path)
                 elif entry.is_file(follow_symlinks=False):
                     yield entry
     except PermissionError:
+        log(f"Permission denied: {directory}")
         return
 
 def get_hit_count(relative_path):
@@ -71,8 +79,65 @@ def get_hit_count(relative_path):
     return row["hit_count"] if row else 0
 
 
+def get_hit_counts_for_basefolder(basefolder: str) -> dict:
+    """Return a map of rel_path -> hit_count for all files under a basefolder."""
+    cursor = access_log_db.cursor()
+    pattern = f"{basefolder}/%"
+    cursor.execute(
+        "SELECT rel_path, COUNT(*) AS hit_count FROM file_access_log WHERE rel_path LIKE ? GROUP BY rel_path",
+        (pattern,)
+    )
+    return {row["rel_path"]: row["hit_count"] for row in cursor.fetchall()}
+
+
+def log_structure(root_path, max_depth=None, show_files=False):
+    """
+    Log folder structure up to max_depth levels (root = depth 1).
+    If max_depth is None, traverse all depths. Files are logged only when show_files is True.
+    """
+    depth_label = "all" if max_depth is None else f"<= {max_depth}"
+    log(f"Folder structure (depth {depth_label}) for '{root_path}':")
+
+    def _walk(path, depth):
+        if max_depth is not None and depth > max_depth:
+            return
+        try:
+            with os.scandir(path) as it:
+                entries = sorted(it, key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower()))
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        if entry.name.startswith(('.', '@', '#')):
+                            continue
+                        if entry.name.lower() in {"transkription"}:
+                            continue
+                        indent = "  " * (depth - 1)
+                        log(f"{indent}- {entry.name}/")
+                        _walk(entry.path, depth + 1)
+                    elif show_files:
+                        indent = "  " * (depth - 1)
+                        log(f"{indent}- {entry.name}")
+        except PermissionError:
+            indent = "  " * (depth - 1)
+            log(f"{indent}- [permission denied]")
+
+    _walk(root_path, depth=1)
+
+
+def log_file(relative_path: str, filename: str):
+    """Debug helper to log each file that is indexed."""
+    log(f"  file: {relative_path} ({filename})")
+
+
+def log_directory_batch(directory: str, files: list[str]):
+    """Log file count for a directory without listing filenames."""
+    if not files:
+        return
+    log(f" Dir {directory or '/'}: {len(files)} files")
+
+
 def updatefileindex():
     cursor = search_db.cursor()
+    totals = {"folders": 0, "scanned": 0, "deleted": 0}
 
     # Load folder configuration from JSON file.
     with open(FOLDER_CONFIG, "r", encoding="utf-8") as f:
@@ -81,16 +146,21 @@ def updatefileindex():
     # Process each configured base folder.
     for config in config_data:
         for folder in config.get("folders", []):
+            totals["folders"] += 1
             foldername = folder.get("foldername")
-            print(f"Processing folder: {foldername}")
+            log(f"Processing folder: {foldername}")
             raw_folderpath = folder.get("folderpath")
             norm_folderpath = os.path.normpath(raw_folderpath)
+            log_structure(norm_folderpath, max_depth=None, show_files=False)
             # Precompute the length of the base folder path (plus one for the separator)
             base_len = len(norm_folderpath) + 1
+            # Prefetch hit counts for this basefolder to avoid per-file queries
+            hitcount_map = get_hit_counts_for_basefolder(foldername)
 
             # Accumulate scanned file data and keys for this base folder.
             scanned_files = []  # Each entry: (relative_path, basefolder, filename, filetype, transcript, hitcount)
             current_keys = set()
+            dir_files = defaultdict(list)  # map of directory -> list of filenames
             for entry in scan_dir(norm_folderpath):
                 transcript = None
                 entry_path = os.path.normpath(entry.path)
@@ -103,12 +173,8 @@ def updatefileindex():
                 relative_path = os.path.join(foldername, rel_part).replace(os.sep, '/')
                 filetype = os.path.splitext(entry.name)[1].lower()
                 
-                if filetype not in ['.mp3', '.wav', '.ogg', '.m4a', '.flac']:
-                    # Skip non-audio files.
-                    continue
-                
-                # Retrieve the hit count for this file.
-                hit_count = get_hit_count(relative_path)
+                # Retrieve the hit count for this file from pre-fetched map.
+                hit_count = hitcount_map.get(relative_path, 0)
                 
                 # Determine the site
                 if foldername == 'Gottesdienste Speyer':
@@ -134,8 +200,15 @@ def updatefileindex():
                     
                 performance_date = hf.extract_date_from_string(relative_path)
 
+                # Debug: batch file logging per directory
+                dir_files[os.path.dirname(relative_path)].append(entry.name)
+
                 scanned_files.append((relative_path, foldername, entry.name, filetype, category, titel, name, performance_date, site, transcript, hit_count))
                 current_keys.add((relative_path, entry.name))
+
+            # After scanning, log grouped files per directory
+            for d, files in dir_files.items():
+                log_directory_batch(d, files)
 
             # Remove database entries for files under this base folder that are no longer on disk.
             pattern = foldername + os.sep + '%'
@@ -143,6 +216,8 @@ def updatefileindex():
             db_rows = cursor.fetchall()
             keys_in_db = set((row["relative_path"], row["filename"]) for row in db_rows)
             keys_to_delete = keys_in_db - current_keys
+            deleted_count = len(keys_to_delete)
+            totals["deleted"] += deleted_count
             for key in keys_to_delete:
                 cursor.execute("DELETE FROM files WHERE relative_path = ? AND filename = ?", key)
 
@@ -154,7 +229,11 @@ def updatefileindex():
 
             # Commit changes after processing this base folder.
             search_db.commit()
+            folder_scanned = len(scanned_files)
+            totals["scanned"] += folder_scanned
+            log(f"Indexed {folder_scanned} files (deleted {deleted_count}) in '{foldername}'")
 
+    log(f"Index update finished: folders={totals['folders']}, files indexed={totals['scanned']}, removed={totals['deleted']}")
     return "File index updated successfully"
 
 def convert_dates(search_db,
