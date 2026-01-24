@@ -562,7 +562,8 @@ def list_directory_contents(directory, subpath):
                     continue
 
                 if entry.is_dir(follow_symlinks=False):
-                    if entry.name in ["Transkription", "@eaDir", ".ai"]:
+                    # skip system/hidden helper folders
+                    if entry.name in ["Transkription", "@eaDir", ".app", "#recycle"]:
                         continue
                     rel_path = os.path.join(subpath, entry.name) if subpath else entry.name
                     
