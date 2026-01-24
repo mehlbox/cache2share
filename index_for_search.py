@@ -224,6 +224,7 @@ def updatefileindex():
             last_log_time = start_time
             next_log_count = PROGRESS_EVERY_FILES
             scanned_count = 0
+            last_log_count = 0
 
             extract_structure = hf.extract_structure_from_string
             extract_date = hf.extract_date_from_string
@@ -274,17 +275,20 @@ def updatefileindex():
                 now = monotonic()
                 if scanned_count >= next_log_count or (now - last_log_time) >= PROGRESS_EVERY_SECS:
                     elapsed = max(now - start_time, 0.0001)
-                    rate = scanned_count / elapsed
-                    log(f"  progress: {scanned_count} files, {scan_stats['dirs']} dirs, {rate:.1f} files/s")
+                    window_elapsed = max(now - last_log_time, 0.0001)
+                    window_count = scanned_count - last_log_count
+                    window_rate = window_count / window_elapsed
+                    log(f"  progress: {scanned_count} files, {scan_stats['dirs']} dirs, {window_rate:.1f} files/s")
                     last_log_time = now
+                    last_log_count = scanned_count
                     next_log_count = scanned_count + PROGRESS_EVERY_FILES
 
             # Progress indicator
             dir_count = scan_stats["dirs"]
             file_count = scanned_count
             elapsed = max(monotonic() - start_time, 0.0001)
-            rate = file_count / elapsed
-            log(f"Scan summary for '{foldername}': {dir_count} dirs, {file_count} files, {rate:.1f} files/s")
+            avg_rate = file_count / elapsed
+            log(f"Scan summary for '{foldername}': {dir_count} dirs, {file_count} files, {avg_rate:.1f} files/s avg")
             if scan_stats["skipped_dirs"]:
                 log(f"  skipped dirs: {scan_stats['skipped_dirs']}")
             if scan_stats["perm_errors"]:

@@ -23,6 +23,7 @@ class SimpleAudioPlayer {
     this.isSeeking    = false;
     this.rafId        = null;
     this.abortCtrl    = null;
+    this._hasMetadata = false;
 
     // Pre-compute icons once
     const fill = getComputedStyle(document.documentElement)
@@ -58,6 +59,7 @@ class SimpleAudioPlayer {
    */
   _pushPositionState(force = false) {
     if (!navigator.mediaSession?.setPositionState) return;
+    if (!this._hasMetadata) return;
 
     const duration = this.audio.duration;
     const position = this.audio.currentTime;
@@ -91,7 +93,17 @@ class SimpleAudioPlayer {
       this.minBtn.addEventListener('click', () => this.toggleCollapse());
     }
 
+    this.audio.addEventListener('loadstart', () => {
+      this._hasMetadata = false;
+      this.timeline.min = 0;
+      this.timeline.max = 0;
+      this.timeline.value = 0;
+      this.timeline.style.backgroundSize = '0% 100%';
+      this.timeInfo.textContent = '00:00 / --:--';
+    });
+
     this.audio.addEventListener('loadedmetadata', () => {
+      this._hasMetadata = true;
       this.timeline.min   = 0;
       this.timeline.max   = this.audio.duration;
       this.timeline.value = 0;
@@ -150,7 +162,7 @@ class SimpleAudioPlayer {
   }
 
   updateTimeline() {
-    if (!this.audio.duration || this.isSeeking) return;
+    if (!this._hasMetadata || !this.audio.duration || this.isSeeking) return;
 
     // 1) Move the thumb
     this.timeline.value = this.audio.currentTime;
@@ -208,8 +220,12 @@ class SimpleAudioPlayer {
     const urlWithReq = `/media/${relUrl}${relUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(requestId)}`;
 
     // Reset any residual state from the previous track before we fetch the new one
+    this._hasMetadata = false;
     this.audio.pause();
-    this.audio.currentTime = 0;
+    this.audio.removeAttribute('src');
+    this.audio.load();
+    this.timeline.min = 0;
+    this.timeline.max = 0;
     this.timeline.value = 0;
     this.timeline.style.backgroundSize = '0% 100%';
     this.timeInfo.textContent = '00:00 / --:--';
@@ -231,6 +247,7 @@ class SimpleAudioPlayer {
       if (!head.ok) throw new Error(`Status ${head.status}`);
 
       this.audio.src = urlWithReq;
+      this.audio.load();
       await this.audio.play();
 
       // Full breadcrumb
