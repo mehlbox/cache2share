@@ -139,21 +139,21 @@ def process_file(file_path, model, audio_input):
     Transcribe the audio file into one markdown file.
     If special case (German sermon in Russian or Russian-marked file), transcribe both in Russian and German into the same file.
     """
-    file_name = os.path.basename(file_path)
+    # file_name = os.path.basename(file_path)
 
-    # Detect spoken language
-    detected = detect_language(model, audio_input)
+    # # Detect spoken language
+    # detected = detect_language(model, audio_input)
 
-    # Determine which languages to transcribe
-    if (detected == 'ru' and 'predigt' in file_name.lower()) or \
-       (detected == 'de' and 'russisch' in file_name.lower()):
-        langs = ['de', 'ru']
-    elif detected == 'en':  # songs often mis-detected as English
-        langs = ['de']
-    elif detected in ('de', 'ru'):
-        langs = [detected]
-    else:
-        langs = ['ru']
+    # # Determine which languages to transcribe
+    # if (detected == 'ru' and 'predigt' in file_name.lower()) or \
+    #    (detected == 'de' and 'russisch' in file_name.lower()):
+    #     langs = ['de', 'ru']
+    # elif detected == 'en':  # songs often mis-detected as English
+    #     langs = ['de']
+    # elif detected in ('de', 'ru'):
+    #     langs = [detected]
+    # else:
+    langs = ['de', 'ru', 'en']
 
     # Collect segments for combined result
     lang_collection = {}
