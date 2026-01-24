@@ -105,6 +105,11 @@ main > * {
   font-size: 17px;
 }
 
+/* Spacing for alerts so they don't stick to edges or neighbors */
+.alert {
+  margin: 12px 0;
+}
+
 /* Carded content shell */
 main.tab-content,
 section.tab-content {

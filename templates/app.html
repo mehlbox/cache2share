@@ -187,6 +187,18 @@
   <!-- Global Audio Player in Footer -->
   <footer>
     <div class="audio-player-container" id="audioPlayerContainer">
+      <button type="button" class="minimize-button icon-color" aria-label="Player einklappen" aria-expanded="true">
+        <span class="icon-collapse" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M5 12h14" />
+          </svg>
+        </span>
+        <span class="icon-expand" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </span>
+      </button>
       <div class="audio-player">
         <audio id="globalAudio" prefetch="auto">
           Your browser does not support the audio element.

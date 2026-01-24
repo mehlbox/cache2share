@@ -6,7 +6,8 @@ class SimpleAudioPlayer {
     infoSelector = '#timeInfo',
     nowPlayingSelector = '#nowPlayingInfo',
     containerSelector = '#audioPlayerContainer',
-    footerSelector = 'footer'
+    footerSelector = 'footer',
+    minimizeBtnSelector = '.minimize-button'
   } = {}) {
     // Elements
     this.audio     = document.querySelector(audioSelector);
@@ -16,6 +17,7 @@ class SimpleAudioPlayer {
     this.nowInfo   = document.querySelector(nowPlayingSelector);
     this.container = document.querySelector(containerSelector);
     this.footer    = document.querySelector(footerSelector);
+    this.minBtn    = document.querySelector(minimizeBtnSelector);
 
     // State
     this.isSeeking    = false;
@@ -60,6 +62,9 @@ class SimpleAudioPlayer {
 
   _bindEvents() {
     this.playBtn.addEventListener('click', () => this.togglePlay());
+    if (this.minBtn) {
+      this.minBtn.addEventListener('click', () => this.toggleCollapse());
+    }
 
     this.audio.addEventListener('loadedmetadata', () => {
       this.timeline.min   = 0;
@@ -135,6 +140,14 @@ class SimpleAudioPlayer {
         playbackRate: this.audio.playbackRate,
         position:     this.audio.currentTime
       });
+    }
+  }
+
+  toggleCollapse() {
+    const collapsed = this.container.classList.toggle('collapsed');
+    if (this.minBtn) {
+      this.minBtn.setAttribute('aria-expanded', (!collapsed).toString());
+      this.minBtn.setAttribute('aria-label', collapsed ? 'Player ausklappen' : 'Player einklappen');
     }
   }
 
