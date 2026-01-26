@@ -15,9 +15,11 @@ with open("app_config.json", 'r') as file:
 FILETYPE_GROUPS = {
     'audio': ('.mp3', '.wav', '.ogg', '.m4a', '.flac'),
     'video': ('.mp4', '.mov', '.mkv', '.avi', '.webm'),
-    'image': ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff')
+    'image': ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff'),
+    'liedtext': ('.sng',)
 }
 ALL_GROUP_EXTS = tuple(sorted({ext for group in FILETYPE_GROUPS.values() for ext in group}))
+ALL_GROUP_KEYS = set(FILETYPE_GROUPS.keys())
 
 def searchcommand():
     query = request.form.get("query", "").strip()
@@ -88,7 +90,7 @@ def searchcommand():
     include_other = 'other' in filetypes
 
     # If not all groups selected, apply filter
-    if set(filetypes) != {'audio', 'video', 'image', 'other'}:
+    if set(filetypes) != (ALL_GROUP_KEYS | {'other'}):
         clauses = []
         if selected_groups:
             ext_list = tuple({ext for g in selected_groups for ext in FILETYPE_GROUPS[g]})

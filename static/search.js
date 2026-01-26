@@ -21,12 +21,18 @@ function initSearch() {
                 const parentFolder = file.relative_path.split('/').slice(0, -1).join('/');
                 const transcriptURL = '/transcript/' + parentFolder + '/Transkription/' + filenameWithoutExtension + '.md';
                 const isAudio = audioExts.includes((file.filetype || '').toLowerCase());
+                const isSng = (file.filetype || '').toLowerCase() === '.sng' || (file.filename || '').toLowerCase().endsWith('.sng');
                 const encodedRelPath = encodeURI(file.relative_path);
 
                 card.className = 'card';
-                const fileAction = isAudio
-                  ? `<button class="btn btn-light play-audio-btn" onclick="player.loadTrack('${file.relative_path}')" style="width:100%;"><i class="bi bi-volume-up"></i> ${filenameWithoutExtension}</button>`
-                  : `<a class="btn btn-light download-btn" href="/media/${encodedRelPath}" download style="width:100%;"><i class="bi bi-download"></i> ${file.filename}</a>`;
+                let fileAction = '';
+                if (isSng) {
+                  fileAction = `<button class="btn btn-light open-sng-btn" data-path="${file.relative_path}" style="width:100%;"><i class="bi bi-music-note-list"></i> ${filenameWithoutExtension}</button>`;
+                } else if (isAudio) {
+                  fileAction = `<button class="btn btn-light play-audio-btn" onclick="player.loadTrack('${file.relative_path}')" style="width:100%;"><i class="bi bi-volume-up"></i> ${filenameWithoutExtension}</button>`;
+                } else {
+                  fileAction = `<a class="btn btn-light download-btn" href="/media/${encodedRelPath}" download style="width:100%;"><i class="bi bi-download"></i> ${file.filename}</a>`;
+                }
 
                 card.innerHTML = `
                     <div class="card-body">
@@ -47,6 +53,7 @@ function initSearch() {
             }
             attachEventListeners();
             attachSearchFolderButtons();
+            attachSearchSngButtons();
         } else {
             resultsDiv.innerHTML = `<h5>${total} Treffer</h5><p>Keine Treffer gefunden.</p>`;
         }
@@ -225,6 +232,18 @@ function attachSearchFolderButtons() {
             const folder = btn.dataset.folder;
             const file = btn.dataset.file;
             openFolderAndHighlight(folder, file);
+        });
+    });
+}
+
+function attachSearchSngButtons() {
+    document.querySelectorAll('.open-sng-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const path = btn.dataset.path;
+            if (typeof window.openSngModal === 'function') {
+                window.openSngModal(path);
+            }
         });
     });
 }

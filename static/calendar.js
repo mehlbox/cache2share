@@ -286,6 +286,10 @@
   // Helper to insert entries sorted by time inside an existing day block
   function addCalendarEntry(entry) {
     if (!entry || !entry.date) return;
+    if (entry.id) {
+      const existing = document.querySelector(`.calendar-entry-row[data-id="${entry.id}"]`);
+      if (existing) return;
+    }
     const block = document.querySelector(`.calendar-day[data-date="${entry.date}"]`);
     if (!block) return;
 
@@ -340,6 +344,7 @@
   }
 
   async function loadCalendarEntries() {
+    const fetchToken = (window._calendarFetchToken = (window._calendarFetchToken || 0) + 1);
     const { start, end } = getCalendarRange();
     const todayIso = toLocalISO(start);
     const endIso = toLocalISO(end);
@@ -351,6 +356,7 @@
       const response = await fetch(`/api/calendar?start=${todayIso}&end=${endIso}`);
       if (!response.ok) throw new Error('Fehler beim Laden');
       const entries = await response.json();
+      if (fetchToken !== window._calendarFetchToken) return;
       entries.forEach(entry => {
         addLocationOption(entry.location);
         addCalendarEntry(entry);

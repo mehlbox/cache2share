@@ -307,6 +307,8 @@ function renderContent(data) {
           currentMusicFiles.push({ path: file.path, index: idx, title: file.name.replace('.mp3', '') });
         } else if (file.file_type === 'image') {
           symbol = '<i class="bi bi-image"></i>';
+        } else if ((file.name || '').toLowerCase().endsWith('.sng')) {
+          symbol = '<i class="bi bi-music-note-list"></i>';
         }
         const indexAttr = file.file_type === 'music' ? ` data-index="${currentMusicFiles.length - 1}"` : '';
         contentHTML += `<li class="file-item">
@@ -485,6 +487,12 @@ document.querySelectorAll('.play-file').forEach(link => {
 
     const { fileType, url: relUrl, index } = this.dataset;
     const now = Date.now();
+    const lowerUrl = (relUrl || '').toLowerCase();
+
+    if (lowerUrl.endsWith('.sng')) {
+      openSngModal(relUrl);
+      return;
+    }
 
     if (fileType === 'music') {
       // If this is the same track already loaded, ignore to avoid extra GETs and unselects.
@@ -608,6 +616,167 @@ document.querySelectorAll('.play-file').forEach(link => {
   }
 
 } // End of attachEventListeners function
+
+function escapeHtml(text) {
+  return (text || '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[char]));
+}
+
+function formatSngLine(line) {
+  let safe = escapeHtml(line);
+  safe = safe.replace(/&lt;dfn&gt;/gi, '<span class="song-translation">');
+  safe = safe.replace(/&lt;\/dfn&gt;/gi, '</span>');
+  safe = safe.replace(/&lt;small&gt;/gi, '<span class="song-small">');
+  safe = safe.replace(/&lt;\/small&gt;/gi, '</span>');
+  return safe;
+}
+
+function parseSngText(rawText) {
+  const text = (rawText || '').replace(/\r/g, '');
+  const lines = text.split('\n');
+  const meta = {};
+  const sections = [];
+  let current = null;
+  let inBody = false;
+
+  const pushCurrent = () => {
+    if (!current) return;
+    while (current.lines.length && current.lines[current.lines.length - 1].trim() === '') {
+      current.lines.pop();
+    }
+    if (current.title || current.lines.length) {
+      sections.push(current);
+    }
+    current = null;
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/\uFEFF/g, '');
+    const trimmed = line.trim();
+
+    if (!inBody && trimmed.startsWith('#')) {
+      const idx = trimmed.indexOf('=');
+      if (idx > 1) {
+        const key = trimmed.slice(1, idx).trim();
+        const value = trimmed.slice(idx + 1).trim();
+        if (key) meta[key] = value;
+      }
+      continue;
+    }
+
+    if (trimmed === '---' || trimmed === '-----' || trimmed === '----') {
+      inBody = true;
+      pushCurrent();
+      continue;
+    }
+
+    if (!inBody && trimmed === '') {
+      continue;
+    }
+
+    inBody = true;
+    if (!current) {
+      if (!trimmed) continue;
+      current = { title: trimmed, lines: [] };
+      continue;
+    }
+    current.lines.push(line);
+  }
+  pushCurrent();
+
+  if (!sections.length) {
+    const bodyLines = lines
+      .filter(l => l && !l.trim().startsWith('#') && !['---', '-----', '----'].includes(l.trim()));
+    if (bodyLines.length) {
+      sections.push({ title: '', lines: bodyLines });
+    }
+  }
+
+  return { meta, sections };
+}
+
+function buildSngHtml(parsed, fallbackTitle) {
+  const meta = parsed.meta || {};
+  const sections = parsed.sections || [];
+  const title = meta.Title || fallbackTitle || 'Liedtext';
+
+  const metaRows = [];
+  const pushMeta = (label, value, asChips = false) => {
+    if (!value) return;
+    if (asChips) {
+      const chips = value
+        .split(',')
+        .map(v => v.trim())
+        .filter(Boolean)
+        .map(v => `<span class="song-chip">${escapeHtml(v)}</span>`)
+        .join('');
+      if (chips) {
+        metaRows.push(`<div><div class="song-meta-label">${escapeHtml(label)}</div><div class="song-chip-row">${chips}</div></div>`);
+      }
+      return;
+    }
+    metaRows.push(`<div><div class="song-meta-label">${escapeHtml(label)}</div><div class="song-meta-value">${escapeHtml(value)}</div></div>`);
+  };
+
+  pushMeta('Liederbuch', meta.Songbook);
+  pushMeta('ID', meta.ChurchSongID);
+  pushMeta('Stichworte', meta.Keywords, true);
+  pushMeta('Reihenfolge', meta.VerseOrder, true);
+  pushMeta('Sprache', meta.LangCount);
+
+  let html = '<div class="song-sheet">';
+  html += `<div class="song-header"><h2>${escapeHtml(title)}</h2></div>`;
+  if (metaRows.length) {
+    html += `<div class="song-meta">${metaRows.join('')}</div>`;
+  }
+
+  sections.forEach(section => {
+    const heading = section.title ? `<h4>${escapeHtml(section.title)}</h4>` : '';
+    const body = section.lines.map(l => formatSngLine(l)).join('<br>');
+    html += `<section class="song-section">${heading}<p>${body}</p></section>`;
+  });
+
+  html += '</div>';
+  return html;
+}
+
+function openSngModal(relUrl) {
+  if (!relUrl) return;
+  const modal = document.getElementById('transcriptModal');
+  const content = document.getElementById('transcriptContent');
+  if (!modal || !content) return;
+
+  const encodedPath = encodeSubpath(relUrl);
+  const filename = decodeURIComponent(relUrl.split('/').pop() || '').replace(/\.sng$/i, '');
+  content.innerHTML = '<p>Lade Liedtext…</p>';
+  modal.style.display = 'block';
+
+  fetch(`/media/${encodedPath}`)
+    .then(response => {
+      if (!response.ok) throw new Error('Laden fehlgeschlagen');
+      return response.arrayBuffer();
+    })
+    .then(buffer => {
+      let text = '';
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+      } catch (err) {
+        text = new TextDecoder('windows-1252').decode(buffer);
+      }
+      const parsed = parseSngText(text);
+      content.innerHTML = buildSngHtml(parsed, filename);
+    })
+    .catch(() => {
+      content.innerHTML = '<p>Der Liedtext konnte nicht geladen werden.</p>';
+    });
+}
+
+window.openSngModal = openSngModal;
 
 function initTranscriptModal() {
   const modal = document.getElementById('transcriptModal');

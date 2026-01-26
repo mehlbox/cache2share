@@ -457,6 +457,83 @@ footer .audio-player-container {
   overflow-x: auto;
 }
 
+#transcriptContent .song-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#transcriptContent .song-header h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+#transcriptContent .song-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  background: #f8fbff;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+
+#transcriptContent .song-meta-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted-text);
+  margin-bottom: 4px;
+}
+
+#transcriptContent .song-meta-value {
+  font-weight: 600;
+  color: var(--brand-ink);
+}
+
+#transcriptContent .song-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#transcriptContent .song-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: var(--brand-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#transcriptContent .song-section {
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: var(--card-shadow);
+}
+
+#transcriptContent .song-section h4 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: var(--brand-navy);
+}
+
+#transcriptContent .song-section p {
+  margin: 0;
+  white-space: pre-line;
+  line-height: 1.6;
+}
+
+#transcriptContent .song-translation {
+  color: var(--muted-text);
+}
+
+#transcriptContent .song-small {
+  font-size: 0.9em;
+}
+
 
 /* Center the reload control */
 #directory-controls {
