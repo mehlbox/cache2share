@@ -639,10 +639,21 @@ function initAppPage() {
 
   // Load initial directory based on URL.
   let initialSubpath = '';
+  const pendingFolderOpen = getPendingFolderOpen();
   if (window.location.pathname.indexOf('/path/') === 0) {
     initialSubpath = window.location.pathname.substring(6); // remove "/path/"
   }
-  loadDirectory(initialSubpath);
+  if (pendingFolderOpen?.folder !== undefined) {
+    initialSubpath = pendingFolderOpen.folder || '';
+  }
+  loadDirectory(initialSubpath).then(() => {
+    if (pendingFolderOpen?.file) {
+      highlightPendingFile(pendingFolderOpen.file);
+    }
+    if (pendingFolderOpen) {
+      clearPendingFolderOpen();
+    }
+  });
 }
 
 
@@ -730,6 +741,32 @@ function syncThemeColor() {
 }
 
 // syncThemeColor is called during app init.
+
+function getPendingFolderOpen() {
+  try {
+    const raw = sessionStorage.getItem('pendingFolderOpen');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingFolderOpen() {
+  try {
+    sessionStorage.removeItem('pendingFolderOpen');
+  } catch {
+    // ignore
+  }
+}
+
+function highlightPendingFile(filePath) {
+  if (!filePath) return;
+  const target = document.querySelector(`.play-file[data-url=\"${filePath}\"]`);
+  if (target) {
+    target.classList.add('search-highlight');
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
 
 if (window.PageRegistry && typeof window.PageRegistry.register === 'function') {
   window.PageRegistry.register('app', { init: initAppPage });

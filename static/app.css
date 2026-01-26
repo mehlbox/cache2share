@@ -1251,3 +1251,8 @@ footer .audio-player-container {
   background-color: rgba(246, 195, 68, 0.25);
   border-radius: 4px;
 }
+
+.file-access-actions {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}

@@ -93,18 +93,30 @@
         <div class="card-body">
           {% if top20_files %}
           <div class="table-responsive">
-            <table class="table table-striped">
+            <table class="table table-striped" id="file-access-table">
               <thead>
                 <tr>
                   <th>Access Count</th>
                   <th>File Path</th>
+                  <th>Aktion</th>
                 </tr>
               </thead>
               <tbody>
                 {% for row in top20_files %}
+                {% set parent_path = row.rel_path.rsplit('/', 1)[0] if '/' in row.rel_path else '' %}
                 <tr>
                   <td>{{ row.access_count }}</td>
                   <td>{{ row.rel_path }}</td>
+                  <td>
+                    <div class="d-flex gap-2 file-access-actions">
+                      <button class="btn btn-light btn-sm play-access-btn" data-path="{{ row.rel_path | e }}" title="Play" aria-label="Play">
+                        <i class="bi bi-volume-up"></i>
+                      </button>
+                      <button class="btn btn-light btn-sm folder-open-btn" data-folder="{{ parent_path | e }}" data-file="{{ row.rel_path | e }}" title="Ordner öffnen" aria-label="Ordner öffnen">
+                        <i class="bi bi-folder"></i>
+                      </button>
+                    </div>
+                  </td>
                 </tr>
                 {% endfor %}
               </tbody>
