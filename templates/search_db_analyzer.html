@@ -5,7 +5,7 @@
 
 {% block content %}
 <div class="container">
-  <h2>Index auswerten</h2>
+  <h2>Ordner auswerten</h2>
   <p class="text-muted">
     Ordner auswählen und die Anzahl der Dateien pro Kategorie aus der Dateiindex abrufen.
   </p>
@@ -28,16 +28,33 @@
       <h4 class="mb-0">Ergebnis</h4>
       <span class="badge bg-secondary" id="totalCount"></span>
     </div>
-    <div class="table-responsive">
-      <table class="table table-striped align-middle">
-        <thead>
-          <tr>
-            <th>Kategorie</th>
-            <th>Anzahl Dateien</th>
-          </tr>
-        </thead>
-        <tbody id="result-body"></tbody>
-      </table>
+    <div class="row g-3">
+      <div class="col-lg-7">
+        <div class="table-responsive">
+          <table class="table table-striped align-middle">
+            <thead>
+              <tr>
+                <th>Kategorie</th>
+                <th>Anzahl Dateien</th>
+              </tr>
+            </thead>
+            <tbody id="result-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="col-lg-5">
+        <div class="table-responsive">
+          <table class="table table-striped align-middle">
+            <thead>
+              <tr>
+                <th>Dateityp</th>
+                <th>Anzahl Dateien</th>
+              </tr>
+            </thead>
+            <tbody id="filetype-body"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 </div>

@@ -20,6 +20,7 @@
     const feedback = document.getElementById('analyzer-feedback');
     const resultWrapper = document.getElementById('analyzer-result');
     const resultBody = document.getElementById('result-body');
+    const filetypeBody = document.getElementById('filetype-body');
     const totalCount = document.getElementById('totalCount');
     const levelsContainer = document.getElementById('folder-levels');
 
@@ -198,6 +199,9 @@
         }
 
         resultBody.innerHTML = '';
+        if (filetypeBody) {
+          filetypeBody.innerHTML = '';
+        }
         if (data.categories && data.categories.length) {
           data.categories.forEach((row) => {
             const tr = document.createElement('tr');
@@ -217,6 +221,29 @@
           td.textContent = 'Keine Treffer gefunden.';
           tr.appendChild(td);
           resultBody.appendChild(tr);
+        }
+
+        if (filetypeBody) {
+          if (data.filetypes && data.filetypes.length) {
+            data.filetypes.forEach((row) => {
+              const tr = document.createElement('tr');
+              const type = document.createElement('td');
+              const cnt = document.createElement('td');
+
+              type.textContent = row.type || 'Misc';
+              cnt.textContent = row.count;
+
+              tr.append(type, cnt);
+              filetypeBody.appendChild(tr);
+            });
+          } else {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 2;
+            td.textContent = 'Keine Datei-Typen gefunden.';
+            tr.appendChild(td);
+            filetypeBody.appendChild(tr);
+          }
         }
 
         totalCount.textContent = `${data.total || 0} Dateien`;
