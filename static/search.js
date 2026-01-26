@@ -1,4 +1,7 @@
-document.addEventListener('DOMContentLoaded', function() {
+function initSearch() {
+    const form = document.getElementById('searchForm');
+    if (!form || form.dataset.bound) return;
+    form.dataset.bound = '1';
 
     // Function to render search results from a response object
     function renderResults(data) {
@@ -88,7 +91,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // Form submission event
-    document.getElementById('searchForm').addEventListener('submit', function(e) {
+    form.addEventListener('submit', function(e) {
         e.preventDefault();
         const query = document.getElementById('query').value.trim();
         const includeTranscript = document.getElementById('includeTranscript').checked;
@@ -203,7 +206,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // window.location.href = '/';
         viewMain();
     });
-});
+}
 
 function attachSearchFolderButtons() {
     document.querySelectorAll('.folder-open-btn').forEach(btn => {
@@ -241,4 +244,7 @@ function syncThemeColor() {
   }
   
   // sync once on load
-  document.addEventListener('DOMContentLoaded', syncThemeColor);
+  // syncThemeColor handled by app init.
+
+
+window.initSearch = initSearch;

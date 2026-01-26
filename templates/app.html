@@ -1,33 +1,34 @@
 {% extends 'base.html' %}
 
 {% block title %}{{ title_short }}{% endblock %}
+{% block page_id %}app{% endblock %}
 
 {% block head_extra %}
-  <meta property="og:title" content="{{ og_title }}">
-  <meta property="og:description" content="{{ og_description }}">
-  <meta property="og:image" content="/icon/logo-192x192.png">
-  <meta property="og:type" content="website">
-  <meta name="description" content="... uns aber, die wir gerettet werden, ist es eine Gotteskraft.">
-  <meta name="author" content="{{ title_short }}">
-  <link rel="icon" href="/icon/logo-192x192.png" type="image/png" sizes="192x192">
-  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
-  <link rel="touch-icon" href="/icon/logo-192x192.png">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="mobile-web-app-status-bar-style" content="default">
-  <meta name="mobile-web-app-title" content="Gottesdienste">
-  <link rel="stylesheet" href="{{ url_for('static', filename='gallery.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='audioplayer.css') }}">
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-  <script>const admin_enabled = {{ admin_enabled | tojson | safe }};</script>
+  <meta property="og:title" content="{{ og_title }}" data-page-head>
+  <meta property="og:description" content="{{ og_description }}" data-page-head>
+  <meta property="og:image" content="/icon/logo-192x192.png" data-page-head>
+  <meta property="og:type" content="website" data-page-head>
+  <meta name="description" content="... uns aber, die wir gerettet werden, ist es eine Gotteskraft." data-page-head>
+  <meta name="author" content="{{ title_short }}" data-page-head>
+  <link rel="icon" href="/icon/logo-192x192.png" type="image/png" sizes="192x192" data-page-head>
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}" data-page-head>
+  <link rel="touch-icon" href="/icon/logo-192x192.png" data-page-head>
+  <meta name="mobile-web-app-capable" content="yes" data-page-head>
+  <meta name="mobile-web-app-status-bar-style" content="default" data-page-head>
+  <meta name="mobile-web-app-title" content="Gottesdienste" data-page-head>
+  <link rel="stylesheet" href="{{ url_for('static', filename='gallery.css') }}" data-page-head>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" data-page-head></script>
 {% endblock %}
 
 {% block content %}
   <!-- Tab Navigation -->
   {% if features %}
     <nav class="main-tabs">
-      {% if "files"    in features %}<button class="tab-button active" data-tab="browse">Audio/Photo</button>{% endif %}
-      {% if "messages" in features %}<button class="tab-button" data-tab="messages">Nachrichten</button>{% endif %}
-      {% if "calendar" in features %}<button class="tab-button" data-tab="calendar">Kalender</button>{% endif %}
+      <div class="main-tabs-scroll">
+        {% if "files"    in features %}<button class="tab-button active" data-tab="browse">Audio/Photo</button>{% endif %}
+        {% if "messages" in features %}<button class="tab-button" data-tab="messages">Nachrichten</button>{% endif %}
+        {% if "calendar" in features %}<button class="tab-button" data-tab="calendar">Kalender</button>{% endif %}
+      </div>
     </nav>
   {% endif %}
 
@@ -184,45 +185,6 @@
     </div>
   </search>
 
-  <!-- Global Audio Player in Footer -->
-  <footer>
-    <div class="audio-player-container" id="audioPlayerContainer">
-      <button type="button" class="minimize-button icon-color" aria-label="Player einklappen" aria-expanded="true">
-        <span class="icon-collapse" aria-hidden="true">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-            <path d="M5 12h14" />
-          </svg>
-        </span>
-        <span class="icon-expand" aria-hidden="true">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </span>
-      </button>
-      <div class="audio-player">
-        <audio id="globalAudio" prefetch="auto">
-          Your browser does not support the audio element.
-        </audio>
-        <div class="controls">
-          <button class="player-button icon-color">
-          </button>
-          <div class="slider">
-            <input type="range" class="timeline" max="100" value="0" step="0.1">
-            <div id="timeInfo" class="now-playing-info"></div>
-          </div>
-          <button class="sound-button icon-color" onclick="player.fileDownload()">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-              <path d="M12 2.25A9.75 9.75 0 1 1 2.25 12 9.75 9.75 0 0 1 12 2.25Zm0 5a.75.75 0 0 0-.75.75v4.19l-1.72-1.72a.75.75 0 1 0-1.06 1.06l3.03 3.03a.75.75 0 0 0 1.06 0l3.03-3.03a.75.75 0 1 0-1.06-1.06L12.75 12.2V8a.75.75 0 0 0-.75-.75ZM7.5 15.25a.75.75 0 0 0 0 1.5h9a.75.75 0 0 0 0-1.5Z" />
-            </svg>
-          </button>
-        </div>
-      </div>
-      <div id="nowPlayingInfo" class="now-playing-info">
-        keine Datei ausgewählt...
-      </div>
-    </div>
-  </footer>
-
   <!-- Transcript Modal -->
   <div id="transcriptModal">
     <div class="modal-content">
@@ -253,11 +215,6 @@
 {% endblock %}
 
 {% block scripts %}
-  <script src="{{ url_for('static', filename='audioplayer.js') }}"></script>
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
-  <script src="{{ url_for('static', filename='gallery.js') }}"></script>
-  <script src="{{ url_for('static', filename='search.js') }}"></script>
-  <script src="{{ url_for('static', filename='messages.js') }}"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

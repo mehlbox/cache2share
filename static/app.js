@@ -42,21 +42,28 @@ async function generateThumbsSequentially(entries) {
   }
 }
 
-// Cache common DOM elements
-const mainContainer = document.querySelector('main');
-const searchContainer = document.querySelector('search');
-const footer = document.querySelector('footer');
+function getMainContainer() {
+  return document.querySelector('main');
+}
 
-console.log(mainContainer, searchContainer, footer);
+function getSearchContainer() {
+  return document.querySelector('search');
+}
 
 function viewSearch() {
   // Hide the main container and show the search container
+  const mainContainer = getMainContainer();
+  const searchContainer = getSearchContainer();
+  if (!mainContainer || !searchContainer) return;
   mainContainer.style.display = 'none';
   searchContainer.style.display = 'block';
 }
 
 function viewMain() {
   // Hide the search container and show the main container
+  const mainContainer = getMainContainer();
+  const searchContainer = getSearchContainer();
+  if (!mainContainer || !searchContainer) return;
   searchContainer.style.display = 'none';
   mainContainer.style.display = 'block';
 }
@@ -572,7 +579,6 @@ document.querySelectorAll('.play-file').forEach(link => {
     link.addEventListener('click', function (event) {
       event.preventDefault();
       const url = '/create_token/' + this.getAttribute('data-url');
-      console.log(url);
       fetch(url)
         .then(response => {
           if (!response.ok) {
@@ -581,7 +587,6 @@ document.querySelectorAll('.play-file').forEach(link => {
           return response.text();
         })
         .then(data => {
-          console.log(data);
           document.getElementById('transcriptContent').innerHTML = data;
           document.getElementById('transcriptModal').style.display = 'block';
         })
@@ -593,25 +598,44 @@ document.querySelectorAll('.play-file').forEach(link => {
     });
   });
 
-  // Handle back/forward navigation.
-  window.addEventListener('popstate', function (event) {
-    const subpath = event.state ? event.state.subpath : '';
-    loadDirectory(subpath);
-  });
+  // Handle back/forward navigation (bind once).
+  if (!window.__appPopstateBound) {
+    window.addEventListener('popstate', function (event) {
+      const subpath = event.state ? event.state.subpath : '';
+      loadDirectory(subpath);
+    });
+    window.__appPopstateBound = true;
+  }
 
 } // End of attachEventListeners function
 
-// Modal close logic for transcript modal.
-document.addEventListener('DOMContentLoaded', function () {
-  const closeBtn = document.querySelector('#transcriptModal .close');
-  closeBtn.addEventListener('click', function () {
-    document.getElementById('transcriptModal').style.display = 'none';
-  });
+function initTranscriptModal() {
+  const modal = document.getElementById('transcriptModal');
+  if (!modal || modal.dataset.bound) return;
+
+  const closeBtn = modal.querySelector('.close');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', function () {
+      modal.style.display = 'none';
+    });
+  }
   window.addEventListener('click', function (event) {
-    if (event.target == document.getElementById('transcriptModal')) {
-      document.getElementById('transcriptModal').style.display = 'none';
+    if (event.target === modal) {
+      modal.style.display = 'none';
     }
   });
+  modal.dataset.bound = '1';
+}
+
+function initAppPage() {
+  attachEventListeners();
+  initTranscriptModal();
+  if (typeof window.initSearch === 'function') window.initSearch();
+  if (typeof window.initMessages === 'function') window.initMessages();
+  if (typeof window.initGallery === 'function') window.initGallery();
+  if (typeof window.initCalendar === 'function') window.initCalendar();
+
+  syncThemeColor();
 
   // Load initial directory based on URL.
   let initialSubpath = '';
@@ -619,7 +643,7 @@ document.addEventListener('DOMContentLoaded', function () {
     initialSubpath = window.location.pathname.substring(6); // remove "/path/"
   }
   loadDirectory(initialSubpath);
-});
+}
 
 
 
@@ -656,28 +680,32 @@ function reloadDirectory() {
 }
 
 
-document.getElementById('globalAudio').addEventListener('ended', () => {
-  
-  reloadDirectory().then(() => {
-    
-    // If we had a track playing, try to find it in the updated list.
-    if (currentTrackPath) {
-      const newIndex = currentMusicFiles.findIndex(file => file.path === currentTrackPath);
-      currentMusicIndex = newIndex;
-    }
-    
-    // Now, if there's a next track, auto-play it.
-    if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
-      const nextFile = currentMusicFiles[currentMusicIndex + 1];
-      const nextLink = document.querySelector(`.play-file[data-url="${nextFile.path}"]`);
-      if (nextLink) {
-        nextLink.click();
-      }
-    }
-  }).catch(error => {
-    console.error('Error during reload:', error);
-  });
-});
+if (!window.__appAudioEndedBound) {
+  const globalAudio = document.getElementById('globalAudio');
+  if (globalAudio) {
+    globalAudio.addEventListener('ended', () => {
+      reloadDirectory().then(() => {
+        // If we had a track playing, try to find it in the updated list.
+        if (currentTrackPath) {
+          const newIndex = currentMusicFiles.findIndex(file => file.path === currentTrackPath);
+          currentMusicIndex = newIndex;
+        }
+
+        // Now, if there's a next track, auto-play it.
+        if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
+          const nextFile = currentMusicFiles[currentMusicIndex + 1];
+          const nextLink = document.querySelector(`.play-file[data-url=\"${nextFile.path}\"]`);
+          if (nextLink) {
+            nextLink.click();
+          }
+        }
+      }).catch(error => {
+        console.error('Error during reload:', error);
+      });
+    });
+    window.__appAudioEndedBound = true;
+  }
+}
 
 // document.addEventListener("DOMContentLoaded", function() {
 //   // Automatically reload every 5 minutes (300,000 milliseconds)
@@ -701,4 +729,14 @@ function syncThemeColor() {
     .forEach(svg => svg.setAttribute('fill', cssVar));
 }
 
-document.addEventListener('DOMContentLoaded', syncThemeColor);
+// syncThemeColor is called during app init.
+
+if (window.PageRegistry && typeof window.PageRegistry.register === 'function') {
+  window.PageRegistry.register('app', { init: initAppPage });
+} else {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initAppPage);
+  } else {
+    initAppPage();
+  }
+}

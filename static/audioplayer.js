@@ -1,3 +1,5 @@
+const AUDIO_PLAYER_STATE_KEY = 'globalAudioPlayerState';
+
 class SimpleAudioPlayer {
   constructor({
     audioSelector = '#globalAudio',
@@ -53,6 +55,11 @@ class SimpleAudioPlayer {
 
     // Setup MediaSession handlers + heartbeat
     this._initMediaSession();
+
+    // Restore previous playback state (if any) and persist on navigation
+    this._restoreState();
+    window.addEventListener('pagehide', () => this._saveState());
+    window.addEventListener('beforeunload', () => this._saveState());
   }
 
   /**
@@ -68,9 +75,8 @@ class SimpleAudioPlayer {
     if (!Number.isFinite(duration) || duration <= 0) return;
     if (!Number.isFinite(position) || position < 0) return;
 
-    const playbackRate = this.audio.paused
-      ? 0
-      : (Number.isFinite(this.audio.playbackRate) ? this.audio.playbackRate : 1);
+    let playbackRate = Number.isFinite(this.audio.playbackRate) ? this.audio.playbackRate : 1;
+    if (!playbackRate) playbackRate = 1;
 
     try {
       if ('playbackState' in navigator.mediaSession) {
@@ -206,11 +212,59 @@ class SimpleAudioPlayer {
   }
 
   toggleCollapse() {
-    const collapsed = this.container.classList.toggle('collapsed');
+    const collapsed = !this.container.classList.contains('collapsed');
+    this._setCollapsed(collapsed);
+    this._saveState();
+  }
+
+  _setCollapsed(collapsed) {
+    if (!this.container) return;
+    this.container.classList.toggle('collapsed', collapsed);
     if (this.minBtn) {
       this.minBtn.setAttribute('aria-expanded', (!collapsed).toString());
       this.minBtn.setAttribute('aria-label', collapsed ? 'Player ausklappen' : 'Player einklappen');
     }
+  }
+
+  _saveState() {
+    try {
+      if (!this.currentRelUrl) {
+        sessionStorage.removeItem(AUDIO_PLAYER_STATE_KEY);
+        return;
+      }
+      const state = {
+        relUrl: this.currentRelUrl,
+        currentTime: Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0,
+        paused: this.audio.paused,
+        collapsed: this.container?.classList.contains('collapsed') || false
+      };
+      sessionStorage.setItem(AUDIO_PLAYER_STATE_KEY, JSON.stringify(state));
+    } catch {
+      // Best-effort persistence only.
+    }
+  }
+
+  _restoreState() {
+    let stateRaw;
+    try {
+      stateRaw = sessionStorage.getItem(AUDIO_PLAYER_STATE_KEY);
+    } catch {
+      return;
+    }
+    if (!stateRaw) return;
+
+    let state;
+    try {
+      state = JSON.parse(stateRaw);
+    } catch {
+      return;
+    }
+    if (!state || !state.relUrl) return;
+
+    this._setCollapsed(Boolean(state.collapsed));
+    const resumeTime = Number.isFinite(state.currentTime) ? state.currentTime : 0;
+    const autoplay = !state.paused;
+    this.loadTrack(state.relUrl, { autoplay, resumeTime });
   }
 
   async fileDownload() {
@@ -243,7 +297,13 @@ class SimpleAudioPlayer {
     document.body.removeChild(a);
   }
 
-  async loadTrack(relUrl, reqId) {
+  async loadTrack(relUrl, reqId, options = {}) {
+    if (reqId && typeof reqId === 'object') {
+      options = reqId;
+      reqId = null;
+    }
+    const { autoplay = true, resumeTime = 0 } = options;
+
     this.currentRelUrl = relUrl;
     const requestId = reqId || (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2)));
     const urlWithReq = `/media/${relUrl}${relUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(requestId)}`;
@@ -277,7 +337,35 @@ class SimpleAudioPlayer {
 
       this.audio.src = urlWithReq;
       this.audio.load();
-      await this.audio.play();
+
+      const wantsResume = Number.isFinite(resumeTime) && resumeTime > 0;
+      if (wantsResume) {
+        this.audio.addEventListener('loadedmetadata', () => {
+          const safeTime = Number.isFinite(this.audio.duration)
+            ? Math.min(resumeTime, this.audio.duration)
+            : resumeTime;
+          this.audio.currentTime = safeTime;
+          this.updateTimeline();
+
+          if (autoplay) {
+            this.audio.play().catch(() => this._updatePlayState());
+          } else {
+            this._updatePlayState();
+          }
+        }, { once: true });
+      }
+
+      if (!wantsResume) {
+        if (autoplay) {
+          try {
+            await this.audio.play();
+          } catch {
+            this._updatePlayState();
+          }
+        } else {
+          this._updatePlayState();
+        }
+      }
 
       // Full breadcrumb
       const parts      = relUrl.split('/');
@@ -293,6 +381,7 @@ class SimpleAudioPlayer {
           artwork: [{ src:'/icon/logo-192x192.png', sizes:'192x192', type:'image/png' }]
         });
       }
+      this._saveState();
     } catch (err) {
       if (err.name !== 'AbortError') {
         this.nowInfo.textContent = 'Error loading track';
@@ -325,6 +414,7 @@ class SimpleAudioPlayer {
 
     // Prev & Next
     navigator.mediaSession.setActionHandler('previoustrack', wrap(() => {
+      if (typeof currentMusicIndex !== 'number' || !Array.isArray(currentMusicFiles)) return;
       if (currentMusicIndex > 0) {
         const prevFile = currentMusicFiles[currentMusicIndex - 1];
         const prevLink = document.querySelector(`.play-file[data-url="${prevFile.path}"]`);
@@ -334,6 +424,7 @@ class SimpleAudioPlayer {
       }
     }));
     navigator.mediaSession.setActionHandler('nexttrack',     wrap(() => {
+      if (typeof currentMusicIndex !== 'number' || !Array.isArray(currentMusicFiles)) return;
       if (currentMusicIndex < currentMusicFiles.length - 1) {
         const nextFile = currentMusicFiles[currentMusicIndex + 1];
         const nextLink = document.querySelector(`.play-file[data-url="${nextFile.path}"]`);
