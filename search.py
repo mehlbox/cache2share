@@ -108,6 +108,7 @@ def searchcommand():
         sql += " WHERE " + " AND ".join(conditions)
     cursor.execute(sql, params)
     raw_results = cursor.fetchall()
+    total_results = len(raw_results)
 
     # Process results
     results = []
@@ -135,5 +136,5 @@ def searchcommand():
     results.sort(key=lambda x: x.get(key, 0), reverse=True)
 
     # Limit results
-    results = results[:100]
-    return jsonify(results=results)
+    results = results[:20]
+    return jsonify(results=results, total=total_results)
