@@ -4,6 +4,7 @@ import sqlite3
 from datetime import datetime
 from time import monotonic
 import re
+from typing import Optional
 import helperfunctions as hf
 
 SEARCH_DB_NAME = 'search.db'
@@ -139,6 +140,20 @@ def build_transcript_index(transcript_dir: str, stats: dict):
             return index
     except FileNotFoundError:
         return None
+
+
+def read_text_file(path: str) -> Optional[str]:
+    try:
+        with open(path, 'r', encoding='utf-8') as handle:
+            return handle.read()
+    except UnicodeDecodeError:
+        try:
+            with open(path, 'r', encoding='cp1252') as handle:
+                return handle.read()
+        except Exception:
+            return None
+    except Exception:
+        return None
     except PermissionError:
         log_permission_error(transcript_dir, stats)
         return None
@@ -263,6 +278,14 @@ def updatefileindex():
                             transcripts_read += 1
                         except Exception:
                             transcript_errors += 1
+
+                if transcript is None and filetype == '.sng':
+                    sng_text = read_text_file(entry_path)
+                    if sng_text is not None:
+                        transcript = sng_text
+                        transcripts_read += 1
+                    else:
+                        transcript_errors += 1
 
                 category, titel, name = extract_structure(entry.name)
                     

@@ -10,6 +10,32 @@ APP_CONFIG = auth.return_app_config()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SEARCH_DB_PATH = os.path.join(BASE_DIR, "search.db")
 
+# Filetype buckets (extension-based, lowercase, leading dot).
+FILETYPE_BUCKETS = [
+    ("Liedtexte", {
+        ".sng"
+    }),
+    ("Image", {
+        ".png", ".gif", ".bmp", ".webp", ".tiff", ".tif", ".svg", ".ico"
+    }),
+    ("Video", {
+        ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".mpg", ".mpeg", ".3gp", ".3g2", ".wmv"
+    }),
+    ("Photo", {
+        ".jpg", ".jpeg", ".heic", ".heif", ".dng", ".cr2", ".cr3", ".arw", ".nef", ".orf", ".rw2", ".raf"
+    }),
+    ("Document", {
+        ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".txt", ".rtf", ".md", ".odt", ".pages", ".key", ".note"
+    }),
+    ("Table", {
+        ".xls", ".xlsx", ".csv", ".ods", ".tsv"
+    }),
+    ("Audio", {
+        ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac", ".wma", ".aiff", ".alac"
+    }),
+]
+FILETYPE_ORDER = [label for label, _ in FILETYPE_BUCKETS] + ["Misc"]
+
 # Open search.db in read-only mode to avoid accidental writes.
 search_db = sqlite3.connect(f"file:{SEARCH_DB_PATH}?mode=ro", uri=True, check_same_thread=False)
 search_db.row_factory = sqlite3.Row
@@ -18,6 +44,32 @@ search_db.row_factory = sqlite3.Row
 def _normalize_folder_path(folder_path: str) -> str:
     """Normalize folder paths to a consistent, slash-based format."""
     return folder_path.replace("\\", "/").strip().strip("/")
+
+
+def _bucket_for_filetype(filetype: str) -> str:
+    if not filetype:
+        return "Misc"
+    ft = str(filetype).strip().lower()
+    if not ft:
+        return "Misc"
+
+    if "/" in ft and not ft.startswith("."):
+        if ft.startswith("image/"):
+            return "Image"
+        if ft.startswith("video/"):
+            return "Video"
+        if ft.startswith("audio/"):
+            return "Audio"
+        if ft.startswith("text/") or ft in ("application/pdf",):
+            return "Document"
+
+    if not ft.startswith("."):
+        ft = f".{ft}"
+
+    for label, exts in FILETYPE_BUCKETS:
+        if ft in exts:
+            return label
+    return "Misc"
 
 
 def _list_children(parent: str = "") -> List[str]:
@@ -82,13 +134,35 @@ def _query_counts(folder_path: str) -> Dict[str, Any]:
     cursor = search_db.cursor()
     rows = cursor.execute(sql, params).fetchall()
 
+    type_rows = cursor.execute(
+        f"""
+        SELECT COALESCE(filetype, '') AS filetype_label,
+               COUNT(*) AS file_count
+        FROM files
+        WHERE {where_sql}
+        GROUP BY filetype_label
+        """,
+        params
+    ).fetchall()
+
     total = sum(row["file_count"] for row in rows)
     categories = [
         {"category": row["category_label"], "count": row["file_count"]}
         for row in rows
     ]
 
-    return {"total": total, "categories": categories}
+    type_totals: Dict[str, int] = {}
+    for row in type_rows:
+        bucket = _bucket_for_filetype(row["filetype_label"])
+        type_totals[bucket] = type_totals.get(bucket, 0) + row["file_count"]
+
+    filetypes = [
+        {"type": label, "count": type_totals[label]}
+        for label in FILETYPE_ORDER
+        if type_totals.get(label)
+    ]
+
+    return {"total": total, "categories": categories, "filetypes": filetypes}
 
 
 def search_db_analyzer():

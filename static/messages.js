@@ -5,11 +5,27 @@ let messageModal;
 let currentEditingId = null;
 
 // Initialize messages on page load
-document.addEventListener('DOMContentLoaded', function() {
+function initMessages() {
+  const container = document.getElementById('messages-container');
+  if (!container || container.dataset.bound) return;
+  container.dataset.bound = '1';
   // Initialize Bootstrap modal
   const modalElement = document.getElementById('messageModal');
   if (modalElement) {
     messageModal = new bootstrap.Modal(modalElement);
+    if (!modalElement.dataset.focusGuard) {
+      modalElement.addEventListener('hide.bs.modal', () => {
+        const active = document.activeElement;
+        if (active && modalElement.contains(active)) {
+          active.blur();
+          // Ensure focus isn't left on an element being hidden
+          requestAnimationFrame(() => {
+            if (document.body) document.body.focus({ preventScroll: true });
+          });
+        }
+      });
+      modalElement.dataset.focusGuard = '1';
+    }
   }
 
   // Tab switching
@@ -146,7 +162,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-});
+}
 
 async function loadMessages() {
   try {
@@ -479,3 +495,6 @@ function insertLink(path, name, type) {
   // Optionally close the browser after inserting
   fileBrowserCollapse.hide();
 }
+
+
+window.initMessages = initMessages;

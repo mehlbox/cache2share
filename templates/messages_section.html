@@ -1,7 +1,7 @@
 <!-- Messages Section -->
 <section id="messages-section" class="tab-content">
-  <div class="container">
-    <div class="d-flex justify-content-between align-items-center mb-3 messages-section-header">
+  <div class="tab-section-shell">
+    <div class="d-flex justify-content-between align-items-center mb-3 tab-section-header">
       <h3 class="mb-0">Nachrichten</h3>
       {% if admin_enabled %}
       <div>
@@ -20,7 +20,7 @@
     </div>
     {% endif %}
     {% endif %}
-    <div id="messages-container" class="messages-container">
+    <div id="messages-container" class="messages-container tab-section-body">
       <!-- Messages will be loaded here via JavaScript -->
     </div>
   </div>
