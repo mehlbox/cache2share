@@ -3,6 +3,7 @@ from flask import Flask, render_template, request, request, jsonify, session
 import random
 import json
 from datetime import datetime
+from urllib.parse import quote
 
 app = Flask(__name__)
 
@@ -122,6 +123,8 @@ def searchcommand():
                 transcript.lower().count(w.lower()) for w in words
             )
             record.pop('transcript', None)
+            record['fulltext_url'] = f"/media/{quote(record.get('relative_path', ''), safe='/')}"
+            record['fulltext_type'] = 'sng' if (record.get('filetype') or '').lower() == '.sng' else 'transcript'
         # convert date to TT.MM.YYYY format
         if record.get('performance_date'):
             try:

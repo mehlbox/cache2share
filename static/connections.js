@@ -5,6 +5,7 @@
   let animateInterval = null;
   let statsInterval = null;
   let refreshMapSize = null;
+  const TABLE_LIMIT = 20;
 
   function initConnectionsPage() {
     const mapEl = document.getElementById('map');
@@ -190,6 +191,8 @@
     });
 
     function updateStats(data) {
+      const headerCount = document.getElementById('connectionsTotalHeader');
+      if (headerCount) headerCount.textContent = `${data.length} Verbindungen`;
       const totalConnections = document.getElementById('totalConnections');
       if (totalConnections) totalConnections.textContent = data.length;
       const totalBytes = data.reduce((sum, rec) => {
@@ -276,7 +279,8 @@
 
     socket.on('recent_connections', data => {
       updateStats(data);
-      animateTableWithNewRow(data);
+      const tableData = data.slice(0, TABLE_LIMIT);
+      animateTableWithNewRow(tableData);
     });
   }
 

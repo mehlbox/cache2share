@@ -63,6 +63,11 @@
               <span aria-hidden="true">&times;</span>
             </button>
           </div>
+          <!-- Transkript durchsuchen -->
+          <div class="form-check mb-3">
+            <input type="checkbox" class="form-check-input" id="includeTranscript" name="includeTranscript">
+            <label class="form-check-label" for="includeTranscript">Im Volltext suchen</label>
+          </div>
         </div>
 
         <!-- Toggle für Suchoptionen -->
@@ -81,6 +86,20 @@
 
         <!-- Suchoptionen einklappbar -->
         <div id="searchOptions" class="collapse border rounded p-3 mb-3">
+
+          <!-- In Ordner suchen -->
+          <div class="mb-3">
+            <label for="folder" class="form-label">In Ordner suchen:</label>
+            <select id="folder" name="folder" class="form-select">
+              <option value="">Alle</option>
+              {% for folder in search_folders %}
+                <option value="{{ folder }}">{{ folder }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <hr>
+
           <!-- Kategorie -->
           <div class="mb-3">
             <label class="form-label">Kategorie:</label>
@@ -114,19 +133,6 @@
 
           <hr>
 
-          <!-- In Ordner suchen -->
-          <div class="mb-3">
-            <label for="folder" class="form-label">In Ordner suchen:</label>
-            <select id="folder" name="folder" class="form-select">
-              <option value="">Alle</option>
-              {% for folder in search_folders %}
-                <option value="{{ folder }}">{{ folder }}</option>
-              {% endfor %}
-            </select>
-          </div>
-
-          <hr>
-
           <!-- Dateityp -->
           <div class="mb-3">
             <label class="form-label">Dateityp:</label>
@@ -153,14 +159,6 @@
               </div>
             </div>
             <small class="text-muted">Mehrfachauswahl möglich!</small>
-          </div>
-
-          <hr>
-
-          <!-- Transkript durchsuchen -->
-          <div class="form-check mb-3">
-            <input type="checkbox" class="form-check-input" id="includeTranscript" name="includeTranscript">
-            <label class="form-check-label" for="includeTranscript">Im Transkript suchen</label>
           </div>
 
           <hr>

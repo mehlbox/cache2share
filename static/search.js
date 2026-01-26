@@ -23,6 +23,12 @@ function initSearch() {
                 const isAudio = audioExts.includes((file.filetype || '').toLowerCase());
                 const isSng = (file.filetype || '').toLowerCase() === '.sng' || (file.filename || '').toLowerCase().endsWith('.sng');
                 const encodedRelPath = encodeURI(file.relative_path);
+                const fulltextType = file.fulltext_type || 'transcript';
+                const fulltextUrl = file.fulltext_url || transcriptURL;
+                const fulltextLabel = 'Treffer im Volltext';
+                const fulltextAction = fulltextType === 'sng'
+                  ? `<a href="#" class="open-sng-link" data-path="${file.relative_path}" title="Liedtext öffnen"><i class="bi bi-journal-text"></i></a>`
+                  : `<a href="#" class="show-transcript" data-url="${fulltextUrl}" data-audio-url="${file.relative_path}" highlight="${file.query}"><i class="bi bi-journal-text"></i></a>`;
 
                 card.className = 'card';
                 let fileAction = '';
@@ -39,8 +45,8 @@ function initSearch() {
                         <p>${fileAction}</p>
                         <p><button class="btn btn-light btn-sm folder-open-btn" data-folder="${parentFolder}" data-file="${file.relative_path}" style="width:100%;"><i class="bi bi-folder"></i> ${parentFolder || 'Ordner'}</button></p>
                         <p class="card-text">Anzahl Downloads: ${file.hitcount}</p>
-                        ${ file.performance_date !== undefined ? `<p class="card-text">Datum: ${file.performance_date}</p>` : ``}
-                        ${ file.transcript_hits  !== undefined ? `<p class="card-text">Treffer im Transkript: ${file.transcript_hits} <a href="#" class="show-transcript" data-url="${transcriptURL}" data-audio-url="${file.relative_path}" highlight="${file.query}"><i class="bi bi-journal-text"></i></a></p>` : ``}
+                        ${ (file.performance_date !== undefined && file.performance_date !== null && String(file.performance_date).trim() !== '') ? `<p class="card-text">Datum: ${file.performance_date}</p>` : ``}
+                        ${ file.transcript_hits  !== undefined ? `<p class="card-text">${fulltextLabel}: ${file.transcript_hits} ${fulltextAction}</p>` : ``}
                     </div>
                 `;
                 resultsDiv.appendChild(card);
@@ -54,6 +60,7 @@ function initSearch() {
             attachEventListeners();
             attachSearchFolderButtons();
             attachSearchSngButtons();
+            attachSearchFulltextButtons();
         } else {
             resultsDiv.innerHTML = `<h5>${total} Treffer</h5><p>Keine Treffer gefunden.</p>`;
         }
@@ -241,6 +248,18 @@ function attachSearchSngButtons() {
         btn.addEventListener('click', (e) => {
             e.preventDefault();
             const path = btn.dataset.path;
+            if (typeof window.openSngModal === 'function') {
+                window.openSngModal(path);
+            }
+        });
+    });
+}
+
+function attachSearchFulltextButtons() {
+    document.querySelectorAll('.open-sng-link').forEach(link => {
+        link.addEventListener('click', (e) => {
+            e.preventDefault();
+            const path = link.dataset.path;
             if (typeof window.openSngModal === 'function') {
                 window.openSngModal(path);
             }

@@ -268,23 +268,39 @@ class SimpleAudioPlayer {
   }
 
   async fileDownload() {
+    let relUrl = this.currentRelUrl || '';
     const src = this.audio.currentSrc || this.audio.src;
-    if (!src) return;
 
-    // Extract the subpath from the src
-    const urlObj = new URL(src, window.location.href);
-    let subpath = urlObj.pathname;
-    subpath = subpath.slice('/media'.length);
+    if (!relUrl && src) {
+      try {
+        const urlObj = new URL(src, window.location.href);
+        if (urlObj.pathname.startsWith('/media/')) {
+          relUrl = urlObj.pathname.slice('/media/'.length);
+        }
+      } catch {
+        // ignore parsing errors
+      }
+    }
+
+    if (!relUrl) return;
+
+    const encodedSubpath = relUrl
+      .replace(/^\/+/, '')
+      .split('/')
+      .map(segment => encodeURIComponent(decodeURIComponent(segment)))
+      .join('/');
 
     // Fetch the tokenized URL from your backend
     let tokenizedUrl;
     try {
-      const resp = await fetch(`/create_dltoken${subpath}`);
+      const resp = await fetch(`/create_dltoken/${encodedSubpath}`);
       if (!resp.ok) return;
-      tokenizedUrl = await resp.text();
+      tokenizedUrl = (await resp.text()).trim();
     } catch {
       return;
     }
+
+    if (!tokenizedUrl) return;
 
     // Build the URL with cache-buster
     const downloadUrl = new URL(tokenizedUrl, window.location.href);
