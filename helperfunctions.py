@@ -3,6 +3,7 @@ import re
 import os
 import sqlite3
 from datetime import datetime, timedelta
+import time
 from typing import Optional
 import auth
 
@@ -11,6 +12,9 @@ BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
 CATEGORY_KEYWORDS = app_config['CATEGORY_KEYWORDS']
 
 log_db = sqlite3.connect("access_log.db", check_same_thread=False)
+
+_TOPLIST_CACHE_TTL = 600
+_TOPLIST_CACHE = {}
 
 
 
@@ -110,6 +114,16 @@ def extract_structure_from_string(input_string):
     return category, titel, name
 
 def generate_top_list(category):
+    now_ts = time.time()
+    cache_key = (category, tuple(sorted(session.get('folders', {}).keys())))
+    cached = _TOPLIST_CACHE.get(cache_key)
+    if cached and now_ts - cached["ts"] < _TOPLIST_CACHE_TTL:
+        return list(cached["data"])
+
+    # Prune expired cache entries opportunistically.
+    for key, value in list(_TOPLIST_CACHE.items()):
+        if now_ts - value["ts"] >= _TOPLIST_CACHE_TTL:
+            _TOPLIST_CACHE.pop(key, None)
     
     now = datetime.now()
 
@@ -169,4 +183,5 @@ def generate_top_list(category):
                 'file_type': 'music'
             })
 
+    _TOPLIST_CACHE[cache_key] = {"ts": now_ts, "data": list(filelist)}
     return filelist

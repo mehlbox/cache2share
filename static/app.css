@@ -233,6 +233,12 @@ search {
   flex-shrink: 0;
 }
 
+.admin-nav .dropdown {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .admin-nav a:hover {
   color: var(--brand-sky);
   border-color: var(--border-color);
@@ -247,6 +253,8 @@ search {
 .admin-nav .dropdown-toggle {
   color: var(--brand-ink);
   padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
 }
 
 .admin-nav .dropdown-toggle::after {

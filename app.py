@@ -620,7 +620,7 @@ def generate_breadcrumbs(subpath=None):
         for part in parts:
             path_accum = f"{path_accum}/{part}" if path_accum else part
             if 'toplist' in part:
-                part = part.replace('toplist', 'oft angehört')
+                part = part.replace('toplist', 'häufig angehört')
             breadcrumbs.append({'name': part, 'path': path_accum})
     return breadcrumbs
 
