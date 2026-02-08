@@ -21,6 +21,13 @@
 {% endblock %}
 
 {% block content %}
+  <div class="container">
+    <div id="livestream-alert" class="alert alert-warning livestream-alert d-none" role="status" aria-live="polite">
+      <span>Zurzeit findet ein Livestream statt.</span>
+      <a class="alert-link livestream-button" id="livestream-link" href="{{ livestream_url }}" target="_blank" rel="noopener">Zum Livestream wechseln</a>
+    </div>
+  </div>
+
   <!-- Tab Navigation -->
   {% if features %}
     <nav class="main-tabs">

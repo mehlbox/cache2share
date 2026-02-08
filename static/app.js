@@ -796,9 +796,60 @@ function initTranscriptModal() {
   modal.dataset.bound = '1';
 }
 
+const LIVESTREAM_STATUS_URL = '/api/livestream/status';
+const LIVESTREAM_POLL_INTERVAL_MS = 60000;
+let livestreamStatusIntervalId = null;
+let livestreamStatusErrorLogged = false;
+
+function setLivestreamAlertVisible(isVisible) {
+  const alertEl = document.getElementById('livestream-alert');
+  if (!alertEl) return;
+  alertEl.classList.toggle('d-none', !isVisible);
+  alertEl.setAttribute('aria-hidden', String(!isVisible));
+}
+
+async function checkLivestreamStatus() {
+  const alertEl = document.getElementById('livestream-alert');
+  if (!alertEl) return;
+
+  try {
+    const response = await fetch(LIVESTREAM_STATUS_URL, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' }
+    });
+    if (!response.ok) throw new Error(`Livestream status request failed (${response.status})`);
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      const text = await response.text();
+      throw new Error(`Livestream status returned non-JSON: ${text.slice(0, 120)}`);
+    }
+    const data = await response.json();
+    const isLive = Boolean(data && (data.live || data.audio_live));
+    setLivestreamAlertVisible(isLive);
+  } catch (err) {
+    if (!livestreamStatusErrorLogged) {
+      console.warn('Livestream status check failed', err);
+      livestreamStatusErrorLogged = true;
+    }
+    setLivestreamAlertVisible(false);
+  }
+}
+
+function initLivestreamStatus() {
+  const alertEl = document.getElementById('livestream-alert');
+  if (!alertEl) return;
+
+  checkLivestreamStatus();
+  if (!livestreamStatusIntervalId) {
+    livestreamStatusIntervalId = setInterval(checkLivestreamStatus, LIVESTREAM_POLL_INTERVAL_MS);
+  }
+}
+
 function initAppPage() {
   attachEventListeners();
   initTranscriptModal();
+  initLivestreamStatus();
   if (typeof window.initSearch === 'function') window.initSearch();
   if (typeof window.initMessages === 'function') window.initMessages();
   if (typeof window.initGallery === 'function') window.initGallery();

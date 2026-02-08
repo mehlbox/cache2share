@@ -27,6 +27,7 @@ import base64
 import json
 import io
 import search
+import urllib.request
 import auth
 import analytics as a
 import folder_secret_config_editor as fsce
@@ -460,6 +461,30 @@ def create_calendar_entry():
         'location': location,
         'details': details
     }), 201
+
+@app.route('/api/livestream/status', methods=['GET'])
+@auth.require_secret
+def livestream_status():
+    status_url = auth.return_app_config().get('LIVESTREAM_STATUS_URL')
+    result = {"audio_live": False, "live": False}
+    if not status_url:
+        reply = jsonify(result)
+        reply.headers['Cache-Control'] = 'no-store'
+        return reply
+    try:
+        with urllib.request.urlopen(status_url, timeout=5) as response:
+            if response.status != 200:
+                raise ValueError(f"Status endpoint returned {response.status}")
+            payload = response.read()
+        parsed = json.loads(payload.decode('utf-8'))
+        result["audio_live"] = bool(parsed.get("audio_live", False))
+        result["live"] = bool(parsed.get("live", False))
+    except Exception as err:
+        app.logger.warning("Livestream status proxy failed: %s", err)
+
+    reply = jsonify(result)
+    reply.headers['Cache-Control'] = 'no-store'
+    return reply
 
 # Grab the HOST_RULE environment variable
 host_rule = os.getenv("HOST_RULE", "")
@@ -1289,6 +1314,7 @@ def index(path):
                             features=app_config.get('FEATURES', None),
                             og_title=og_title,
                             og_description=og_description,
+                            livestream_url=app_config.get('LIVESTREAM_URL') or '',
                             admin_enabled=auth.is_admin()
                            )
 
