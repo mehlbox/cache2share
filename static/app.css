@@ -1338,6 +1338,6 @@ footer .audio-player-container {
 }
 
 .file-access-actions {
-  flex-wrap: nowrap;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  align-content: flex-start;
 }
