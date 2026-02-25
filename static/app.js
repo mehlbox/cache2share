@@ -42,21 +42,28 @@ async function generateThumbsSequentially(entries) {
   }
 }
 
-// Cache common DOM elements
-const mainContainer = document.querySelector('main');
-const searchContainer = document.querySelector('search');
-const footer = document.querySelector('footer');
+function getMainContainer() {
+  return document.querySelector('main');
+}
 
-console.log(mainContainer, searchContainer, footer);
+function getSearchContainer() {
+  return document.querySelector('search');
+}
 
 function viewSearch() {
   // Hide the main container and show the search container
+  const mainContainer = getMainContainer();
+  const searchContainer = getSearchContainer();
+  if (!mainContainer || !searchContainer) return;
   mainContainer.style.display = 'none';
   searchContainer.style.display = 'block';
 }
 
 function viewMain() {
   // Hide the search container and show the main container
+  const mainContainer = getMainContainer();
+  const searchContainer = getSearchContainer();
+  if (!mainContainer || !searchContainer) return;
   searchContainer.style.display = 'none';
   mainContainer.style.display = 'block';
 }
@@ -267,7 +274,7 @@ function renderContent(data) {
           contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="gestern"><i class="bi bi-calendar2-day"></i> Gestern</a></li>`;
         }
         if (data.breadcrumbs.length === 1 && data.toplist_enabled) {
-          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="toplist"><i class="bi bi-graph-up"></i> oft angehört</a></li>`;
+          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="toplist"><i class="bi bi-graph-up"></i> häufig angehört</a></li>`;
         }
         
         data.directories.forEach(dir => {
@@ -300,6 +307,8 @@ function renderContent(data) {
           currentMusicFiles.push({ path: file.path, index: idx, title: file.name.replace('.mp3', '') });
         } else if (file.file_type === 'image') {
           symbol = '<i class="bi bi-image"></i>';
+        } else if ((file.name || '').toLowerCase().endsWith('.sng')) {
+          symbol = '<i class="bi bi-music-note-list"></i>';
         }
         const indexAttr = file.file_type === 'music' ? ` data-index="${currentMusicFiles.length - 1}"` : '';
         contentHTML += `<li class="file-item">
@@ -478,6 +487,12 @@ document.querySelectorAll('.play-file').forEach(link => {
 
     const { fileType, url: relUrl, index } = this.dataset;
     const now = Date.now();
+    const lowerUrl = (relUrl || '').toLowerCase();
+
+    if (lowerUrl.endsWith('.sng')) {
+      openSngModal(relUrl);
+      return;
+    }
 
     if (fileType === 'music') {
       // If this is the same track already loaded, ignore to avoid extra GETs and unselects.
@@ -572,7 +587,6 @@ document.querySelectorAll('.play-file').forEach(link => {
     link.addEventListener('click', function (event) {
       event.preventDefault();
       const url = '/create_token/' + this.getAttribute('data-url');
-      console.log(url);
       fetch(url)
         .then(response => {
           if (!response.ok) {
@@ -581,7 +595,6 @@ document.querySelectorAll('.play-file').forEach(link => {
           return response.text();
         })
         .then(data => {
-          console.log(data);
           document.getElementById('transcriptContent').innerHTML = data;
           document.getElementById('transcriptModal').style.display = 'block';
         })
@@ -593,33 +606,275 @@ document.querySelectorAll('.play-file').forEach(link => {
     });
   });
 
-  // Handle back/forward navigation.
-  window.addEventListener('popstate', function (event) {
-    const subpath = event.state ? event.state.subpath : '';
-    loadDirectory(subpath);
-  });
+  // Handle back/forward navigation (bind once).
+  if (!window.__appPopstateBound) {
+    window.addEventListener('popstate', function (event) {
+      const subpath = event.state ? event.state.subpath : '';
+      loadDirectory(subpath);
+    });
+    window.__appPopstateBound = true;
+  }
 
 } // End of attachEventListeners function
 
-// Modal close logic for transcript modal.
-document.addEventListener('DOMContentLoaded', function () {
-  const closeBtn = document.querySelector('#transcriptModal .close');
-  closeBtn.addEventListener('click', function () {
-    document.getElementById('transcriptModal').style.display = 'none';
+function escapeHtml(text) {
+  return (text || '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[char]));
+}
+
+function formatSngLine(line) {
+  let safe = escapeHtml(line);
+  safe = safe.replace(/&lt;dfn&gt;/gi, '<span class="song-translation">');
+  safe = safe.replace(/&lt;\/dfn&gt;/gi, '</span>');
+  safe = safe.replace(/&lt;small&gt;/gi, '<span class="song-small">');
+  safe = safe.replace(/&lt;\/small&gt;/gi, '</span>');
+  return safe;
+}
+
+function parseSngText(rawText) {
+  const text = (rawText || '').replace(/\r/g, '');
+  const lines = text.split('\n');
+  const meta = {};
+  const sections = [];
+  let current = null;
+  let inBody = false;
+
+  const pushCurrent = () => {
+    if (!current) return;
+    while (current.lines.length && current.lines[current.lines.length - 1].trim() === '') {
+      current.lines.pop();
+    }
+    if (current.title || current.lines.length) {
+      sections.push(current);
+    }
+    current = null;
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/\uFEFF/g, '');
+    const trimmed = line.trim();
+
+    if (!inBody && trimmed.startsWith('#')) {
+      const idx = trimmed.indexOf('=');
+      if (idx > 1) {
+        const key = trimmed.slice(1, idx).trim();
+        const value = trimmed.slice(idx + 1).trim();
+        if (key) meta[key] = value;
+      }
+      continue;
+    }
+
+    if (trimmed === '---' || trimmed === '-----' || trimmed === '----') {
+      inBody = true;
+      pushCurrent();
+      continue;
+    }
+
+    if (!inBody && trimmed === '') {
+      continue;
+    }
+
+    inBody = true;
+    if (!current) {
+      if (!trimmed) continue;
+      current = { title: trimmed, lines: [] };
+      continue;
+    }
+    current.lines.push(line);
+  }
+  pushCurrent();
+
+  if (!sections.length) {
+    const bodyLines = lines
+      .filter(l => l && !l.trim().startsWith('#') && !['---', '-----', '----'].includes(l.trim()));
+    if (bodyLines.length) {
+      sections.push({ title: '', lines: bodyLines });
+    }
+  }
+
+  return { meta, sections };
+}
+
+function buildSngHtml(parsed, fallbackTitle) {
+  const meta = parsed.meta || {};
+  const sections = parsed.sections || [];
+  const title = meta.Title || fallbackTitle || 'Liedtext';
+
+  const metaRows = [];
+  const pushMeta = (label, value, asChips = false) => {
+    if (!value) return;
+    if (asChips) {
+      const chips = value
+        .split(',')
+        .map(v => v.trim())
+        .filter(Boolean)
+        .map(v => `<span class="song-chip">${escapeHtml(v)}</span>`)
+        .join('');
+      if (chips) {
+        metaRows.push(`<div><div class="song-meta-label">${escapeHtml(label)}</div><div class="song-chip-row">${chips}</div></div>`);
+      }
+      return;
+    }
+    metaRows.push(`<div><div class="song-meta-label">${escapeHtml(label)}</div><div class="song-meta-value">${escapeHtml(value)}</div></div>`);
+  };
+
+  pushMeta('Liederbuch', meta.Songbook);
+  pushMeta('ID', meta.ChurchSongID);
+  pushMeta('Stichworte', meta.Keywords, true);
+  pushMeta('Reihenfolge', meta.VerseOrder, true);
+  pushMeta('Sprache', meta.LangCount);
+
+  let html = '<div class="song-sheet">';
+  html += `<div class="song-header"><h2>${escapeHtml(title)}</h2></div>`;
+  if (metaRows.length) {
+    html += `<div class="song-meta">${metaRows.join('')}</div>`;
+  }
+
+  sections.forEach(section => {
+    const heading = section.title ? `<h4>${escapeHtml(section.title)}</h4>` : '';
+    const body = section.lines.map(l => formatSngLine(l)).join('<br>');
+    html += `<section class="song-section">${heading}<p>${body}</p></section>`;
   });
+
+  html += '</div>';
+  return html;
+}
+
+function openSngModal(relUrl) {
+  if (!relUrl) return;
+  const modal = document.getElementById('transcriptModal');
+  const content = document.getElementById('transcriptContent');
+  if (!modal || !content) return;
+
+  const encodedPath = encodeSubpath(relUrl);
+  const filename = decodeURIComponent(relUrl.split('/').pop() || '').replace(/\.sng$/i, '');
+  content.innerHTML = '<p>Lade Liedtext…</p>';
+  modal.style.display = 'block';
+
+  fetch(`/media/${encodedPath}`)
+    .then(response => {
+      if (!response.ok) throw new Error('Laden fehlgeschlagen');
+      return response.arrayBuffer();
+    })
+    .then(buffer => {
+      let text = '';
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+      } catch (err) {
+        text = new TextDecoder('windows-1252').decode(buffer);
+      }
+      const parsed = parseSngText(text);
+      content.innerHTML = buildSngHtml(parsed, filename);
+    })
+    .catch(() => {
+      content.innerHTML = '<p>Der Liedtext konnte nicht geladen werden.</p>';
+    });
+}
+
+window.openSngModal = openSngModal;
+
+function initTranscriptModal() {
+  const modal = document.getElementById('transcriptModal');
+  if (!modal || modal.dataset.bound) return;
+
+  const closeBtn = modal.querySelector('.close');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', function () {
+      modal.style.display = 'none';
+    });
+  }
   window.addEventListener('click', function (event) {
-    if (event.target == document.getElementById('transcriptModal')) {
-      document.getElementById('transcriptModal').style.display = 'none';
+    if (event.target === modal) {
+      modal.style.display = 'none';
     }
   });
+  modal.dataset.bound = '1';
+}
+
+const LIVESTREAM_STATUS_URL = '/api/livestream/status';
+const LIVESTREAM_POLL_INTERVAL_MS = 60000;
+let livestreamStatusIntervalId = null;
+let livestreamStatusErrorLogged = false;
+
+function setLivestreamAlertVisible(isVisible) {
+  const alertEl = document.getElementById('livestream-alert');
+  if (!alertEl) return;
+  alertEl.classList.toggle('d-none', !isVisible);
+  alertEl.setAttribute('aria-hidden', String(!isVisible));
+}
+
+async function checkLivestreamStatus() {
+  const alertEl = document.getElementById('livestream-alert');
+  if (!alertEl) return;
+
+  try {
+    const response = await fetch(LIVESTREAM_STATUS_URL, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' }
+    });
+    if (!response.ok) throw new Error(`Livestream status request failed (${response.status})`);
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      const text = await response.text();
+      throw new Error(`Livestream status returned non-JSON: ${text.slice(0, 120)}`);
+    }
+    const data = await response.json();
+    const isLive = Boolean(data && (data.live || data.audio_live));
+    setLivestreamAlertVisible(isLive);
+  } catch (err) {
+    if (!livestreamStatusErrorLogged) {
+      console.warn('Livestream status check failed', err);
+      livestreamStatusErrorLogged = true;
+    }
+    setLivestreamAlertVisible(false);
+  }
+}
+
+function initLivestreamStatus() {
+  const alertEl = document.getElementById('livestream-alert');
+  if (!alertEl) return;
+
+  checkLivestreamStatus();
+  if (!livestreamStatusIntervalId) {
+    livestreamStatusIntervalId = setInterval(checkLivestreamStatus, LIVESTREAM_POLL_INTERVAL_MS);
+  }
+}
+
+function initAppPage() {
+  attachEventListeners();
+  initTranscriptModal();
+  initLivestreamStatus();
+  if (typeof window.initSearch === 'function') window.initSearch();
+  if (typeof window.initMessages === 'function') window.initMessages();
+  if (typeof window.initGallery === 'function') window.initGallery();
+  if (typeof window.initCalendar === 'function') window.initCalendar();
+
+  syncThemeColor();
 
   // Load initial directory based on URL.
   let initialSubpath = '';
+  const pendingFolderOpen = getPendingFolderOpen();
   if (window.location.pathname.indexOf('/path/') === 0) {
     initialSubpath = window.location.pathname.substring(6); // remove "/path/"
   }
-  loadDirectory(initialSubpath);
-});
+  if (pendingFolderOpen?.folder !== undefined) {
+    initialSubpath = pendingFolderOpen.folder || '';
+  }
+  loadDirectory(initialSubpath).then(() => {
+    if (pendingFolderOpen?.file) {
+      highlightPendingFile(pendingFolderOpen.file);
+    }
+    if (pendingFolderOpen) {
+      clearPendingFolderOpen();
+    }
+  });
+}
 
 
 
@@ -656,28 +911,32 @@ function reloadDirectory() {
 }
 
 
-document.getElementById('globalAudio').addEventListener('ended', () => {
-  
-  reloadDirectory().then(() => {
-    
-    // If we had a track playing, try to find it in the updated list.
-    if (currentTrackPath) {
-      const newIndex = currentMusicFiles.findIndex(file => file.path === currentTrackPath);
-      currentMusicIndex = newIndex;
-    }
-    
-    // Now, if there's a next track, auto-play it.
-    if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
-      const nextFile = currentMusicFiles[currentMusicIndex + 1];
-      const nextLink = document.querySelector(`.play-file[data-url="${nextFile.path}"]`);
-      if (nextLink) {
-        nextLink.click();
-      }
-    }
-  }).catch(error => {
-    console.error('Error during reload:', error);
-  });
-});
+if (!window.__appAudioEndedBound) {
+  const globalAudio = document.getElementById('globalAudio');
+  if (globalAudio) {
+    globalAudio.addEventListener('ended', () => {
+      reloadDirectory().then(() => {
+        // If we had a track playing, try to find it in the updated list.
+        if (currentTrackPath) {
+          const newIndex = currentMusicFiles.findIndex(file => file.path === currentTrackPath);
+          currentMusicIndex = newIndex;
+        }
+
+        // Now, if there's a next track, auto-play it.
+        if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
+          const nextFile = currentMusicFiles[currentMusicIndex + 1];
+          const nextLink = document.querySelector(`.play-file[data-url=\"${nextFile.path}\"]`);
+          if (nextLink) {
+            nextLink.click();
+          }
+        }
+      }).catch(error => {
+        console.error('Error during reload:', error);
+      });
+    });
+    window.__appAudioEndedBound = true;
+  }
+}
 
 // document.addEventListener("DOMContentLoaded", function() {
 //   // Automatically reload every 5 minutes (300,000 milliseconds)
@@ -701,4 +960,40 @@ function syncThemeColor() {
     .forEach(svg => svg.setAttribute('fill', cssVar));
 }
 
-document.addEventListener('DOMContentLoaded', syncThemeColor);
+// syncThemeColor is called during app init.
+
+function getPendingFolderOpen() {
+  try {
+    const raw = sessionStorage.getItem('pendingFolderOpen');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingFolderOpen() {
+  try {
+    sessionStorage.removeItem('pendingFolderOpen');
+  } catch {
+    // ignore
+  }
+}
+
+function highlightPendingFile(filePath) {
+  if (!filePath) return;
+  const target = document.querySelector(`.play-file[data-url=\"${filePath}\"]`);
+  if (target) {
+    target.classList.add('search-highlight');
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+if (window.PageRegistry && typeof window.PageRegistry.register === 'function') {
+  window.PageRegistry.register('app', { init: initAppPage });
+} else {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initAppPage);
+  } else {
+    initAppPage();
+  }
+}

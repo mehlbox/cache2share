@@ -27,6 +27,7 @@ import base64
 import json
 import io
 import search
+import urllib.request
 import auth
 import analytics as a
 import folder_secret_config_editor as fsce
@@ -461,6 +462,30 @@ def create_calendar_entry():
         'details': details
     }), 201
 
+@app.route('/api/livestream/status', methods=['GET'])
+@auth.require_secret
+def livestream_status():
+    status_url = auth.return_app_config().get('LIVESTREAM_STATUS_URL')
+    result = {"audio_live": False, "live": False}
+    if not status_url:
+        reply = jsonify(result)
+        reply.headers['Cache-Control'] = 'no-store'
+        return reply
+    try:
+        with urllib.request.urlopen(status_url, timeout=5) as response:
+            if response.status != 200:
+                raise ValueError(f"Status endpoint returned {response.status}")
+            payload = response.read()
+        parsed = json.loads(payload.decode('utf-8'))
+        result["audio_live"] = bool(parsed.get("audio_live", False))
+        result["live"] = bool(parsed.get("live", False))
+    except Exception as err:
+        app.logger.warning("Livestream status proxy failed: %s", err)
+
+    reply = jsonify(result)
+    reply.headers['Cache-Control'] = 'no-store'
+    return reply
+
 # Grab the HOST_RULE environment variable
 host_rule = os.getenv("HOST_RULE", "")
 # Use a regex to extract domain names between backticks in patterns like Host(`something`)
@@ -620,7 +645,7 @@ def generate_breadcrumbs(subpath=None):
         for part in parts:
             path_accum = f"{path_accum}/{part}" if path_accum else part
             if 'toplist' in part:
-                part = part.replace('toplist', 'oft angehört')
+                part = part.replace('toplist', 'häufig angehört')
             breadcrumbs.append({'name': part, 'path': path_accum})
     return breadcrumbs
 
@@ -782,9 +807,15 @@ def serve_file(subpath):
     root, *relative_parts = subpath.split('/')
 
     dltoken = request.args.get('dltoken')
+    token_payload = None
     if dltoken:
         as_attachment = True
-        full_path = auth.decode_token(dltoken)['filename']
+        try:
+            token_payload = auth.decode_token(dltoken)
+            full_path = token_payload['filename']
+        except Exception as e:
+            app.logger.warning(f"Invalid dltoken: {e}")
+            return jsonify({'Unauthorized': 'Invalid token'}), 403
     else:
         as_attachment = False
         base_path = session['folders'].get(root)
@@ -811,6 +842,8 @@ def serve_file(subpath):
     user_agent = request.headers.get('User-Agent')
     range_header = request.headers.get('Range', '')
     req_id = request.args.get('req') or request.headers.get('X-Request-Id')
+    token_device_id = token_payload.get('device_id') if token_payload else None
+    device_id = token_device_id or session.get('device_id')
 
     def is_range_prefetch(header, ua):
         """
@@ -932,7 +965,7 @@ def serve_file(subpath):
                     mime,
                     ip_address,
                     user_agent,
-                    session['device_id'],
+                    device_id,
                     cached_hit,
                     request.method
                 )
@@ -995,7 +1028,7 @@ def serve_file(subpath):
                 mime,
                 ip_address,
                 user_agent,
-                session['device_id'],
+                device_id,
                 cached_hit,
                 request.method
             )
@@ -1145,6 +1178,11 @@ def create_dltoken(subpath):
     root, *relative_parts = subpath.split('/')
     base_path = session['folders'].get(root)
     full_path = os.path.join(base_path or '', *relative_parts)
+
+    device_id = session.get('device_id')
+    if not device_id:
+        device_id = os.urandom(32).hex()
+        session['device_id'] = device_id
     
     try:
         full_path = check_path(full_path)
@@ -1158,7 +1196,8 @@ def create_dltoken(subpath):
     validity_date = datetime.now().strftime('%d.%m.%Y')
     data = {
         "validity": validity_date,
-        "filename": str(full_path)
+        "filename": str(full_path),
+        "device_id": device_id
     }
     
     token = auth.generate_token(data)
@@ -1275,6 +1314,7 @@ def index(path):
                             features=app_config.get('FEATURES', None),
                             og_title=og_title,
                             og_description=og_description,
+                            livestream_url=app_config.get('LIVESTREAM_URL') or '',
                             admin_enabled=auth.is_admin()
                            )
 

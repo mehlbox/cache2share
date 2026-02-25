@@ -3,11 +3,13 @@
 
 {# page title #}
 {% block title %}Dashboard{% endblock %}
+{% block page_id %}dashboard{% endblock %}
 
 {% block head_extra %}
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <style>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" data-page-head />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" data-page-head></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js" data-page-head></script>
+  <style data-page-head>
     #dashboard-map {
       width: 100%;
       height: 420px;
@@ -269,210 +271,16 @@
         </div>
       </div>
     </div>
+    <script type="application/json" id="dashboard-page-data">
+      {{ {
+        'map_data': map_data,
+        'distinct_device_data': distinct_device_data,
+        'timeframe_data': timeframe_data,
+        'user_agent_data': user_agent_data,
+        'folder_data': folder_data,
+        'timeframe': timeframe
+      } | tojson }}
+    </script>
     {% endblock %}
 
-    {% block scripts %}
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script>
-      const rawMapData = {{ map_data|tojson|default('[]') }};
-      const mapData = Array.isArray(rawMapData) ? rawMapData : [];
-
-      // Leaflet map with aggregated downloads (fail-safe so charts still render)
-      try {
-        const createLeafletMap = (mapElement) => {
-          const map = L.map(mapElement).setView([50, 10], 4);
-          const bounds = L.latLngBounds();
-          const defaultCenter = [50, 10];
-          const defaultZoom = 4;
-
-          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '© OpenStreetMap contributors',
-            maxZoom: 19
-          }).addTo(map);
-
-          mapData.forEach(point => {
-            if (point.lat === null || point.lon === null) return;
-            const radius = Math.max(6, 4 + Math.log(point.count + 1) * 4);
-            const marker = L.circleMarker([point.lat, point.lon], {
-              radius,
-              color: '#ff0000',
-              fillColor: '#ff4444',
-              fillOpacity: 0.75,
-              weight: 2
-            }).addTo(map);
-
-            marker.bindPopup(`
-              <strong>${point.city}, ${point.country}</strong><br>
-              Downloads: ${point.count}
-            `);
-            bounds.extend([point.lat, point.lon]);
-          });
-
-          if (mapData.length === 0) {
-            const msg = document.createElement('div');
-            msg.textContent = 'Keine Geo-Daten für den ausgewählten Zeitraum.';
-            msg.className = 'text-muted small mt-3';
-            mapElement.appendChild(msg);
-          }
-
-          if (bounds.isValid()) {
-            map.fitBounds(bounds, { padding: [24, 24] });
-          } else {
-            map.setView(defaultCenter, defaultZoom);
-          }
-
-          const refreshSize = () => setTimeout(() => map.invalidateSize(), 150);
-          refreshSize();
-          window.addEventListener('resize', refreshSize);
-          window.addEventListener('orientationchange', refreshSize);
-          return { map, refreshSize };
-        };
-
-        (function initDashboardMap() {
-          const mapElement = document.getElementById('dashboard-map');
-          if (!mapElement || typeof L === 'undefined') return;
-          createLeafletMap(mapElement);
-
-          const modalEl = document.getElementById('mapModal');
-          let modalMapInstance = null;
-          if (modalEl) {
-            modalEl.addEventListener('shown.bs.modal', () => {
-              const modalMapElement = document.getElementById('dashboard-map-modal');
-              if (!modalMapElement) return;
-              const modalBody = modalEl.querySelector('.modal-body');
-              const modalHeader = modalEl.querySelector('.modal-header');
-              if (modalBody && modalHeader) {
-                const availableHeight = window.innerHeight - modalHeader.offsetHeight;
-                modalBody.style.height = `${availableHeight}px`;
-                modalMapElement.style.height = '100%';
-              }
-              if (!modalMapInstance) {
-                const { map, refreshSize } = createLeafletMap(modalMapElement);
-                modalMapInstance = { map, refreshSize };
-              }
-              // Ensure proper sizing after modal animation completes
-              setTimeout(() => {
-                modalMapInstance.map.invalidateSize();
-                if (modalMapInstance.refreshSize) modalMapInstance.refreshSize();
-              }, 200);
-            });
-          }
-        })();
-      } catch (err) {
-        console.error('Dashboard map init failed:', err);
-      }
-
-      // Data passed from the backend as JSON
-      let distinctDeviceData = {{ distinct_device_data|tojson }};
-      let timeframeData = {{ timeframe_data|tojson }};
-      const userAgentData = {{ user_agent_data|tojson }};
-      const folderData = {{ folder_data|tojson }};
-
-      // Remove the first (incomplete) bucket from the arrays
-      // distinctDeviceData = distinctDeviceData.slice(1);
-      // timeframeData = timeframeData.slice(1);
-
-      // Shift the labels to local time zone
-      const timeframe = "{{ timeframe }}"; // e.g., 'last24hours', '7days', '30days', or '365days'
-      const shiftedLabels = timeframeData.map((item) => {
-        if (timeframe === 'last24hours') {
-          const bucketDate = new Date(item.bucket);
-          const now = new Date();
-          const isCurrentHour =
-            bucketDate.getFullYear() === now.getFullYear() &&
-            bucketDate.getMonth() === now.getMonth() &&
-            bucketDate.getDate() === now.getDate() &&
-            bucketDate.getHours() === now.getHours();
-          const bucketEnd = isCurrentHour ? now : new Date(bucketDate.getTime() + 3600 * 1000);
-          return `${bucketDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - ${bucketEnd.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-        } else if (timeframe === '7days' || timeframe === '30days') {
-          const localDate = new Date(item.bucket);
-          return localDate.toLocaleDateString();
-        } else if (timeframe === '365days') {
-          const [year, month] = item.bucket.split('-');
-          const dateObj = new Date(year, month - 1, 1);
-          return dateObj.toLocaleString([], { month: 'short', year: 'numeric' });
-        } else {
-          return item.bucket;
-        }
-      });
-
-      // Distinct Device Chart
-      const ctxDistinctDevice = document.getElementById('distinctDeviceChart').getContext('2d');
-      new Chart(ctxDistinctDevice, {
-        type: 'bar',
-        data: {
-          labels: shiftedLabels,
-          datasets: [{
-            label: 'Device Count',
-            data: distinctDeviceData.map(item => item.count),
-            borderWidth: 2
-          }]
-        },
-        options: {
-          responsive: true,
-          plugins: { legend: { display: false } },
-          scales: {
-            x: { title: { display: true, text: 'Time Range' } },
-            y: { 
-              title: { display: true, text: 'Device Count' },
-              beginAtZero: true,
-              ticks: { stepSize: 1 }
-            }
-          }
-        }
-      });
-
-      // Timeframe Breakdown Chart
-      const ctxTimeframe = document.getElementById('downloadTimeframeChart').getContext('2d');
-      new Chart(ctxTimeframe, {
-        type: 'bar',
-        data: {
-          labels: shiftedLabels,
-          datasets: [{
-            label: 'Download Count',
-            data: timeframeData.map(item => item.count),
-            borderWidth: 2
-          }]
-        },
-        options: {
-          responsive: true,
-          plugins: { legend: { display: false } },
-          scales: {
-            x: { title: { display: true, text: 'Time Range' } },
-            y: { 
-              title: { display: true, text: 'Download Count' },
-              beginAtZero: true,
-              ticks: { stepSize: 1 }
-            }
-          }
-        }
-      });
-
-      // User Agent Distribution Chart - Pie Chart
-      const ctxUserAgent = document.getElementById('userAgentChart').getContext('2d');
-      new Chart(ctxUserAgent, {
-        type: 'pie',
-        data: {
-          labels: userAgentData.map(item => item.device),
-          datasets: [{
-            data: userAgentData.map(item => item.count)
-          }]
-        },
-        options: { responsive: true }
-      });
-
-      // Folder Distribution Chart - Pie Chart
-      const ctxFolder = document.getElementById('folderChart').getContext('2d');
-      new Chart(ctxFolder, {
-        type: 'pie',
-        data: {
-          labels: folderData.map(item => item.folder),
-          datasets: [{
-            data: folderData.map(item => item.count)
-          }]
-        },
-        options: { responsive: true }
-      });
-    </script>
-{% endblock %}
+{% block scripts %}{% endblock %}

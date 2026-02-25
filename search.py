@@ -1,8 +1,10 @@
+import os
 import sqlite3
 from flask import Flask, render_template, request, request, jsonify, session
 import random
 import json
 from datetime import datetime
+from urllib.parse import quote
 
 app = Flask(__name__)
 
@@ -15,9 +17,11 @@ with open("app_config.json", 'r') as file:
 FILETYPE_GROUPS = {
     'audio': ('.mp3', '.wav', '.ogg', '.m4a', '.flac'),
     'video': ('.mp4', '.mov', '.mkv', '.avi', '.webm'),
-    'image': ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff')
+    'image': ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff'),
+    'liedtext': ('.sng',)
 }
 ALL_GROUP_EXTS = tuple(sorted({ext for group in FILETYPE_GROUPS.values() for ext in group}))
+ALL_GROUP_KEYS = set(FILETYPE_GROUPS.keys())
 
 def searchcommand():
     query = request.form.get("query", "").strip()
@@ -88,7 +92,7 @@ def searchcommand():
     include_other = 'other' in filetypes
 
     # If not all groups selected, apply filter
-    if set(filetypes) != {'audio', 'video', 'image', 'other'}:
+    if set(filetypes) != (ALL_GROUP_KEYS | {'other'}):
         clauses = []
         if selected_groups:
             ext_list = tuple({ext for g in selected_groups for ext in FILETYPE_GROUPS[g]})
@@ -108,6 +112,7 @@ def searchcommand():
         sql += " WHERE " + " AND ".join(conditions)
     cursor.execute(sql, params)
     raw_results = cursor.fetchall()
+    total_results = len(raw_results)
 
     # Process results
     results = []
@@ -119,6 +124,22 @@ def searchcommand():
                 transcript.lower().count(w.lower()) for w in words
             )
             record.pop('transcript', None)
+
+            filetype = (record.get('filetype') or '').lower()
+            if filetype == '.sng':
+                record['fulltext_type'] = 'sng'
+                record['fulltext_url'] = f"/media/{quote(record.get('relative_path', ''), safe='/')}"
+            else:
+                record['fulltext_type'] = 'transcript'
+                relative_path = record.get('relative_path', '')
+                filename = record.get('filename', '')
+                name_root = os.path.splitext(filename)[0] if filename else os.path.splitext(os.path.basename(relative_path))[0]
+                parent = os.path.dirname(relative_path)
+                if parent:
+                    transcript_rel_path = f"{parent}/Transkription/{name_root}.md"
+                else:
+                    transcript_rel_path = f"Transkription/{name_root}.md"
+                record['fulltext_url'] = f"/transcript/{quote(transcript_rel_path, safe='/')}"
         # convert date to TT.MM.YYYY format
         if record.get('performance_date'):
             try:
@@ -135,5 +156,5 @@ def searchcommand():
     results.sort(key=lambda x: x.get(key, 0), reverse=True)
 
     # Limit results
-    results = results[:100]
-    return jsonify(results=results)
+    results = results[:20]
+    return jsonify(results=results, total=total_results)

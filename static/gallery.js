@@ -596,23 +596,19 @@ function initGalleryControls() {
 
 
 function initGallery() {
+  const galleryModal = document.getElementById('gallery-modal');
+  if (!galleryModal || galleryModal.dataset.galleryBound) return;
 
   initGallerySwipe();
   initGalleryControls();
 
   // Close modal when clicking outside the image.
-  const galleryModal = document.getElementById('gallery-modal');
   galleryModal.addEventListener('click', function(e) {
     if (e.target === galleryModal) {
       closeGalleryModal();
     }
   });
-
+  galleryModal.dataset.galleryBound = '1';
 }
 
-// Initialize the gallery once the DOM content is loaded.
-if (document.readyState === "loading") {
-  document.addEventListener('DOMContentLoaded', initGallery);
-} else {
-  initGallery();
-}
+window.initGallery = initGallery;
