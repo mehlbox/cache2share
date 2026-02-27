@@ -2,6 +2,7 @@
 /filecache
 /filecache_audio
 /filecache_image
+/filecache_image_full
 /filecache_video
 /filecache_other
 /postgres_data

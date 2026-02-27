@@ -40,10 +40,11 @@ from collections import OrderedDict
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
 
-cache_audio = diskcache.Cache('./filecache_audio', size_limit= app_config['filecache_size_limit_audio'] * 1024**3)
-cache_image = diskcache.Cache('./filecache_image', size_limit= app_config['filecache_size_limit_image'] * 1024**3)
-cache_video = diskcache.Cache('./filecache_video', size_limit= app_config['filecache_size_limit_video'] * 1024**3)
-cache_other = diskcache.Cache('./filecache_other', size_limit= app_config['filecache_size_limit_other'] * 1024**3)
+cache_audio      = diskcache.Cache('./filecache_audio',      size_limit=app_config['filecache_size_limit_audio']  * 1024**3)
+cache_image      = diskcache.Cache('./filecache_image',      size_limit=app_config['filecache_size_limit_image']  * 1024**3)
+cache_image_full = diskcache.Cache('./filecache_image_full', size_limit=app_config.get('filecache_size_limit_image_full', app_config['filecache_size_limit_image']) * 1024**3)
+cache_video      = diskcache.Cache('./filecache_video',      size_limit=app_config['filecache_size_limit_video']  * 1024**3)
+cache_other      = diskcache.Cache('./filecache_other',      size_limit=app_config['filecache_size_limit_other']  * 1024**3)
 
 _logged_request_ids = OrderedDict()
 _logged_request_ids_lock = threading.Lock()
@@ -897,14 +898,56 @@ def serve_file(subpath):
 
     # 4) Image and thumbnail handling first
     if mime.startswith('image/'):
-        small = request.args.get('thumbnail') == 'true'
+        small    = request.args.get('thumbnail') == 'true'
+        download = request.args.get('download')  == 'true'
         name, ext = os.path.splitext(subpath)
-        orig_key = subpath
+        orig_key  = subpath
         small_key = f"{name}_small{ext}"
+
+        # --- Download path: always serve original full-size file from cache_image_full ---
+        if download:
+            try:
+                with cache_image_full.read(orig_key) as reader:
+                    full_file_path = reader.name
+                    cached_hit = True
+            except KeyError:
+                cached_hit = False
+                try:
+                    with open(full_path, 'rb') as source:
+                        cache_image_full.set(orig_key, source, read=True)
+                    with cache_image_full.read(orig_key) as reader:
+                        full_file_path = reader.name
+                except Exception as e:
+                    app.logger.error(f"Full-size image cache fill failed for {subpath}: {e}")
+                    abort(503, description="Service temporarily unavailable - cache population failed")
+
+            response = send_file(
+                full_file_path,
+                mimetype=mime,
+                as_attachment=True,
+                download_name=os.path.basename(orig_key)
+            )
+            response.headers['Cache-Control'] = 'public, max-age=86400'
+            if do_log:
+                if not _is_duplicate_request(req_id):
+                    a.log_file_access(
+                        orig_key,
+                        os.path.getsize(full_file_path),
+                        mime,
+                        ip_address,
+                        user_agent,
+                        device_id,
+                        cached_hit,
+                        request.method
+                    )
+                    _mark_request_logged(req_id)
+            return response
+
+        # --- Display path (view / thumbnail) ---
         cache_key = small_key if small else orig_key
 
         try:
-            # Try to read the requested variant
+            # Try to read the requested display variant
             with cache.read(cache_key) as reader:
                 file_path = reader.name
                 cached_hit = True
@@ -912,11 +955,10 @@ def serve_file(subpath):
             if small: # do not create when thumbnail requested
                 response = make_response('', 204)
                 return response
-            
-            cached_hit = False
-            # On miss: generate both full-size and small thumb, then cache
-            with Image.open(full_path) as orig:
 
+            cached_hit = False
+            # On miss: generate both display variants, then cache
+            with Image.open(full_path) as orig:
                 img = ImageOps.exif_transpose(orig)
                 exif_bytes = None
                 try:
@@ -942,16 +984,25 @@ def serve_file(subpath):
                     thumb.save(bio, **save_kwargs)
                     bio.seek(0)
                     cache.set(key, bio, read=True)
-            # Read back the variant we need
+
+            # Also store the original file in cache_image_full (best-effort, avoids re-reads on later downloads)
+            try:
+                if orig_key not in cache_image_full:
+                    with open(full_path, 'rb') as source:
+                        cache_image_full.set(orig_key, source, read=True)
+            except Exception as e:
+                app.logger.warning(f"Full-size image cache fill failed for {subpath}: {e}")
+
+            # Read back the display variant we need
             with cache.read(cache_key) as reader:
                 file_path = reader.name
 
-        # Serve the image variant
+        # Serve the display image variant
         response = send_file(
             file_path,
             mimetype=mime,
             conditional=True,
-            as_attachment=(request.args.get('download') == 'true'),
+            as_attachment=False,
             download_name=os.path.basename(orig_key)
         )
         response.headers['Content-Disposition'] = 'inline'

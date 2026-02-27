@@ -9,6 +9,7 @@
     "BASE_DIR": "/mnt",
     "filecache_size_limit_audio": 16,
     "filecache_size_limit_image": 16,
+    "filecache_size_limit_image_full": 16,
     "filecache_size_limit_video": 16,
     "filecache_size_limit_other": 16
 }
