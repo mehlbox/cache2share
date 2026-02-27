@@ -3,6 +3,17 @@ let pinchZoomOccurred = false;
 let initialPinchDistance = null;
 let initialScale = 1;
 let currentScale = 1;
+let currentTranslateX = 0;
+let currentTranslateY = 0;
+let isPanning = false;
+let panStartX = 0;
+let panStartY = 0;
+let panOriginX = 0;
+let panOriginY = 0;
+let pinchStartMidX = 0;
+let pinchStartMidY = 0;
+let pinchStartTranslateX = 0;
+let pinchStartTranslateY = 0;
 let exifAbortController = null;
 let isGalleryLoading = false;
 let autoPlayTimer = null;
@@ -179,15 +190,54 @@ function updateFilenameDisplay(relUrl) {
   if (!filenameEl) {
     return;
   }
+  const filenameTextEl = filenameEl.querySelector('.filename-text');
 
   if (!relUrl) {
-    filenameEl.textContent = '';
+    if (filenameTextEl) {
+      filenameTextEl.textContent = '';
+    } else {
+      filenameEl.textContent = '';
+    }
+    filenameEl.dataset.filename = '';
     return;
   }
 
   const parts = relUrl.split('/');
   const filename = parts[parts.length - 1] || relUrl;
-  filenameEl.textContent = filename;
+  if (filenameTextEl) {
+    filenameTextEl.textContent = filename;
+  } else {
+    filenameEl.textContent = filename;
+  }
+  filenameEl.dataset.filename = filename;
+}
+
+function updateFilenameProgress() {
+  const filenameEl = document.getElementById('gallery-filename');
+  if (!filenameEl) {
+    return;
+  }
+
+  const total = currentGalleryImages.length;
+  const hasValidIndex = currentGalleryIndex >= 0 && currentGalleryIndex < total;
+  const progress = total > 0 && hasValidIndex
+    ? ((currentGalleryIndex + 1) / total) * 100
+    : 0;
+  filenameEl.style.setProperty('--filename-progress', `${progress}%`);
+}
+
+function updateGalleryPosition() {
+  const positionEl = document.getElementById('gallery-position');
+  if (!positionEl) {
+    return;
+  }
+
+  const total = currentGalleryImages.length;
+  if (total <= 0 || currentGalleryIndex < 0 || currentGalleryIndex >= total) {
+    positionEl.textContent = '';
+    return;
+  }
+  positionEl.textContent = `${currentGalleryIndex + 1} / ${total}`;
 }
 
 function updateDownloadLink(relUrl) {
@@ -196,15 +246,11 @@ function updateDownloadLink(relUrl) {
     return;
   }
   if (!relUrl) {
-    downloadBtn.removeAttribute('href');
-    downloadBtn.removeAttribute('download');
     downloadBtn.removeAttribute('data-relurl');
     return;
   }
   // Store relUrl for the click handler (which fetches a short-lived token)
   downloadBtn.dataset.relurl = relUrl;
-  downloadBtn.removeAttribute('href');
-  downloadBtn.removeAttribute('download');
 }
 
 function updateNextButtonState() {
@@ -214,23 +260,87 @@ function updateNextButtonState() {
   }
 
   const atLastImage = currentGalleryIndex >= currentGalleryImages.length - 1;
-  nextButton.textContent = atLastImage ? 'x' : '›';
+  nextButton.textContent = atLastImage ? '\u00D7' : '\u203A';
   nextButton.setAttribute('aria-label', atLastImage ? 'Close gallery' : 'Next image');
+  nextButton.classList.toggle('is-close', atLastImage);
 }
 
 function showGalleryNav() {
   clearTimeout(navHideTimer);
   document.querySelectorAll('.gallery-nav').forEach(btn => btn.classList.remove('nav-hidden'));
+  if (currentScale > 1.01) {
+    return;
+  }
   navHideTimer = setTimeout(() => {
     document.querySelectorAll('.gallery-nav').forEach(btn => btn.classList.add('nav-hidden'));
   }, 1000);
 }
 
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+
+function getPanBounds(image, scale) {
+  const stage = document.getElementById('gallery-stage');
+  if (!stage || !image) {
+    return { maxX: 0, maxY: 0 };
+  }
+  const baseWidth = image.clientWidth || 0;
+  const baseHeight = image.clientHeight || 0;
+  const scaledWidth = baseWidth * scale;
+  const scaledHeight = baseHeight * scale;
+
+  return {
+    maxX: Math.max(0, (scaledWidth - stage.clientWidth) / 2),
+    maxY: Math.max(0, (scaledHeight - stage.clientHeight) / 2)
+  };
+}
+
+function applyImageTransform(image) {
+  if (!image) {
+    return;
+  }
+  const { maxX, maxY } = getPanBounds(image, currentScale);
+  currentTranslateX = clamp(currentTranslateX, -maxX, maxX);
+  currentTranslateY = clamp(currentTranslateY, -maxY, maxY);
+  image.style.transform = `translate(-50%, -50%) translate(${currentTranslateX}px, ${currentTranslateY}px) scale(${currentScale})`;
+}
+
+function resetImageTransformState(image = null) {
+  isPinching = false;
+  isPanning = false;
+  pinchZoomOccurred = false;
+  initialPinchDistance = null;
+  initialScale = 1;
+  currentScale = 1;
+  currentTranslateX = 0;
+  currentTranslateY = 0;
+  panStartX = 0;
+  panStartY = 0;
+  panOriginX = 0;
+  panOriginY = 0;
+  pinchStartMidX = 0;
+  pinchStartMidY = 0;
+  pinchStartTranslateX = 0;
+  pinchStartTranslateY = 0;
+  if (image) {
+    applyImageTransform(image);
+  }
+}
+
 function openGalleryModal(relUrl) {
+  const modal = document.getElementById('gallery-modal');
+  if (!modal) {
+    return;
+  }
   document.body.style.overflow = 'hidden'; // Disable background scrolling.
   currentGalleryIndex = currentGalleryImages.indexOf(relUrl);
+  if (currentGalleryIndex < 0) {
+    currentGalleryIndex = 0;
+  }
+  modal.setAttribute('aria-hidden', 'false');
   showGalleryImage(relUrl);
-  document.getElementById('gallery-modal').style.display = 'flex';
+  modal.style.display = 'flex';
   showGalleryNav();
 }
 
@@ -241,12 +351,16 @@ function showGalleryImage(relUrl) {
   isGalleryLoading = true;
   clearAutoPlayTimer();
   updateNextButtonState();
+  updateGalleryPosition();
+  updateFilenameProgress();
   loadExifData(relUrl);
   const fullUrl = '/media/' + relUrl;
-  const modal = document.getElementById('gallery-modal');
-  const currentImage = document.getElementById('gallery-modal-content');
+  const stage = document.getElementById('gallery-stage');
   const loader = document.getElementById('loader-container');
-  const closeBtn = document.getElementById('gallery-close');
+  if (!stage || !loader) {
+    isGalleryLoading = false;
+    return;
+  }
   updateDownloadLink(relUrl);
   // Set a timeout for showing the loader after 500ms.
   let loaderTimeout = setTimeout(() => {
@@ -262,8 +376,8 @@ function showGalleryImage(relUrl) {
       loader.style.display = 'none';
       updateFilenameDisplay(relUrl);
   
-      // Select all current images in the gallery modal
-      const existingImages = document.querySelectorAll('#gallery-modal img');
+      // Select all current images in the gallery stage
+      const existingImages = stage.querySelectorAll('img');
   
       // Create a new image element for the transition
       const newImage = document.createElement('img');
@@ -272,27 +386,23 @@ function showGalleryImage(relUrl) {
       newImage.style.top = '50%';   // Center vertically
       newImage.style.left = '50%';  // Center horizontally
       newImage.style.transform = 'translate(-50%, -50%)'; // Ensure centering
-      newImage.style.maxWidth = '95vw'; // Prevent overflow on large screens
-      newImage.style.maxHeight = '95vh'; // Prevent overflow on tall screens
       newImage.style.transition = 'opacity 0.5s ease-in-out';
       newImage.style.opacity = 0;  // Start fully transparent
       newImage.id = 'gallery-modal-content';
+      newImage.alt = '';
 
       // Add pinch-to-zoom event listeners
       newImage.addEventListener('touchstart', handlePinchStart, { passive: false });
       newImage.addEventListener('touchmove', handlePinchMove, { passive: false });
       newImage.addEventListener('touchend', handlePinchEnd, { passive: false });
-      newImage.addEventListener('click', handleGalleryImageClick);
+      newImage.addEventListener('touchcancel', handlePinchEnd, { passive: false });
 
 
       // Reset pinch variables for the new image
-      initialPinchDistance = null;
-      initialScale = 1;
-      currentScale = 1;
-      pinchZoomOccurred = false;
+      resetImageTransformState(newImage);
   
       // Append new image on top of existing ones
-      modal.appendChild(newImage);
+      stage.appendChild(newImage);
   
       // Fade out all old images and fade in the new one
       setTimeout(() => {
@@ -347,50 +457,88 @@ function preloadNextImage() {
 function closeGalleryModal() {
   clearTimeout(navHideTimer);
   document.querySelectorAll('.gallery-nav').forEach(btn => btn.classList.remove('nav-hidden'));
-  document.getElementById('gallery-modal').style.display = 'none';
+  const modal = document.getElementById('gallery-modal');
+  const stage = document.getElementById('gallery-stage');
+  if (modal) {
+    modal.style.display = 'none';
+    modal.setAttribute('aria-hidden', 'true');
+  }
   isGalleryLoading = false;
   setAutoPlay(false);
   updateDownloadLink(null);
   // remove all images
-  const existingImages = document.querySelectorAll('#gallery-modal img');
-  existingImages.forEach(img => {
+  if (stage) {
+    const existingImages = stage.querySelectorAll('img');
+    existingImages.forEach(img => {
       if (img.parentNode) {
-          img.parentNode.removeChild(img);
+        img.parentNode.removeChild(img);
       }
-  });
+    });
+  }
   const filenameEl = document.getElementById('gallery-filename');
   if (filenameEl) {
-    filenameEl.textContent = '';
+    const filenameTextEl = filenameEl.querySelector('.filename-text');
+    if (filenameTextEl) {
+      filenameTextEl.textContent = '';
+    } else {
+      filenameEl.textContent = '';
+    }
+    filenameEl.dataset.filename = '';
+    filenameEl.style.setProperty('--filename-progress', '0%');
+  }
+  const positionEl = document.getElementById('gallery-position');
+  if (positionEl) {
+    positionEl.textContent = '';
   }
   resetExifPanel(true);
+  resetImageTransformState();
   // Restore scrolling.
   document.body.style.overflow = '';
 }
 
-function handleGalleryImageClick(e) {
-  // If a pinch zoom occurred, don't change the image.
-  if (pinchZoomOccurred) {
-    pinchZoomOccurred = false; // Reset the flag for the next gesture.
-    e.stopPropagation();
+function navigateByScreenHalf(clientX) {
+  if (isGalleryLoading) {
     return;
   }
-  
-  if (e.target.classList.contains('gallery-next') || e.target.classList.contains('gallery-prev')) {
-    return; // Prevent conflict with navigation buttons.
-  }
 
-  const imgRect = this.getBoundingClientRect();
-  if (e.clientX < imgRect.left + imgRect.width / 2) {
-    if (!isGalleryLoading && currentGalleryIndex > 0) {
+  const midpoint = window.innerWidth / 2;
+  if (clientX < midpoint) {
+    if (currentGalleryIndex > 0) {
       currentGalleryIndex--;
       showGalleryImage(currentGalleryImages[currentGalleryIndex]);
     }
-  } else {
-    if (!isGalleryLoading && currentGalleryIndex < currentGalleryImages.length - 1) {
-      currentGalleryIndex++;
-      showGalleryImage(currentGalleryImages[currentGalleryIndex]);
-    }
+    return;
   }
+
+  if (currentGalleryIndex < currentGalleryImages.length - 1) {
+    currentGalleryIndex++;
+    showGalleryImage(currentGalleryImages[currentGalleryIndex]);
+  } else {
+    closeGalleryModal();
+  }
+}
+
+function handleGalleryScreenClick(e) {
+  // If a pinch zoom occurred, don't change the image.
+  if (pinchZoomOccurred) {
+    pinchZoomOccurred = false;
+    return;
+  }
+  if (currentScale > 1.01 || isPinching || isPanning) {
+    return;
+  }
+
+  const target = e.target;
+  if (!target) {
+    return;
+  }
+
+  // Do not interpret clicks on controls/panels as navigation.
+  if (target.closest('.gallery-control') || target.closest('.gallery-nav') || target.closest('#gallery-exif')) {
+    return;
+  }
+
+  navigateByScreenHalf(e.clientX);
 }
 
 
@@ -400,13 +548,16 @@ function initGallerySwipe() {
   let touchStartX = 0;
   let touchEndX = 0;
   const galleryModal = document.getElementById('gallery-modal');
-
-  galleryModal.addEventListener('mousemove', showGalleryNav, false);
+  if (!galleryModal) {
+    return;
+  }
 
   galleryModal.addEventListener('touchstart', function(e) {
-    showGalleryNav();
     // If more than one finger is on screen, ignore swipe tracking.
     if (e.touches.length > 1) {
+      return;
+    }
+    if (currentScale > 1.01 || isPinching || isPanning) {
       return;
     }
     touchStartX = e.changedTouches[0].screenX;
@@ -414,7 +565,7 @@ function initGallerySwipe() {
 
   galleryModal.addEventListener('touchend', function(e) {
     // If the event was part of a multi-touch (pinch) gesture or a pinch was detected, skip swipe.
-    if (e.changedTouches.length > 1 || isPinching || pinchZoomOccurred) {
+    if (e.changedTouches.length > 1 || isPinching || isPanning || pinchZoomOccurred || currentScale > 1.01) {
       return;
     }
     touchEndX = e.changedTouches[0].screenX;
@@ -441,7 +592,7 @@ function initGallerySwipe() {
 
 function clearAutoPlayTimer() {
   if (autoPlayTimer) {
-    clearInterval(autoPlayTimer);
+    clearTimeout(autoPlayTimer);
     autoPlayTimer = null;
   }
 }
@@ -450,8 +601,9 @@ function setAutoPlay(active) {
   const playButton = document.getElementById('gallery-play');
   isAutoPlay = active;
   if (playButton) {
-    playButton.textContent = active ? '\u23F8' : '\u25B6';
+    playButton.textContent = active ? '\u2225' : '\u25B6';
     playButton.setAttribute('aria-pressed', active ? 'true' : 'false');
+    playButton.setAttribute('aria-label', active ? 'Pause slideshow' : 'Start slideshow');
     playButton.classList.toggle('playing', active);
   }
   pendingAutoAdvance = false;
@@ -541,10 +693,28 @@ function handlePinchStart(e) {
   if (e.touches.length === 2) {
     e.preventDefault();
     isPinching = true;
+    isPanning = false;
     pinchZoomOccurred = false; // Reset at the start of a pinch gesture.
     const dx = e.touches[0].pageX - e.touches[1].pageX;
     const dy = e.touches[0].pageY - e.touches[1].pageY;
     initialPinchDistance = Math.sqrt(dx * dx + dy * dy);
+    initialScale = currentScale;
+    pinchStartMidX = (e.touches[0].pageX + e.touches[1].pageX) / 2;
+    pinchStartMidY = (e.touches[0].pageY + e.touches[1].pageY) / 2;
+    pinchStartTranslateX = currentTranslateX;
+    pinchStartTranslateY = currentTranslateY;
+    showGalleryNav();
+    return;
+  }
+
+  if (e.touches.length === 1 && currentScale > 1.01) {
+    e.preventDefault();
+    isPanning = true;
+    panStartX = e.touches[0].pageX;
+    panStartY = e.touches[0].pageY;
+    panOriginX = currentTranslateX;
+    panOriginY = currentTranslateY;
+    showGalleryNav();
   }
 }
 
@@ -555,21 +725,97 @@ function handlePinchMove(e) {
     const dy = e.touches[0].pageY - e.touches[1].pageY;
     const currentDistance = Math.sqrt(dx * dx + dy * dy);
     let scale = currentDistance / initialPinchDistance;
-    scale = Math.max(0.5, Math.min(scale * initialScale, 3));
+    scale = Math.max(1, Math.min(scale * initialScale, 4));
     // If the scale has changed enough, mark that a pinch zoom occurred.
-    if (Math.abs(scale - initialScale) > 0.05) {
+    if (Math.abs(scale - currentScale) > 0.01) {
       pinchZoomOccurred = true;
     }
     currentScale = scale;
-    e.currentTarget.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    const midX = (e.touches[0].pageX + e.touches[1].pageX) / 2;
+    const midY = (e.touches[0].pageY + e.touches[1].pageY) / 2;
+    currentTranslateX = pinchStartTranslateX + (midX - pinchStartMidX);
+    currentTranslateY = pinchStartTranslateY + (midY - pinchStartMidY);
+    applyImageTransform(e.currentTarget);
+    showGalleryNav();
+    return;
+  }
+
+  if (e.touches.length === 1 && isPanning && currentScale > 1.01) {
+    e.preventDefault();
+    const deltaX = e.touches[0].pageX - panStartX;
+    const deltaY = e.touches[0].pageY - panStartY;
+    currentTranslateX = panOriginX + deltaX;
+    currentTranslateY = panOriginY + deltaY;
+    pinchZoomOccurred = true;
+    applyImageTransform(e.currentTarget);
+    showGalleryNav();
   }
 }
 
 function handlePinchEnd(e) {
-  if (e.touches.length < 2) {
-    initialScale = currentScale;
-    initialPinchDistance = null;
+  if (e.touches.length === 1 && currentScale > 1.01) {
+    // Transition from pinch to one-finger pan.
     isPinching = false;
+    isPanning = true;
+    initialPinchDistance = null;
+    panStartX = e.touches[0].pageX;
+    panStartY = e.touches[0].pageY;
+    panOriginX = currentTranslateX;
+    panOriginY = currentTranslateY;
+    showGalleryNav();
+    return;
+  }
+
+  if (e.touches.length < 1) {
+    isPinching = false;
+    isPanning = false;
+    initialPinchDistance = null;
+    initialScale = currentScale;
+    const image = e.currentTarget;
+    if (currentScale <= 1.01) {
+      currentScale = 1;
+      currentTranslateX = 0;
+      currentTranslateY = 0;
+    }
+    applyImageTransform(image);
+    showGalleryNav();
+  }
+}
+
+function handleGalleryKeydown(e) {
+  const modal = document.getElementById('gallery-modal');
+  if (!modal || modal.style.display !== 'flex') {
+    return;
+  }
+
+  if (e.key === 'Escape') {
+    closeGalleryModal();
+    return;
+  }
+
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    if (!isGalleryLoading && currentGalleryIndex > 0) {
+      currentGalleryIndex--;
+      showGalleryImage(currentGalleryImages[currentGalleryIndex]);
+    }
+    return;
+  }
+
+  if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    if (!isGalleryLoading && currentGalleryIndex < currentGalleryImages.length - 1) {
+      currentGalleryIndex++;
+      showGalleryImage(currentGalleryImages[currentGalleryIndex]);
+    } else if (!isGalleryLoading) {
+      closeGalleryModal();
+    }
+    return;
+  }
+
+  if (e.key === ' ') {
+    e.preventDefault();
+    setAutoPlay(!isAutoPlay);
   }
 }
 
@@ -674,12 +920,8 @@ function initGallery() {
   initGallerySwipe();
   initGalleryControls();
 
-  // Close modal when clicking outside the image.
-  galleryModal.addEventListener('click', function(e) {
-    if (e.target === galleryModal) {
-      closeGalleryModal();
-    }
-  });
+  galleryModal.addEventListener('click', handleGalleryScreenClick);
+  document.addEventListener('keydown', handleGalleryKeydown);
   galleryModal.dataset.galleryBound = '1';
 }
 

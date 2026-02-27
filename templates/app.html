@@ -203,16 +203,30 @@
   </div>
 
   <!-- Gallery Modal for Images -->
-  <div id="gallery-modal" style="display: none;">
-    <button id="gallery-close">&#x2715;</button>
-    <button id="gallery-info" aria-expanded="false" aria-controls="gallery-exif">i</button>
-    <a id="gallery-download" aria-label="Download original image" title="Download original">&#8681;</a>
-    <img id="gallery-modal-content" src="">
-    <button class="gallery-nav gallery-prev">‹</button>
-    <button class="gallery-nav gallery-next">›</button>
-    <button id="gallery-play" aria-pressed="false" aria-label="Start slideshow">&#9654;</button>
+  <div id="gallery-modal" style="display: none;" role="dialog" aria-modal="true" aria-hidden="true">
+    <div id="gallery-stage">
+      <img id="gallery-modal-content" src="" alt="">
+    </div>
+
+    <div class="gallery-top-bar">
+      <div class="gallery-actions-left">
+        <button id="gallery-info" class="gallery-control" type="button" aria-expanded="false" aria-controls="gallery-exif">i</button>
+        <button id="gallery-download" class="gallery-control" type="button" aria-label="Download original image" title="Download original image">↓</button>
+      </div>
+      <div class="gallery-actions-right">
+        <button id="gallery-play" class="gallery-control" type="button" aria-pressed="false" aria-label="Start slideshow">▶</button>
+        <button id="gallery-close" class="gallery-control" type="button" aria-label="Close gallery">×</button>
+      </div>
+    </div>
+
+    <button class="gallery-nav gallery-prev" type="button" aria-label="Previous image">‹</button>
+    <button class="gallery-nav gallery-next" type="button" aria-label="Next image">›</button>
     <div id="gallery-exif" aria-live="polite"></div>
-    <div id="gallery-filename" aria-live="polite"></div>
+
+    <div class="gallery-meta-bar">
+      <div id="gallery-filename" aria-live="polite"><span class="filename-text"></span></div>
+      <div id="gallery-position" aria-live="polite"></div>
+    </div>
   </div>
 
   <div id="loader-container" style="display: none;">
