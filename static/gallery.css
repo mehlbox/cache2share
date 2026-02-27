@@ -39,19 +39,28 @@
     cursor: pointer;
   }
   
-  /* Close Button positioning */
+  /* Close Button */
   #gallery-close {
     position: fixed;
     top: 20px;
     right: 20px;
-    font-size: 24px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(0, 0, 0, 0.6);
     color: #fff;
+    display: grid;
+    place-items: center;
     cursor: pointer;
-    z-index: 100;
-    background: transparent;
-    border: none;
+    z-index: 120;
+    font-size: 1.1rem;
     padding: 0;
     margin: 0;
+  }
+
+  #gallery-close:hover {
+    background: rgba(40, 40, 40, 0.85);
   }
     
   /* Loader for gallery */
@@ -94,10 +103,13 @@
     padding: 1rem;
     cursor: pointer;
     z-index: 10;
+    transition: opacity 0.4s ease;
   }
   
   .gallery-prev { left: 20px; }
   .gallery-next { right: 20px; }
+
+  .gallery-nav.nav-hidden { opacity: 0; }
 
   #gallery-info {
     position: fixed;
@@ -225,6 +237,8 @@
     cursor: pointer;
     z-index: 120;
     font-size: 1.2rem;
+    line-height: 1;
+    padding: 0 0 0 2px; /* optical compensation for ▶ glyph whitespace */
     --autoplay-duration: 5s;
     --play-progress: 0deg;
     overflow: visible;
