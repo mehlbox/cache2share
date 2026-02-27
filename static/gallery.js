@@ -189,6 +189,22 @@ function updateFilenameDisplay(relUrl) {
   filenameEl.textContent = filename;
 }
 
+function updateDownloadLink(relUrl) {
+  const downloadBtn = document.getElementById('gallery-download');
+  if (!downloadBtn) {
+    return;
+  }
+  if (!relUrl) {
+    downloadBtn.removeAttribute('href');
+    downloadBtn.removeAttribute('download');
+    return;
+  }
+  const parts = relUrl.split('/');
+  const filename = parts[parts.length - 1] || relUrl;
+  downloadBtn.href = '/media/' + encodeGalleryPath(relUrl) + '?download=true';
+  downloadBtn.setAttribute('download', filename);
+}
+
 function updateNextButtonState() {
   const nextButton = document.querySelector('.gallery-next');
   if (!nextButton) {
@@ -220,7 +236,7 @@ function showGalleryImage(relUrl) {
   const currentImage = document.getElementById('gallery-modal-content');
   const loader = document.getElementById('loader-container');
   const closeBtn = document.getElementById('gallery-close');
-  
+  updateDownloadLink(relUrl);
   // Set a timeout for showing the loader after 500ms.
   let loaderTimeout = setTimeout(() => {
     loader.style.display = 'flex';
@@ -321,6 +337,7 @@ function closeGalleryModal() {
   document.getElementById('gallery-modal').style.display = 'none';
   isGalleryLoading = false;
   setAutoPlay(false);
+  updateDownloadLink(null);
   // remove all images
   const existingImages = document.querySelectorAll('#gallery-modal img');
   existingImages.forEach(img => {
@@ -577,6 +594,13 @@ function initGalleryControls() {
 
   if (closeButton) {
       closeButton.addEventListener('click', closeGalleryModal);
+  }
+
+  const downloadButton = document.getElementById('gallery-download');
+  if (downloadButton) {
+      downloadButton.addEventListener('click', function (e) {
+          e.stopPropagation();
+      });
   }
 
   if (infoButton) {

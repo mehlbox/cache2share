@@ -31,10 +31,11 @@ from typing import Optional, Dict, Any, List, Tuple
 
 # -------- Config (override with env vars if needed) --------
 CACHE_DIRS = {
-    "audio": os.environ.get("FILECACHE_AUDIO", "./filecache_audio"),
-    "image": os.environ.get("FILECACHE_IMAGE", "./filecache_image"),
-    "video": os.environ.get("FILECACHE_VIDEO", "./filecache_video"),
-    "other": os.environ.get("FILECACHE_OTHER", "./filecache_other"),
+    "audio":      os.environ.get("FILECACHE_AUDIO",       "./filecache_audio"),
+    "image":      os.environ.get("FILECACHE_IMAGE",       "./filecache_image"),
+    "image_full": os.environ.get("FILECACHE_IMAGE_FULL",  "./filecache_image_full"),
+    "video":      os.environ.get("FILECACHE_VIDEO",       "./filecache_video"),
+    "other":      os.environ.get("FILECACHE_OTHER",       "./filecache_other"),
 }
 
 # Column heuristics (actual names in your DB appear to include: access_time, expire_time, size, key)

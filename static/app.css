@@ -1294,44 +1294,44 @@ footer .audio-player-container {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--brand-navy), var(--dark-background));
-  border: 1px solid var(--brand-navy);
-  color: #e5e7eb;
-  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18);
+  background: linear-gradient(135deg, var(--brand-sky), #60a5fa);
+  border: 1px solid var(--brand-sky);
+  color: #f8fafc;
+  box-shadow: 0 6px 14px rgba(59, 130, 246, 0.25);
 }
 
 .btn-primary:hover {
-  background: linear-gradient(135deg, #1b2a44, #0d1524);
-  border-color: #1b2a44;
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.2);
+  background: linear-gradient(135deg, #2563eb, var(--brand-sky));
+  border-color: #2563eb;
+  box-shadow: 0 8px 18px rgba(59, 130, 246, 0.3);
 }
 
 .btn-primary:active,
 .btn-primary:focus {
-  background: linear-gradient(135deg, #0d1524, #0a1020);
-  border-color: #0d1524;
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.22);
-  color: #e5e7eb;
+  background: linear-gradient(135deg, #1d4ed8, #2563eb);
+  border-color: #1d4ed8;
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.35);
+  color: #f8fafc;
 }
 
 .btn-secondary {
-  background: linear-gradient(135deg, #1f2e4a, #0f172a);
-  border: 1px solid #1f2e4a;
-  color: #e5e7eb;
-  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18);
+  background: linear-gradient(135deg, #60a5fa, #3b82f6);
+  border: 1px solid #3b82f6;
+  color: #f8fafc;
+  box-shadow: 0 6px 14px rgba(59, 130, 246, 0.2);
 }
 
 .btn-secondary:hover,
 .btn-secondary:focus {
-  background: linear-gradient(135deg, #223456, #111a2f);
-  border-color: #223456;
-  box-shadow: 0 8px 16px rgba(15, 23, 42, 0.2);
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  border-color: #2563eb;
+  box-shadow: 0 8px 16px rgba(59, 130, 246, 0.28);
 }
 
 .btn-secondary:active {
-  background: linear-gradient(135deg, #0c1220, #0a0f1a);
-  border-color: #0c1220;
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.22);
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  border-color: #1d4ed8;
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.32);
 }
 
 .btn-outline-secondary {

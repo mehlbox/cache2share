@@ -3,7 +3,8 @@
 .gallery-nav:focus,
 .gallery-nav:active,
 #gallery-modal-content,
-#gallery-close {
+#gallery-close,
+#gallery-download {
   -webkit-tap-highlight-color: transparent; /* Disable blue highlight on Android/iOS/Chrome/Safari */
   outline: none; /* Disable outline on click/focus */
 }
@@ -113,6 +114,29 @@
     cursor: pointer;
     z-index: 120;
     font-size: 1rem;
+  }
+
+  #gallery-download {
+    position: fixed;
+    top: 20px;
+    left: 64px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    z-index: 120;
+    font-size: 1.25rem;
+    text-decoration: none;
+    line-height: 1;
+  }
+
+  #gallery-download:hover {
+    background: rgba(40, 40, 40, 0.85);
   }
 
   #gallery-info.loading {
