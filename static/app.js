@@ -78,6 +78,33 @@ function encodeSubpath(subpath) {
     .join('/');
 }
 
+function safeHtml(value) {
+  if (window.escapeHtml) return window.escapeHtml(value);
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[char]));
+}
+
+function sanitizeMarkup(html) {
+  return window.sanitizeHtml ? window.sanitizeHtml(html) : String(html ?? '');
+}
+
+function cssEscapeValue(value) {
+  const raw = String(value ?? '');
+  if (window.CSS && typeof window.CSS.escape === 'function') {
+    return window.CSS.escape(raw);
+  }
+  return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function findPlayFileByUrl(url) {
+  return document.querySelector(`.play-file[data-url="${cssEscapeValue(url)}"]`);
+}
+
 // Convert a timecode string like "00:17" or "01:02:03" into total seconds.
 function parseTimecode(text) {
   const parts = text.trim().split(':').map(part => parseInt(part, 10));
@@ -143,7 +170,7 @@ function jumpToTimecode(seconds, relUrl) {
 
   player.audio.addEventListener('loadedmetadata', seekWhenReady, { once: true });
 
-  const trackLink = document.querySelector(`.play-file[data-url="${relUrl}"]`);
+  const trackLink = findPlayFileByUrl(relUrl);
   if (trackLink) {
     trackLink.click();
   } else {
@@ -195,7 +222,7 @@ function paintFile() {
   if (currentTrackPath) {
     const currentMusicFile = currentMusicFiles.find(file => file.path === currentTrackPath);
     if (currentMusicFile) {
-      const currentMusicFileElement = document.querySelector(`.play-file[data-url="${currentMusicFile.path}"]`);
+      const currentMusicFileElement = findPlayFileByUrl(currentMusicFile.path);
       if (currentMusicFileElement) {
         const fileItem = currentMusicFileElement.closest('.file-item');
         fileItem.classList.add('currently-playing');
@@ -205,10 +232,14 @@ function paintFile() {
 }
 
 function renderContent(data) {
+  const esc = safeHtml;
+
   // Render breadcrumbs
   let breadcrumbHTML = '';
   data.breadcrumbs.forEach((crumb, index) => {
-    breadcrumbHTML += `<a href="#" class="breadcrumb-link" data-path="${crumb.path}">${crumb.name}</a>`;
+    const crumbPath = String(crumb.path || '');
+    const crumbName = String(crumb.name || '');
+    breadcrumbHTML += `<a href="#" class="breadcrumb-link" data-path="${esc(crumbPath)}">${esc(crumbName)}</a>`;
     if (index < data.breadcrumbs.length - 1) {
       breadcrumbHTML += `<span class="separator">&#8203;&gt;</span>`;
     }
@@ -229,39 +260,47 @@ function renderContent(data) {
     // Display thumbnails grid
     contentHTML += '<div class="images-grid">';
     imageFiles.forEach(file => {
-      const thumbUrl = `${file.path}?thumbnail=true`;
+      const filePath = String(file.path || '');
+      const fileName = String(file.name || '');
+      const fileType = String(file.file_type || '');
+      const encodedPath = encodeSubpath(filePath);
+      const thumbUrl = `${encodedPath}?thumbnail=true`;
       contentHTML += `
         <div class="image-item">
           
           <a href="#" class="play-file image-link"
-             data-url="${file.path}"
-             data-file-type="${file.file_type}">
+             data-url="${esc(filePath)}"
+             data-file-type="${esc(fileType)}">
             <img
               src="/media/${thumbUrl}"
               data-thumb-url="/media/${thumbUrl}"
-              data-full-url="/media/${file.path}"
+              data-full-url="/media/${encodedPath}"
               class="thumbnail"
               onload="handleThumbnailLoad(this)"
               onerror="handleThumbnailError(this)"
             />
           </a>
-          <span class="file-name">${file.name}</span>
+          <span class="file-name">${esc(fileName)}</span>
         </div>
       `;
     });
     contentHTML += '</div>';
   } else {
-    share_link = '';
+    let share_link = '';
     // Render directories normally
     if (data.directories.length > 0) {
       const areAllShort = data.directories.every(dir => dir.name.length <= 10) && data.files.length === 0;
       if (areAllShort && data.breadcrumbs.length !== 1) {
         contentHTML += '<div class="directories-grid">';
         data.directories.forEach(dir => {
+          const dirPath = String(dir.path || '');
+          const dirName = String(dir.name || '');
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
-            share_link = `<a href="#" class="create-share" data-url="${dir.path}"><i class="bi bi-gear"></i></a>`;
+            share_link = `<a href="#" class="create-share" data-url="${esc(dirPath)}"><i class="bi bi-gear"></i></a>`;
+          } else {
+            share_link = '';
           }
-          contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}"><i class="bi bi-folder"></i> ${dir.name}</a>
+          contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}"><i class="bi bi-folder"></i> ${esc(dirName)}</a>
           ${share_link}
           </div>`;
         });
@@ -278,15 +317,20 @@ function renderContent(data) {
         }
         
         data.directories.forEach(dir => {
+          const dirPath = String(dir.path || '');
+          const dirName = String(dir.name || '');
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
-            share_link = `<a href="#" class="create-share" data-url="${dir.path}"><i class="bi bi-gear"></i></a>`;
+            share_link = `<a href="#" class="create-share" data-url="${esc(dirPath)}"><i class="bi bi-gear"></i></a>`;
+          } else {
+            share_link = '';
           }
-          if (dir.path.includes('toplist')) {
+          let link_symbol = '<i class="bi bi-folder"></i>';
+          if (dirPath.includes('toplist')) {
             link_symbol = '<i class="bi bi-star"></i>';
           } else {
             link_symbol = '<i class="bi bi-folder"></i>';
           }
-          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${dir.path}">${link_symbol} ${dir.name}</a>${share_link}</li>`;
+          contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}">${link_symbol} ${esc(dirName)}</a>${share_link}</li>`;
         });
         contentHTML += '</ul>';
       }
@@ -301,20 +345,24 @@ function renderContent(data) {
     if (nonImageFiles.length > 0) {
       contentHTML += '<ul>';
       nonImageFiles.forEach((file, idx) => {
+        const filePath = String(file.path || '');
+        const fileType = String(file.file_type || '');
+        const fileName = String(file.name || '');
+        const displayName = fileName.replace('.mp3', '');
         let symbol = '<i class="bi bi-file-earmark"></i>';
-        if (file.file_type === 'music') {
+        if (fileType === 'music') {
           symbol = '<i class="bi bi-volume-up"></i>';
-          currentMusicFiles.push({ path: file.path, index: idx, title: file.name.replace('.mp3', '') });
-        } else if (file.file_type === 'image') {
+          currentMusicFiles.push({ path: filePath, index: idx, title: displayName });
+        } else if (fileType === 'image') {
           symbol = '<i class="bi bi-image"></i>';
-        } else if ((file.name || '').toLowerCase().endsWith('.sng')) {
+        } else if (fileName.toLowerCase().endsWith('.sng')) {
           symbol = '<i class="bi bi-music-note-list"></i>';
         }
-        const indexAttr = file.file_type === 'music' ? ` data-index="${currentMusicFiles.length - 1}"` : '';
+        const indexAttr = fileType === 'music' ? ` data-index="${currentMusicFiles.length - 1}"` : '';
         contentHTML += `<li class="file-item">
-                  <a href="#" class="play-file"${indexAttr} data-url="${file.path}" data-file-type="${file.file_type}">${symbol} ${file.name.replace('.mp3', '')}</a>`;
+                  <a href="#" class="play-file"${indexAttr} data-url="${esc(filePath)}" data-file-type="${esc(fileType)}">${symbol} ${esc(displayName)}</a>`;
         if (file.has_transcript) {
-          contentHTML += `<a href="#" class="show-transcript" data-url="${file.transcript_url}" data-audio-url="${file.path}" title="Show Transcript"><i class="bi bi-journal-text"></i></a>`;
+          contentHTML += `<a href="#" class="show-transcript" data-url="${esc(file.transcript_url || '')}" data-audio-url="${esc(filePath)}" title="Show Transcript"><i class="bi bi-journal-text"></i></a>`;
         }
         contentHTML += `</li>`;
       });
@@ -325,23 +373,27 @@ function renderContent(data) {
     if (imageFiles.length > 0) {
       contentHTML += '<div class="images-grid">';
       imageFiles.forEach(file => {
-        const thumbUrl = `${file.path}?thumbnail=true`;
+        const filePath = String(file.path || '');
+        const fileName = String(file.name || '');
+        const fileType = String(file.file_type || '');
+        const encodedPath = encodeSubpath(filePath);
+        const thumbUrl = `${encodedPath}?thumbnail=true`;
         contentHTML += `
           <div class="image-item">
             
             <a href="#" class="play-file image-link"
-               data-url="${file.path}"
-               data-file-type="${file.file_type}">
+               data-url="${esc(filePath)}"
+               data-file-type="${esc(fileType)}">
               <img
                 src="/media/${thumbUrl}"
                 data-thumb-url="/media/${thumbUrl}"
-                data-full-url="/media/${file.path}"
+                data-full-url="/media/${encodedPath}"
                 class="thumbnail"
                 onload="handleThumbnailLoad(this)"
                 onerror="handleThumbnailError(this)"
               />
             </a>
-            <span class="file-name">${file.name}</span>
+            <span class="file-name">${esc(fileName)}</span>
           </div>
         `;
       });
@@ -414,11 +466,11 @@ function loadDirectory(subpath) {
       if (data.breadcrumbs) {
         renderContent(data);
       } else if (data.error) {
-        document.getElementById('content').innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        document.getElementById('content').innerHTML = `<div class="alert alert-warning">${safeHtml(data.error)}</div>`;
         return;
       }
       if (data.playfile) {
-        const playFileLink = document.querySelector(`.play-file[data-url="${data.playfile}"]`);
+        const playFileLink = findPlayFileByUrl(data.playfile);
         if (playFileLink) {
           playFileLink.click();
         }
@@ -430,7 +482,7 @@ function loadDirectory(subpath) {
       clearTimeout(spinnerTimer);
       hideSpinner();
       console.error('Error loading directory:', error);
-      document.getElementById('content').innerHTML = `<p>Error loading directory!</p><p>${error}</p>`;
+      document.getElementById('content').innerHTML = `<p>Error loading directory!</p><p>${safeHtml(String(error))}</p>`;
       throw error; // Propagate the error
     });
 }
@@ -440,7 +492,7 @@ function preload_audio() {
   // Prefetch the next file by triggering the backend diskcache.
   if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
     const nextFile = currentMusicFiles[currentMusicIndex + 1];
-    const nextMediaUrl = '/media/' + nextFile.path;
+    const nextMediaUrl = '/media/' + encodeSubpath(nextFile.path);
     // Use a HEAD request so that the backend reads and caches the file without returning the full content.
     fetch(nextMediaUrl, {
       method: 'HEAD',
@@ -462,7 +514,7 @@ function attachEventListeners() {
       event.preventDefault();
       const newPath = this.getAttribute('data-path');
       loadDirectory(newPath);
-      history.pushState({ subpath: newPath }, '', newPath ? '/path/' + newPath : '/');
+      history.pushState({ subpath: newPath }, '', newPath ? '/path/' + encodeSubpath(newPath) : '/');
       // Scroll to the top of the page after click:
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -474,7 +526,7 @@ function attachEventListeners() {
       event.preventDefault();
       const newPath = this.getAttribute('data-path');
       loadDirectory(newPath);
-      history.pushState({ subpath: newPath }, '', newPath ? '/path/' + newPath : '/');
+      history.pushState({ subpath: newPath }, '', newPath ? '/path/' + encodeSubpath(newPath) : '/');
     });
   });
 
@@ -530,7 +582,8 @@ document.querySelectorAll('.play-file').forEach(link => {
     } else {
       // serve like a download
       const reqId = crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2));
-      const urlWithReq = `/media/${relUrl}${relUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(reqId)}`;
+      const encodedRelUrl = encodeSubpath(relUrl);
+      const urlWithReq = `/media/${encodedRelUrl}${encodedRelUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(reqId)}`;
       window.location.href = urlWithReq;
     }
   });
@@ -565,12 +618,13 @@ document.querySelectorAll('.play-file').forEach(link => {
               .map(escapeRegExp)
               .filter(Boolean);
 
-            if (words.length) {
-              const regex = new RegExp(`(${words.join('|')})`, 'gi');
-              data = data.replace(regex, '<span class="highlight">$1</span>');
-            }
+          if (words.length) {
+            const regex = new RegExp(`(${words.join('|')})`, 'gi');
+            data = data.replace(regex, '<span class="highlight">$1</span>');
           }
-          document.getElementById('transcriptContent').innerHTML = marked.parse(data);
+        }
+          const transcriptHtml = marked.parse(data);
+          document.getElementById('transcriptContent').innerHTML = sanitizeMarkup(transcriptHtml);
           attachTranscriptTimecodes(audioUrl);
           document.getElementById('transcriptModal').style.display = 'block';
         })
@@ -586,23 +640,9 @@ document.querySelectorAll('.play-file').forEach(link => {
   document.querySelectorAll('.create-share').forEach(link => {
     link.addEventListener('click', function (event) {
       event.preventDefault();
-      const url = '/create_token/' + this.getAttribute('data-url');
-      fetch(url)
-        .then(response => {
-          if (!response.ok) {
-            throw new Error('Network response was not ok');
-          }
-          return response.text();
-        })
-        .then(data => {
-          document.getElementById('transcriptContent').innerHTML = data;
-          document.getElementById('transcriptModal').style.display = 'block';
-        })
-        .catch(error => {
-          console.error('Error creating share:', error);
-          document.getElementById('transcriptContent').innerHTML = "<p>You can't share this.</p>";
-          document.getElementById('transcriptModal').style.display = 'block';
-        });
+      const rel = this.getAttribute('data-url') || '';
+      const url = '/create_token/' + encodeSubpath(rel);
+      window.open(url, '_blank', 'noopener');
     });
   });
 
@@ -618,13 +658,7 @@ document.querySelectorAll('.play-file').forEach(link => {
 } // End of attachEventListeners function
 
 function escapeHtml(text) {
-  return (text || '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  }[char]));
+  return safeHtml(text);
 }
 
 function formatSngLine(line) {
@@ -925,7 +959,7 @@ if (!window.__appAudioEndedBound) {
         // Now, if there's a next track, auto-play it.
         if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
           const nextFile = currentMusicFiles[currentMusicIndex + 1];
-          const nextLink = document.querySelector(`.play-file[data-url=\"${nextFile.path}\"]`);
+          const nextLink = findPlayFileByUrl(nextFile.path);
           if (nextLink) {
             nextLink.click();
           }
@@ -981,7 +1015,7 @@ function clearPendingFolderOpen() {
 
 function highlightPendingFile(filePath) {
   if (!filePath) return;
-  const target = document.querySelector(`.play-file[data-url=\"${filePath}\"]`);
+  const target = findPlayFileByUrl(filePath);
   if (target) {
     target.classList.add('search-highlight');
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });

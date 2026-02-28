@@ -29,6 +29,7 @@ if (typeof currentGalleryIndex === "undefined") {
 }
 
 let currentExifRequestId = 0;
+const previewRefreshInFlight = new Set();
 
 function encodeGalleryPath(relUrl) {
   if (!relUrl) {
@@ -38,6 +39,73 @@ function encodeGalleryPath(relUrl) {
     .split('/')
     .map(segment => encodeURIComponent(segment))
     .join('/');
+}
+
+function findBrowserThumbnailByRelUrl(relUrl) {
+  if (!relUrl) {
+    return null;
+  }
+  const links = document.querySelectorAll('.image-link[data-url]');
+  for (const link of links) {
+    if ((link.dataset.url || '') === relUrl) {
+      return link.querySelector('img.thumbnail');
+    }
+  }
+  return null;
+}
+
+function isFallbackThumbnail(imgEl) {
+  if (!imgEl) {
+    return false;
+  }
+  const src = imgEl.getAttribute('src') || '';
+  return imgEl.classList.contains('thumbnail-fallback') || src.startsWith('data:image/');
+}
+
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function refreshBrowserThumbnailIfMissing(relUrl) {
+  if (!relUrl || previewRefreshInFlight.has(relUrl)) {
+    return;
+  }
+
+  const thumbImg = findBrowserThumbnailByRelUrl(relUrl);
+  if (!thumbImg || !isFallbackThumbnail(thumbImg)) {
+    return;
+  }
+
+  const baseThumbUrl = thumbImg.dataset.thumbUrl;
+  if (!baseThumbUrl) {
+    return;
+  }
+
+  previewRefreshInFlight.add(relUrl);
+  const separator = baseThumbUrl.includes('?') ? '&' : '?';
+
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const refreshUrl = `${baseThumbUrl}${separator}_=${Date.now()}-${attempt}`;
+      const response = await fetch(refreshUrl, { method: 'GET', cache: 'no-store' }).catch(() => null);
+      if (response && response.ok && response.status !== 204) {
+        thumbImg.classList.remove('thumbnail-fallback');
+        if (typeof handleThumbnailLoad === 'function') {
+          thumbImg.onload = () => handleThumbnailLoad(thumbImg);
+        }
+        if (typeof handleThumbnailError === 'function') {
+          thumbImg.onerror = () => handleThumbnailError(thumbImg);
+        }
+        thumbImg.src = refreshUrl;
+        return;
+      }
+      if (attempt === 0) {
+        await delay(250);
+      }
+    }
+  } finally {
+    previewRefreshInFlight.delete(relUrl);
+  }
 }
 
 function escapeHtml(value) {
@@ -276,6 +344,11 @@ function showGalleryNav() {
   }, 1000);
 }
 
+function hideGalleryNav() {
+  clearTimeout(navHideTimer);
+  document.querySelectorAll('.gallery-nav').forEach(btn => btn.classList.add('nav-hidden'));
+}
+
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
@@ -375,6 +448,7 @@ function showGalleryImage(relUrl) {
       clearTimeout(loaderTimeout);
       loader.style.display = 'none';
       updateFilenameDisplay(relUrl);
+      refreshBrowserThumbnailIfMissing(relUrl);
   
       // Select all current images in the gallery stage
       const existingImages = stage.querySelectorAll('img');
@@ -449,8 +523,12 @@ function showGalleryImage(relUrl) {
 
 function preloadNextImage() {
   if (currentGalleryIndex < currentGalleryImages.length - 1) {
+    const nextRelUrl = currentGalleryImages[currentGalleryIndex + 1];
     const nextImage = new Image();
-    nextImage.src = '/media/' + currentGalleryImages[currentGalleryIndex + 1];
+    nextImage.onload = function () {
+      refreshBrowserThumbnailIfMissing(nextRelUrl);
+    };
+    nextImage.src = '/media/' + nextRelUrl;
   }
 }
 
@@ -703,7 +781,6 @@ function handlePinchStart(e) {
     pinchStartMidY = (e.touches[0].pageY + e.touches[1].pageY) / 2;
     pinchStartTranslateX = currentTranslateX;
     pinchStartTranslateY = currentTranslateY;
-    showGalleryNav();
     return;
   }
 
@@ -736,7 +813,11 @@ function handlePinchMove(e) {
     currentTranslateX = pinchStartTranslateX + (midX - pinchStartMidX);
     currentTranslateY = pinchStartTranslateY + (midY - pinchStartMidY);
     applyImageTransform(e.currentTarget);
-    showGalleryNav();
+    if (currentScale > 1.01) {
+      showGalleryNav();
+    } else {
+      hideGalleryNav();
+    }
     return;
   }
 
@@ -776,6 +857,9 @@ function handlePinchEnd(e) {
       currentScale = 1;
       currentTranslateX = 0;
       currentTranslateY = 0;
+      applyImageTransform(image);
+      hideGalleryNav();
+      return;
     }
     applyImageTransform(image);
     showGalleryNav();

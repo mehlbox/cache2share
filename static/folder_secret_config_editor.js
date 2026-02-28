@@ -77,7 +77,19 @@
         const headerTitle = document.createElement('div');
         headerTitle.className = 'd-flex justify-content-between align-items-center';
         const folderNames = rec.folders.map(f => f.foldername).join(', ');
-        headerTitle.innerHTML = `<strong>Ordner: ${folderNames}${expired ? ' <span class="text-danger fw-bold"> ! abgelaufen !</span>' : ''}</strong><i class="bi bi-chevron-down"></i>`;
+        const titleStrong = document.createElement('strong');
+        titleStrong.textContent = `Ordner: ${folderNames}`;
+        if (expired) {
+          const expiredMarker = document.createElement('span');
+          expiredMarker.className = 'text-danger fw-bold';
+          expiredMarker.textContent = ' ! abgelaufen !';
+          titleStrong.appendChild(document.createTextNode(' '));
+          titleStrong.appendChild(expiredMarker);
+        }
+        const chevron = document.createElement('i');
+        chevron.className = 'bi bi-chevron-down';
+        headerTitle.appendChild(titleStrong);
+        headerTitle.appendChild(chevron);
         cardHeader.appendChild(headerTitle);
         wrapper.appendChild(cardHeader);
 
@@ -231,7 +243,7 @@
         if (!isEdit) {
           const openButton = document.createElement('button');
           openButton.className = 'btn btn-secondary btn-sm me-2';
-          openButton.onclick = () => window.open(`/?secret=${rec.secret}`, '_self');
+          openButton.onclick = () => window.open(`/?secret=${encodeURIComponent(rec.secret)}`, '_self');
           openButton.textContent = 'Link öffnen';
           actions.appendChild(openButton);
         }
@@ -239,7 +251,7 @@
         if (!isEdit) {
           const openButton = document.createElement('button');
           openButton.className = 'btn btn-secondary btn-sm me-2';
-            openButton.onclick = () => toClipboard(`${window.location.origin}/?secret=${rec.secret}`);
+            openButton.onclick = () => toClipboard(`${window.location.origin}/?secret=${encodeURIComponent(rec.secret)}`);
           openButton.textContent = 'Link kopieren';
           actions.appendChild(openButton);
         }

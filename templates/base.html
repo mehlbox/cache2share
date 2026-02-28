@@ -20,7 +20,10 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='audioplayer.css') }}">
     <script src="{{ url_for('static', filename='functions.js') }}"></script>
-    <script>const admin_enabled = {{ admin_enabled | default(false) | tojson | safe }};</script>
+    <script>
+      const admin_enabled = {{ admin_enabled | default(false) | tojson | safe }};
+      window.CSRF_TOKEN = {{ csrf_token | tojson | safe }};
+    </script>
 
     {% block head_extra %}{% endblock %}
   </head>

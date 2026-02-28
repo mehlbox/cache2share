@@ -2,6 +2,21 @@ function initSearch() {
     const form = document.getElementById('searchForm');
     if (!form || form.dataset.bound) return;
     form.dataset.bound = '1';
+    const esc = (value) => {
+        if (window.escapeHtml) return window.escapeHtml(value);
+        return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        }[char]));
+    };
+    const encodePath = (path) => {
+        const raw = String(path || '');
+        if (typeof encodeSubpath === 'function') return encodeSubpath(raw);
+        return encodeURI(raw);
+    };
 
     // Function to render search results from a response object
     function renderResults(data) {
@@ -17,36 +32,46 @@ function initSearch() {
         if (results.length > 0) {
             results.forEach(file => {
                 const card = document.createElement('div');
-                const filenameWithoutExtension = file.filename.split('.').slice(0, -1).join('.');
-                const parentFolder = file.relative_path.split('/').slice(0, -1).join('/');
+                const relativePath = String(file.relative_path || '');
+                const filename = String(file.filename || '');
+                const filenameWithoutExtension = filename.split('.').slice(0, -1).join('.');
+                const parentFolder = relativePath.split('/').slice(0, -1).join('/');
                 const transcriptURL = '/transcript/' + parentFolder + '/Transkription/' + filenameWithoutExtension + '.md';
                 const isAudio = audioExts.includes((file.filetype || '').toLowerCase());
-                const isSng = (file.filetype || '').toLowerCase() === '.sng' || (file.filename || '').toLowerCase().endsWith('.sng');
-                const encodedRelPath = encodeURI(file.relative_path);
+                const isSng = (file.filetype || '').toLowerCase() === '.sng' || filename.toLowerCase().endsWith('.sng');
+                const encodedRelPath = encodePath(relativePath);
                 const fulltextType = file.fulltext_type || 'transcript';
                 const fulltextUrl = file.fulltext_url || transcriptURL;
                 const fulltextLabel = 'Treffer im Volltext';
                 const fulltextAction = fulltextType === 'sng'
-                  ? `<a href="#" class="open-sng-link" data-path="${file.relative_path}" title="Liedtext öffnen"><i class="bi bi-journal-text"></i></a>`
-                  : `<a href="#" class="show-transcript" data-url="${fulltextUrl}" data-audio-url="${file.relative_path}" highlight="${file.query}"><i class="bi bi-journal-text"></i></a>`;
+                  ? `<a href="#" class="open-sng-link" data-path="${esc(relativePath)}" title="Liedtext öffnen"><i class="bi bi-journal-text"></i></a>`
+                  : `<a href="#" class="show-transcript" data-url="${esc(fulltextUrl)}" data-audio-url="${esc(relativePath)}" highlight="${esc(file.query || '')}"><i class="bi bi-journal-text"></i></a>`;
 
                 card.className = 'card';
                 let fileAction = '';
                 if (isSng) {
-                  fileAction = `<button class="btn btn-light open-sng-btn" data-path="${file.relative_path}" style="width:100%;"><i class="bi bi-music-note-list"></i> ${filenameWithoutExtension}</button>`;
+                  fileAction = `<button class="btn btn-light open-sng-btn" data-path="${esc(relativePath)}" style="width:100%;"><i class="bi bi-music-note-list"></i> ${esc(filenameWithoutExtension)}</button>`;
                 } else if (isAudio) {
-                  fileAction = `<button class="btn btn-light play-audio-btn" onclick="player.loadTrack('${file.relative_path}')" style="width:100%;"><i class="bi bi-volume-up"></i> ${filenameWithoutExtension}</button>`;
+                  fileAction = `<button class="btn btn-light play-audio-btn" data-path="${esc(relativePath)}" style="width:100%;"><i class="bi bi-volume-up"></i> ${esc(filenameWithoutExtension)}</button>`;
                 } else {
-                  fileAction = `<a class="btn btn-light download-btn" href="/media/${encodedRelPath}" download style="width:100%;"><i class="bi bi-download"></i> ${file.filename}</a>`;
+                  fileAction = `<a class="btn btn-light download-btn" href="/media/${encodedRelPath}" download style="width:100%;"><i class="bi bi-download"></i> ${esc(filename)}</a>`;
                 }
+
+                const hitcount = Number(file.hitcount);
+                const safeHitcount = Number.isFinite(hitcount) ? hitcount : 0;
+                const transcriptHits = Number(file.transcript_hits);
+                const safeTranscriptHits = Number.isFinite(transcriptHits) ? transcriptHits : 0;
+                const perfDate = (file.performance_date !== undefined && file.performance_date !== null)
+                  ? String(file.performance_date).trim()
+                  : '';
 
                 card.innerHTML = `
                     <div class="card-body">
                         <p>${fileAction}</p>
-                        <p><button class="btn btn-light btn-sm folder-open-btn" data-folder="${parentFolder}" data-file="${file.relative_path}" style="width:100%;"><i class="bi bi-folder"></i> ${parentFolder || 'Ordner'}</button></p>
-                        <p class="card-text">Anzahl Downloads: ${file.hitcount}</p>
-                        ${ (file.performance_date !== undefined && file.performance_date !== null && String(file.performance_date).trim() !== '') ? `<p class="card-text">Datum: ${file.performance_date}</p>` : ``}
-                        ${ file.transcript_hits  !== undefined ? `<p class="card-text">${fulltextLabel}: ${file.transcript_hits} ${fulltextAction}</p>` : ``}
+                        <p><button class="btn btn-light btn-sm folder-open-btn" data-folder="${esc(parentFolder)}" data-file="${esc(relativePath)}" style="width:100%;"><i class="bi bi-folder"></i> ${esc(parentFolder || 'Ordner')}</button></p>
+                        <p class="card-text">Anzahl Downloads: ${safeHitcount}</p>
+                        ${ perfDate !== '' ? `<p class="card-text">Datum: ${esc(perfDate)}</p>` : ``}
+                        ${ file.transcript_hits !== undefined ? `<p class="card-text">${fulltextLabel}: ${safeTranscriptHits} ${fulltextAction}</p>` : ``}
                     </div>
                 `;
                 resultsDiv.appendChild(card);
@@ -59,6 +84,7 @@ function initSearch() {
             }
             attachEventListeners();
             attachSearchFolderButtons();
+            attachSearchAudioButtons();
             attachSearchSngButtons();
             attachSearchFulltextButtons();
         } else {
@@ -171,7 +197,19 @@ function initSearch() {
             method: 'POST',
             body: formData
         })
-        .then(response => response.json())
+        .then(async response => {
+            let data = {};
+            try {
+                data = await response.json();
+            } catch (err) {
+                data = {};
+            }
+            if (!response.ok) {
+                const message = (data && data.error) ? data.error : `Search failed (${response.status})`;
+                throw new Error(message);
+            }
+            return data;
+        })
         .then(data => {
             // Render the results
             renderResults(data);
@@ -189,6 +227,10 @@ function initSearch() {
         })
         .catch(error => {
             console.error('Error:', error);
+            const resultsDiv = document.getElementById('results');
+            if (resultsDiv) {
+                resultsDiv.innerHTML = `<div class="alert alert-danger">${esc(error.message || 'Search failed')}</div>`;
+            }
         });
         // Always clear/hide spinner once the request settles
         if (typeof fetchPromise.finally === 'function') {
@@ -243,6 +285,18 @@ function attachSearchFolderButtons() {
     });
 }
 
+function attachSearchAudioButtons() {
+    document.querySelectorAll('.play-audio-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const path = btn.dataset.path;
+            if (typeof player !== 'undefined' && player && typeof player.loadTrack === 'function') {
+                player.loadTrack(path);
+            }
+        });
+    });
+}
+
 function attachSearchSngButtons() {
     document.querySelectorAll('.open-sng-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -272,7 +326,10 @@ function openFolderAndHighlight(folderPath, filePath) {
     // Switch back to main view before loading folder
     viewMain();
     loadDirectory(targetFolder).then(() => {
-        const target = document.querySelector(`.play-file[data-url=\"${filePath}\"]`);
+        const cssValue = (window.CSS && typeof window.CSS.escape === 'function')
+          ? window.CSS.escape(String(filePath || ''))
+          : String(filePath || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        const target = document.querySelector(`.play-file[data-url="${cssValue}"]`);
         if (target) {
             target.classList.add('search-highlight');
             target.scrollIntoView({ behavior: 'smooth', block: 'center' });

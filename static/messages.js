@@ -181,6 +181,8 @@ async function loadMessages() {
 
 function renderMessages() {
   const container = document.getElementById('messages-container');
+  const esc = (value) => (window.escapeHtml ? window.escapeHtml(value) : escapeHtml(value));
+  const sanitize = (html) => (window.sanitizeHtml ? window.sanitizeHtml(html) : String(html ?? ''));
   
   if (messagesData.length === 0) {
     container.innerHTML = '<div class="no-messages">Keine Nachrichten vorhanden</div>';
@@ -189,12 +191,14 @@ function renderMessages() {
 
   let html = '';
   messagesData.forEach(message => {
+    const messageId = Number(message.id);
+    const safeMessageId = Number.isFinite(messageId) ? messageId : 0;
     const datetime = formatDateTime(message.datetime);
     
     // Convert folder: protocol to clickable buttons before markdown parsing
     let processedContent = message.content || '';
     processedContent = processedContent.replace(/\[([^\]]+)\]\(folder:([^)]+)\)/g, 
-      (match, name, path) => `<button class="folder-link-btn" data-folder-path="${escapeHtml(path)}"><i class="bi bi-folder2"></i> ${escapeHtml(name)}</button>`
+      (match, name, path) => `<button class="folder-link-btn" data-folder-path="${esc(path)}"><i class="bi bi-folder2"></i> ${esc(name)}</button>`
     );
     
     // Configure marked to allow all links
@@ -202,23 +206,23 @@ function renderMessages() {
       breaks: true,
       gfm: true
     });
-    const contentHtml = marked.parse(processedContent);
+    const contentHtml = sanitize(marked.parse(processedContent));
     
     html += `
-      <div class="message-card" data-message-id="${message.id}">
+      <div class="message-card" data-message-id="${safeMessageId}">
         <div class="message-header">
-          <h2 class="message-title">${escapeHtml(message.title)}</h2>
-          <div class="message-datetime">${datetime}</div>
+          <h2 class="message-title">${esc(message.title)}</h2>
+          <div class="message-datetime">${esc(datetime)}</div>
         </div>
         <div class="message-content">
           ${contentHtml}
         </div>
         ${admin_enabled ? `
         <div class="message-actions">
-          <button class="btn-edit" onclick="editMessage(${message.id})" title="Bearbeiten">
+          <button class="btn-edit" onclick="editMessage(${safeMessageId})" title="Bearbeiten">
             <i class="bi bi-pencil"></i>
           </button>
-          <button class="btn-delete" onclick="deleteMessage(${message.id})" title="Löschen">
+          <button class="btn-delete" onclick="deleteMessage(${safeMessageId})" title="Löschen">
             <i class="bi bi-trash"></i>
           </button>
         </div>
@@ -247,6 +251,7 @@ function formatDateTime(datetimeStr) {
 }
 
 function escapeHtml(text) {
+  if (window.escapeHtml) return window.escapeHtml(text);
   const map = {
     '&': '&amp;',
     '<': '&lt;',
@@ -254,7 +259,7 @@ function escapeHtml(text) {
     '"': '&quot;',
     "'": '&#039;'
   };
-  return text.replace(/[&<>"']/g, m => map[m]);
+  return String(text ?? '').replace(/[&<>"']/g, m => map[m]);
 }
 
 function openMessageModal(messageId = null) {
