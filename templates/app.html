@@ -61,6 +61,7 @@
     <button type="button" id="backBtn" class="btn-close search-close-btn" aria-label="beenden"></button>
     <div class="container">
       <form id="searchForm" method="post" class="mb-4">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
         <!-- Suchwörter -->
         <div class="mb-3 search-query-wrap">
           <label for="query" class="h5 form-label">Suchwörter:</label>

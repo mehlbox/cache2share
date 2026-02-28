@@ -1,4 +1,14 @@
 (() => {
+  const esc = (value) => {
+    if (window.escapeHtml) return window.escapeHtml(value);
+    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[char]));
+  };
   let map = null;
   let socket = null;
   let activeDots = null;
@@ -43,9 +53,9 @@
     function updatePopup(dot) {
       const location = dot.connections[0];
       const content = `
-        <strong>${location.city}, ${location.country}</strong><br>
+        <strong>${esc(location.city)}, ${esc(location.country)}</strong><br>
         Connections: ${dot.mass}<br>
-        Latest: ${new Date(location.timestamp).toLocaleString()}
+        Latest: ${esc(new Date(location.timestamp).toLocaleString())}
       `;
       dot.marker.bindPopup(content);
     }
@@ -216,13 +226,13 @@
           tr.classList.remove('slide-in'), { once: true });
       }
       tr.innerHTML = `
-        <td>${record.timestamp}</td>
-        <td>${record.location}</td>
-        <td>${record.user_agent}</td>
-        <td>${record.full_path}</td>
-        <td title="${record.filesize}">${record.filesize_human || record.filesize}</td>
-        <td>${record.mime_typ}</td>
-        <td>${record.cached}</td>
+        <td>${esc(record.timestamp)}</td>
+        <td>${esc(record.location)}</td>
+        <td>${esc(record.user_agent)}</td>
+        <td>${esc(record.full_path)}</td>
+        <td title="${esc(record.filesize)}">${esc(record.filesize_human || record.filesize)}</td>
+        <td>${esc(record.mime_typ)}</td>
+        <td>${esc(record.cached)}</td>
       `;
       return tr;
     }

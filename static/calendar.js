@@ -309,10 +309,12 @@
     row.dataset.location = entry.location || '';
     row.dataset.details = entry.details || '';
     row.className = 'calendar-entry-row';
+    const safeTitle = escapeHtml(entry.title || '');
+    const safeLocation = escapeHtml(entry.location || '');
     row.innerHTML = `
       <td>${timeValue || '-'}</td>
-      <td>${entry.title || ''} ${entry.details ? '<span class="details-indicator" title="Details vorhanden">ⓘ</span>' : ''}</td>
-      <td>${entry.location || ''}</td>
+      <td>${safeTitle} ${entry.details ? '<span class="details-indicator" title="Details vorhanden">ⓘ</span>' : ''}</td>
+      <td>${safeLocation}</td>
     `;
 
     const rows = Array.from(tbody.querySelectorAll('tr.calendar-entry-row'));

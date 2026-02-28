@@ -1,5 +1,7 @@
 import os
 import sqlite3
+import secrets
+import time
 
 # Use eventlet only in production; keep dev on threading to avoid monkey_patch issues with reloader
 FLASK_ENV = os.environ.get('FLASK_ENV', 'production')
@@ -15,7 +17,7 @@ import mimetypes
 from datetime import datetime, date, timedelta
 import diskcache
 import threading
-from flask_socketio import SocketIO, emit
+from flask_socketio import SocketIO, emit, disconnect
 import geoip2.database
 from functools import lru_cache
 from urllib.parse import urlparse, unquote
@@ -35,7 +37,7 @@ import helperfunctions as hf
 import search_db_analyzer as sdb
 import fnmatch
 import openpyxl
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict, deque
 
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
@@ -49,6 +51,76 @@ cache_other      = diskcache.Cache('./filecache_other',      size_limit=app_conf
 _logged_request_ids = OrderedDict()
 _logged_request_ids_lock = threading.Lock()
 _LOGGED_REQUEST_IDS_MAX = 2048
+
+_csrf_exempt_paths = (
+    '/socket.io/',
+)
+_rate_limit_lock = threading.Lock()
+_rate_limit_buckets = defaultdict(deque)
+_rate_limit_rules = {
+    'searchcommand': (60, 20),
+    'create_message': (60, 10),
+    'update_message': (60, 20),
+    'delete_message': (60, 10),
+    'create_calendar_entry': (60, 20),
+    'update_calendar_entry': (60, 20),
+    'delete_calendar_entry': (60, 20),
+    'import_calendar': (300, 3),
+    'folder_secret_config_action': (60, 20),
+    'search_db_query': (60, 20),
+    'remove_secret': (60, 20),
+    'remove_token': (60, 20),
+}
+_default_mutating_rate_limit = (60, 60)
+
+
+def _ensure_csrf_token() -> str:
+    token = session.get('_csrf_token')
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session['_csrf_token'] = token
+    return token
+
+
+def _is_csrf_exempt() -> bool:
+    return any(request.path.startswith(prefix) for prefix in _csrf_exempt_paths)
+
+
+def _client_identifier() -> str:
+    return request.remote_addr or 'unknown'
+
+
+def _check_rate_limit():
+    # Rate-limit only mutating requests.
+    if request.method in {'GET', 'HEAD', 'OPTIONS'}:
+        return None
+    if _is_csrf_exempt():
+        return None
+
+    endpoint = request.endpoint or request.path
+    window_seconds, max_requests = _rate_limit_rules.get(endpoint, _default_mutating_rate_limit)
+    if max_requests <= 0:
+        return None
+
+    now = time.time()
+    bucket_key = (_client_identifier(), endpoint)
+
+    with _rate_limit_lock:
+        bucket = _rate_limit_buckets[bucket_key]
+        cutoff = now - window_seconds
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+
+        if len(bucket) >= max_requests:
+            retry_after = max(1, int(bucket[0] + window_seconds - now))
+            response = jsonify({'error': 'Rate limit exceeded. Please retry later.'})
+            response.status_code = 429
+            response.headers['Retry-After'] = str(retry_after)
+            return response
+
+        bucket.append(now)
+
+    return None
 
 
 def _is_duplicate_request(req_id: str) -> bool:
@@ -75,6 +147,29 @@ app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=90)
 if FLASK_ENV == 'production':
     app.config['SESSION_COOKIE_SAMESITE'] = 'None'
     app.config['SESSION_COOKIE_SECURE'] = True
+
+
+@app.before_request
+def security_guard():
+    # Keep a CSRF token in every session so templates/JS can use it.
+    _ensure_csrf_token()
+
+    # Simple in-memory rate-limiter for mutating endpoints.
+    rate_limited = _check_rate_limit()
+    if rate_limited:
+        return rate_limited
+
+    # Enforce CSRF on mutating requests except explicitly exempted paths.
+    if request.method in {'POST', 'PUT', 'PATCH', 'DELETE'} and not _is_csrf_exempt():
+        sent_token = request.headers.get('X-CSRF-Token') or request.form.get('_csrf_token')
+        expected_token = session.get('_csrf_token')
+        if not sent_token or not expected_token or not secrets.compare_digest(sent_token, expected_token):
+            return jsonify({'error': 'CSRF validation failed'}), 403
+
+
+@app.context_processor
+def inject_csrf_token():
+    return {'csrf_token': _ensure_csrf_token()}
 
 app.add_url_rule('/dashboard', view_func=auth.require_admin(a.dashboard))
 app.add_url_rule('/file_access', view_func=auth.require_admin(a.file_access))
@@ -1154,11 +1249,21 @@ def media_exif(subpath):
 @app.route("/transcript/<path:subpath>")
 @auth.require_secret
 def get_transcript(subpath):
-    
     root, *relative_parts = subpath.split('/')
-    base_path = session['folders'][root]
+    base_path = session.get('folders', {}).get(root)
+    if not base_path:
+        return "Transcription not found", 404
+
     full_path = os.path.join(base_path, *relative_parts)
-    
+
+    try:
+        full_path = check_path(full_path)
+    except (ValueError, PermissionError):
+        return "Transcription not found", 404
+
+    if not str(full_path).lower().endswith('.md'):
+        return "Transcription not found", 404
+
     if not os.path.isfile(full_path):
         return "Transcription not found", 404
 
@@ -1172,7 +1277,7 @@ def get_transcript(subpath):
 def create_token(subpath):
     scheme = request.scheme  # current scheme (http or https)
     host = request.host
-    if 'admin' not in session and not session.get('admin'):
+    if not session.get('admin', False):
         return "Unauthorized", 403
 
     folder_config = auth.return_folder_config()
@@ -1289,6 +1394,9 @@ def query_recent_connections():
 @socketio.on('connect')
 def handle_connect(auth=None):
     global clients_connected, background_thread_running
+    if not session.get('admin', False):
+        return False
+
     clients_connected += 1
     print("Client connected. Total clients:", clients_connected)
     with thread_lock:
@@ -1299,11 +1407,16 @@ def handle_connect(auth=None):
 @socketio.on('disconnect')
 def handle_disconnect():
     global clients_connected
-    clients_connected -= 1
+    if clients_connected > 0:
+        clients_connected -= 1
     print("Client disconnected. Total clients:", clients_connected)
 
 @socketio.on('request_initial_data')
 def handle_request_initial_data():
+    if not session.get('admin', False):
+        disconnect()
+        return
+
     rows = a.return_file_access()
     connections = [
         {
@@ -1323,6 +1436,10 @@ def handle_request_initial_data():
 @socketio.on('request_map_data')
 def handle_request_map_data():
     """Send initial map data from in-memory log to avoid hitting the DB."""
+    if not session.get('admin', False):
+        disconnect()
+        return
+
     rows = a.return_file_access()
     connections = []
     for row in rows:

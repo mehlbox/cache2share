@@ -75,10 +75,10 @@ def require_secret(f):
         args_token = request.args.get('token')
         args_dltoken = request.args.get('dltoken')
         
-        # 1b) immediately return if dltoken is provided
-        if args_dltoken:
-            if is_valid_token(args_dltoken):
-                return f(*args, **kwargs)
+        # 1b) dltoken auth is only valid for /media access.
+        # Token validation and file authorization are handled in serve_file.
+        if args_dltoken and request.endpoint == 'serve_file' and request.path.startswith('/media/'):
+            return f(*args, **kwargs)
 
         # 2) Initialize 'valid_secrets' in the session if missing
         if 'valid_secrets' not in session:

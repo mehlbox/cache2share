@@ -23,12 +23,44 @@ FILETYPE_GROUPS = {
 ALL_GROUP_EXTS = tuple(sorted({ext for group in FILETYPE_GROUPS.values() for ext in group}))
 ALL_GROUP_KEYS = set(FILETYPE_GROUPS.keys())
 
+MAX_QUERY_LENGTH = 200
+MAX_CATEGORY_LENGTH = 80
+MAX_WORDS = 8
+MAX_SCAN_RESULTS = 500
+MAX_SCAN_RESULTS_WITH_TRANSCRIPT = 200
+
+
+def _escape_like(value: str) -> str:
+    """Escape SQL LIKE wildcards so user input is treated as text, not pattern syntax."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _is_valid_iso_date(value: str) -> bool:
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
 def searchcommand():
     query = request.form.get("query", "").strip()
     category = request.form.get("category", "").strip()
     searchfolder = request.form.get("folder", "").strip()
     datefrom = request.form.get("datefrom", "").strip()
     dateto = request.form.get("dateto", "").strip()
+
+    if len(query) > MAX_QUERY_LENGTH:
+        return jsonify(error=f"Query too long (max {MAX_QUERY_LENGTH} characters)"), 400
+    if len(category) > MAX_CATEGORY_LENGTH:
+        return jsonify(error=f"Category too long (max {MAX_CATEGORY_LENGTH} characters)"), 400
+
+    if datefrom and not _is_valid_iso_date(datefrom):
+        return jsonify(error="Invalid datefrom format (expected YYYY-MM-DD)"), 400
+    if dateto and not _is_valid_iso_date(dateto):
+        return jsonify(error="Invalid dateto format (expected YYYY-MM-DD)"), 400
+    if datefrom and dateto and datefrom > dateto:
+        return jsonify(error="datefrom must be <= dateto"), 400
+
     filetypes = [ft.strip().lower() for ft in request.form.getlist("filetype") if ft.strip()]
     if not filetypes:
         # Default to audio when nothing selected
@@ -36,6 +68,9 @@ def searchcommand():
 
     include_transcript = request.form.get("includeTranscript") in ["true", "on"]
     words = [w for w in query.split() if w]
+    if len(words) > MAX_WORDS:
+        return jsonify(error=f"Too many search words (max {MAX_WORDS})"), 400
+
     cursor = search_db.cursor()
 
     # Determine allowed basefolders
@@ -54,15 +89,16 @@ def searchcommand():
         fields = ['relative_path', 'filename']
 
     for word in words:
-        field_clauses = [f"{f} LIKE ?" for f in fields]
+        escaped_word = _escape_like(word)
+        field_clauses = [f"{f} LIKE ? ESCAPE '\\'" for f in fields]
         conditions.append(f"({ ' OR '.join(field_clauses) })")
         for _ in fields:
-            params.append(f"%{word}%")
+            params.append(f"%{escaped_word}%")
 
     # Category filter
     if category:
-        conditions.append("filename LIKE ?")
-        params.append(f"%{category}%")
+        conditions.append("filename LIKE ? ESCAPE '\\'")
+        params.append(f"%{_escape_like(category)}%")
 
     # Basefolder filter
     if allowed_basefolders:
@@ -107,12 +143,17 @@ def searchcommand():
             conditions.append("(" + " OR ".join(clauses) + ")")
 
     # Build and execute SQL
-    sql = "SELECT * FROM files"
+    where_sql = ""
     if conditions:
-        sql += " WHERE " + " AND ".join(conditions)
-    cursor.execute(sql, params)
+        where_sql = " WHERE " + " AND ".join(conditions)
+
+    count_sql = "SELECT COUNT(*) FROM files" + where_sql
+    total_results = cursor.execute(count_sql, params).fetchone()[0]
+
+    scan_limit = MAX_SCAN_RESULTS_WITH_TRANSCRIPT if include_transcript else MAX_SCAN_RESULTS
+    sql = "SELECT * FROM files" + where_sql + " LIMIT ?"
+    cursor.execute(sql, params + [scan_limit])
     raw_results = cursor.fetchall()
-    total_results = len(raw_results)
 
     # Process results
     results = []
