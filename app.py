@@ -10,7 +10,7 @@ if FLASK_ENV == 'production':
     eventlet.monkey_patch()
 
 from flask import Flask, render_template, send_file, url_for, jsonify, request, session, send_from_directory, make_response, abort
-from PIL import Image, ImageOps, ExifTags
+from PIL import Image, ImageOps, ExifTags, ImageFilter
 import io
 from functools import wraps
 import mimetypes
@@ -37,6 +37,7 @@ import helperfunctions as hf
 import search_db_analyzer as sdb
 import fnmatch
 import openpyxl
+import textwrap
 from collections import OrderedDict, defaultdict, deque
 
 app_config = auth.return_app_config()
@@ -1275,10 +1276,24 @@ def get_transcript(subpath):
 @app.route("/create_token/<path:subpath>")
 @auth.require_secret
 def create_token(subpath):
+    token_context = build_folder_token_context(subpath)
+
+    return render_template('view_token.html',
+                            token_qr_code=token_context['img_base64'],
+                            token_folder=token_context['token_item'].get('folders'),
+                            token_url=token_context['url'],
+                            token_pdf_url=url_for('create_token_pdf', subpath=subpath),
+                            token_valid_to=token_context['token_item'].get('validity', 'Unbekannt'),
+                            title_short=auth.return_app_config().get('TITLE_SHORT', ''),
+                            title_long=auth.return_app_config().get('TITLE_LONG', '')
+                           )
+
+
+def build_folder_token_context(subpath):
     scheme = request.scheme  # current scheme (http or https)
     host = request.host
     if not session.get('admin', False):
-        return "Unauthorized", 403
+        abort(403)
 
     folder_config = auth.return_folder_config()
     paths = {}
@@ -1315,14 +1330,219 @@ def create_token(subpath):
     img_base64 = base64.b64encode(buffer.getvalue()).decode('ascii')
     token_item = auth.decode_token(token)
 
-    return render_template('view_token.html',
-                            token_qr_code=img_base64,
-                            token_folder=token_item.get('folders'),
-                            token_url=url,
-                            token_valid_to=token_item.get('validity', 'Unbekannt'),
-                            title_short=auth.return_app_config().get('TITLE_SHORT', ''),
-                            title_long=auth.return_app_config().get('TITLE_LONG', '')
-                           )
+    return {
+        'foldername': foldername,
+        'url': url,
+        'qr_image': img.convert('RGB'),
+        'img_base64': img_base64,
+        'token_item': token_item
+    }
+
+
+def _pdf_escape_text(value):
+    raw = str(value or '').replace('\r', ' ').replace('\n', ' ')
+    encoded = raw.encode('cp1252', errors='replace')
+    escaped = bytearray()
+    for byte in encoded:
+        if byte in (0x28, 0x29, 0x5C):
+            escaped.append(0x5C)
+        if byte < 32:
+            escaped.append(0x20)
+        else:
+            escaped.append(byte)
+    return bytes(escaped)
+
+
+def _pdf_text_line(font_name, font_size, x, y, text):
+    return (
+        b'BT\n' +
+        f'/{font_name} {font_size} Tf\n'.encode('ascii') +
+        f'1 0 0 1 {x:.2f} {y:.2f} Tm\n'.encode('ascii') +
+        b'(' + _pdf_escape_text(text) + b') Tj\n' +
+        b'ET'
+    )
+
+
+def _wrap_pdf_text(text, max_chars):
+    return textwrap.wrap(str(text or ''), width=max_chars, break_long_words=True, break_on_hyphens=False) or ['']
+
+
+def _pdf_char_width(char, bold=False):
+    if char == ' ':
+        return 0.28
+    if char in '.,:;|!ijlI':
+        return 0.26
+    if char in '()[]{}ftkr':
+        return 0.34
+    if char in '-_/\\':
+        return 0.36
+    if char in 'Jcsvzxy':
+        return 0.46
+    if char in 'abdeghnopquäöüß':
+        return 0.56
+    if char in '0123456789':
+        return 0.56
+    if char in 'ABCDEFGHKNOPQRSTUVXYZÄÖÜ':
+        return 0.68 if bold else 0.66
+    if char in 'mwMW@%':
+        return 0.88 if bold else 0.84
+    return 0.62 if bold else 0.58
+
+
+def _measure_pdf_text(text, font_size, bold=False):
+    return sum(_pdf_char_width(char, bold=bold) for char in str(text or '')) * font_size
+
+
+def _pdf_centered_text_line(font_name, font_size, page_width, y, text, bold=False):
+    text_width = _measure_pdf_text(text, font_size, bold=bold)
+    x = max(36.0, (page_width - text_width) / 2)
+    return _pdf_text_line(font_name, font_size, x, y, text)
+
+
+def _build_qr_pdf_image(qr_image):
+    qr_rgba = qr_image.convert('RGBA')
+    logo_path = Path('custom_logo/logoW.png')
+    if not logo_path.is_file():
+        return qr_rgba.convert('RGB')
+
+    try:
+        logo = Image.open(logo_path).convert('RGBA')
+    except OSError:
+        return qr_rgba.convert('RGB')
+
+    logo_size = max(80, int(qr_rgba.width * 0.28))
+    logo.thumbnail((logo_size, logo_size), Image.LANCZOS)
+    pos_x = (qr_rgba.width - logo.width) // 2
+    pos_y = (qr_rgba.height - logo.height) // 2
+    shadow = Image.new('RGBA', qr_rgba.size, (0, 0, 0, 0))
+    shadow_mask = logo.getchannel('A')
+    shadow_layer = Image.new('RGBA', logo.size, (0, 0, 0, 255))
+    shadow.paste(shadow_layer, (pos_x, pos_y), shadow_mask)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=max(10, int(logo_size * 0.14))))
+    qr_rgba.alpha_composite(shadow)
+    qr_rgba.alpha_composite(logo, (pos_x, pos_y))
+    return qr_rgba.convert('RGB')
+
+
+def _build_pdf_document(objects):
+    header = b'%PDF-1.4\n%\xe2\xe3\xcf\xd3\n'
+    body = bytearray()
+    offsets = [0]
+
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(len(header) + len(body))
+        body.extend(f'{index} 0 obj\n'.encode('ascii'))
+        body.extend(obj)
+        body.extend(b'\nendobj\n')
+
+    xref_offset = len(header) + len(body)
+    xref = bytearray()
+    xref.extend(f'xref\n0 {len(objects) + 1}\n'.encode('ascii'))
+    xref.extend(b'0000000000 65535 f \n')
+    for offset in offsets[1:]:
+        xref.extend(f'{offset:010d} 00000 n \n'.encode('ascii'))
+
+    trailer = (
+        f'trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n'
+        f'startxref\n{xref_offset}\n%%EOF\n'
+    ).encode('ascii')
+
+    return header + body + xref + trailer
+
+
+def build_token_pdf_bytes(title_long, folder_names, valid_to, token_url, qr_image):
+    page_width = 595.0
+    page_height = 842.0
+    margin_x = 54.0
+    top_y = 790.0
+    border_margin = 24.0
+    content_parts = [
+        (
+            b'q\n' +
+            b'0.15 0.15 0.15 RG\n' +
+            b'1.4 w\n' +
+            f'{border_margin:.2f} {border_margin:.2f} {page_width - (2 * border_margin):.2f} {page_height - (2 * border_margin):.2f} re\n'.encode('ascii') +
+            b'S\nQ'
+        )
+    ]
+
+    folder_text = ', '.join(folder_names or [])
+    content_parts.append(_pdf_centered_text_line('F2', 24, page_width, top_y, title_long or 'Freigabelink', bold=True))
+    current_y = top_y - 42
+
+    if folder_text:
+        for line in _wrap_pdf_text(folder_text, 34):
+            content_parts.append(_pdf_centered_text_line('F2', 17, page_width, current_y, line, bold=True))
+            current_y -= 24
+        current_y -= 10
+
+    content_parts.append(_pdf_centered_text_line('F1', 15, page_width, current_y, f'Gueltig bis: {valid_to}'))
+    current_y -= 32
+
+    qr_size = 340.0
+    qr_x = (page_width - qr_size) / 2
+    qr_y = current_y - qr_size
+
+    content_parts.append(
+        (
+            b'q\n' +
+            f'{qr_size:.2f} 0 0 {qr_size:.2f} {qr_x:.2f} {qr_y:.2f} cm\n'.encode('ascii') +
+            b'/Im1 Do\nQ'
+        )
+    )
+
+    qr_rgb = _build_qr_pdf_image(qr_image)
+    jpeg_buffer = io.BytesIO()
+    qr_rgb.save(jpeg_buffer, format='JPEG', quality=92)
+    jpeg_bytes = jpeg_buffer.getvalue()
+
+    content_stream = b'\n'.join(content_parts)
+    objects = [
+        b'<< /Type /Catalog /Pages 2 0 R >>',
+        b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        (
+            b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] '
+            b'/Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> /XObject << /Im1 8 0 R >> >> '
+            b'/Contents 4 0 R >>'
+        ),
+        b'<< /Length ' + str(len(content_stream)).encode('ascii') + b' >>\nstream\n' + content_stream + b'\nendstream',
+        b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+        b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+        b'<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>',
+        (
+            b'<< /Type /XObject /Subtype /Image /Width ' + str(qr_rgb.width).encode('ascii') +
+            b' /Height ' + str(qr_rgb.height).encode('ascii') +
+            b' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' +
+            str(len(jpeg_bytes)).encode('ascii') + b' >>\nstream\n' + jpeg_bytes + b'\nendstream'
+        ),
+    ]
+
+    pdf_buffer = io.BytesIO(_build_pdf_document(objects))
+    pdf_buffer.seek(0)
+    return pdf_buffer
+
+
+@app.route("/create_token_pdf/<path:subpath>")
+@auth.require_secret
+def create_token_pdf(subpath):
+    token_context = build_folder_token_context(subpath)
+    folder_names = [folder.get('foldername', '') for folder in token_context['token_item'].get('folders', []) if folder.get('foldername')]
+    pdf_buffer = build_token_pdf_bytes(
+        auth.return_app_config().get('TITLE_LONG', ''),
+        folder_names,
+        token_context['token_item'].get('validity', 'Unbekannt'),
+        token_context['url'],
+        token_context['qr_image']
+    )
+
+    filename_root = token_context['foldername'] or 'freigabelink'
+    safe_filename_root = re.sub(r'[^A-Za-z0-9._-]+', '_', filename_root).strip('._') or 'freigabelink'
+    return send_file(
+        pdf_buffer,
+        mimetype='application/pdf',
+        as_attachment=True,
+        download_name=f'{safe_filename_root}.pdf'
+    )
 
 
 @app.route("/create_dltoken/<path:subpath>")

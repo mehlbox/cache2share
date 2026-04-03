@@ -17,6 +17,7 @@
   <meta name="mobile-web-app-status-bar-style" content="default" data-page-head>
   <meta name="mobile-web-app-title" content="Gottesdienste" data-page-head>
   <link rel="stylesheet" href="{{ url_for('static', filename='gallery.css') }}" data-page-head>
+  <link rel="stylesheet" href="{{ url_for('static', filename='token.css') }}" data-page-head>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" data-page-head></script>
 {% endblock %}
 
@@ -200,6 +201,22 @@
     <div class="modal-content">
       <span class="close">&times;</span>
       <div id="transcriptContent"></div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="tokenModal" tabindex="-1" aria-labelledby="tokenModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="tokenModalLabel">Freigabelink</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+        </div>
+        <div class="modal-body token-modal-body" id="tokenModalBody">
+          <div class="text-center py-4">
+            <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
