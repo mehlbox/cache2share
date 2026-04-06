@@ -263,37 +263,11 @@
       tbody.appendChild(frag);
     }
 
-    function animateTableWithNewRow(data) {
-      const tbody = document.getElementById('connectionsTableBody');
-      if (!tbody) return;
-      const currentTs = new Set([...tbody.children].map(r => r.dataset.timestamp));
-      const newRecs = data.filter(r => !currentTs.has(r.timestamp));
-
-      if (newRecs.length) {
-        const temp = createRow(newRecs[0], false);
-        temp.style.visibility = 'hidden';
-        tbody.appendChild(temp);
-        const h = temp.getBoundingClientRect().height;
-        temp.remove();
-
-        tbody.style.transform = `translateY(${h}px)`;
-        setTimeout(() => {
-          updateTable(data);
-          tbody.style.transition = 'none';
-          tbody.style.transform = 'translateY(0)';
-          void tbody.offsetWidth;
-          tbody.style.transition = 'transform 0.5s ease-out';
-        }, 500);
-      } else {
-        updateTable(data);
-      }
-    }
 
     socket.on('recent_connections', data => {
       socketioReceived = true;
       updateStats(data);
-      const tableData = data.slice(0, TABLE_LIMIT);
-      animateTableWithNewRow(tableData);
+      updateTable(data.slice(0, TABLE_LIMIT));
     });
 
     // Fetch data via REST immediately (works even before socket.io handshakes,
