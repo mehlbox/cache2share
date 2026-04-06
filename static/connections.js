@@ -16,7 +16,6 @@
   let statsInterval = null;
   let refreshMapSize = null;
   let restPollInterval = null;
-  let socketioReceived = false;
   const TABLE_LIMIT = 20;
 
   function initConnectionsPage() {
@@ -223,9 +222,9 @@
       const tr = document.createElement('tr');
       tr.dataset.timestamp = record.timestamp;
       if (animate) {
-        tr.classList.add('slide-in');
+        tr.classList.add('row-new');
         tr.addEventListener('animationend', () =>
-          tr.classList.remove('slide-in'), { once: true });
+          tr.classList.remove('row-new'), { once: true });
       }
       tr.innerHTML = `
         <td>${esc(record.timestamp)}</td>
@@ -239,24 +238,30 @@
       return tr;
     }
 
+    // Parse 'DD.MM.YYYY HH:MM:SS' → 'YYYY-MM-DDTHH:MM:SS' so entries sort correctly.
+    function tsToSortKey(ts) {
+      const m = /^(\d{2})\.(\d{2})\.(\d{4}) (\d{2}:\d{2}:\d{2})$/.exec(ts || '');
+      return m ? `${m[3]}-${m[2]}-${m[1]}T${m[4]}` : (ts || '');
+    }
+
     function updateTable(data) {
       const tbody = document.getElementById('connectionsTableBody');
       if (!tbody) return;
-      const existing = {};
-      Array.from(tbody.children).forEach(r => {
-        existing[r.dataset.timestamp] = r;
-      });
 
+      // Remember which timestamps are already shown so new rows can be highlighted.
+      const currentTimestamps = new Set(
+        Array.from(tbody.children).map(r => r.dataset.timestamp)
+      );
+
+      // Sort newest-first.
+      const sorted = data.slice().sort(
+        (a, b) => tsToSortKey(b.timestamp).localeCompare(tsToSortKey(a.timestamp))
+      );
+
+      // Rebuild table from scratch – simple, reliable, no dedup edge cases.
       const frag = document.createDocumentFragment();
-      data.forEach(rec => {
-        let row = existing[rec.timestamp];
-        if (row) {
-          row.innerHTML = createRow(rec, false).innerHTML;
-          row.classList.remove('slide-out');
-        } else {
-          row = createRow(rec, true);
-        }
-        frag.appendChild(row);
+      sorted.forEach(rec => {
+        frag.appendChild(createRow(rec, !currentTimestamps.has(rec.timestamp)));
       });
 
       tbody.innerHTML = '';
@@ -265,7 +270,6 @@
 
 
     socket.on('recent_connections', data => {
-      socketioReceived = true;
       updateStats(data);
       updateTable(data.slice(0, TABLE_LIMIT));
     });
@@ -277,12 +281,8 @@
         const res = await fetch('/api/recent_connections');
         if (!res.ok) return;
         const data = await res.json();
-        // Only apply REST data when socket.io has not yet delivered its own
-        // payload, to avoid overwriting a more-recent socket.io update.
-        if (!socketioReceived) {
-          updateStats(data);
-          updateTable(data.slice(0, TABLE_LIMIT));
-        }
+        updateStats(data);
+        updateTable(data.slice(0, TABLE_LIMIT));
       } catch (err) {
         // Log for debugging but don't surface to the user.
         console.warn('REST fallback for recent_connections failed:', err);
@@ -315,7 +315,6 @@
       clearInterval(restPollInterval);
       restPollInterval = null;
     }
-    socketioReceived = false;
     if (refreshMapSize) {
       window.removeEventListener('resize', refreshMapSize);
       window.removeEventListener('orientationchange', refreshMapSize);

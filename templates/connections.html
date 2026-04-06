@@ -73,19 +73,11 @@
       border-radius: 8px;
       box-shadow: 0 2px 5px rgba(0,0,0,0.1);
     }
-    #connectionsTableBody {
-      transform: translateY(0);
+    @keyframes rowHighlight {
+      0%   { background-color: rgba(255, 200, 0, 0.35); }
+      100% { background-color: transparent; }
     }
-    @keyframes slideIn {
-      0% { opacity: 0; transform: scale(0.8); }
-      100% { opacity: 1; transform: scale(1); }
-    }
-    .slide-in { animation: slideIn 0.5s ease-out; }
-    @keyframes slideOut {
-      0% { opacity: 1; transform: scale(1); }
-      100% { opacity: 0; transform: scale(0.1); }
-    }
-    .slide-out { animation: slideOut 0.5s ease-in forwards; }
+    .row-new { animation: rowHighlight 1.5s ease-out; }
     
     @media (max-width: 1200px) {
       .split-view {
