@@ -466,6 +466,87 @@ function preload_audio() {
 
 const TRACK_CLICK_DEBOUNCE_MS = 3000;
 let lastTrackClick = { url: null, ts: 0 };
+let tokenModal = null;
+
+function bindTokenModalActions(root) {
+  const scope = root && typeof root.querySelector === 'function' ? root : document;
+  const copyButton = scope.querySelector('#copyTokenButton');
+
+  if (copyButton && !copyButton.dataset.bound) {
+    copyButton.addEventListener('click', () => {
+      const tokenUrl = copyButton.dataset.tokenUrl || '';
+      if (typeof window.toClipboard === 'function') {
+        window.toClipboard(tokenUrl);
+      }
+    });
+    copyButton.dataset.bound = '1';
+  }
+}
+
+function initTokenModal() {
+  const modalElement = document.getElementById('tokenModal');
+  if (!modalElement || !window.bootstrap) return null;
+
+  tokenModal = bootstrap.Modal.getOrCreateInstance
+    ? bootstrap.Modal.getOrCreateInstance(modalElement)
+    : new bootstrap.Modal(modalElement);
+
+  if (!modalElement.dataset.focusGuard) {
+    modalElement.addEventListener('hide.bs.modal', () => {
+      const active = document.activeElement;
+      if (active && modalElement.contains(active)) {
+        active.blur();
+        requestAnimationFrame(() => {
+          if (document.body) document.body.focus({ preventScroll: true });
+        });
+      }
+    });
+    modalElement.addEventListener('hidden.bs.modal', () => {
+      const modalBody = document.getElementById('tokenModalBody');
+      if (modalBody) {
+        modalBody.innerHTML = '';
+      }
+    });
+    modalElement.dataset.focusGuard = '1';
+  }
+
+  return tokenModal;
+}
+
+async function openTokenModal(relPath) {
+  const modalInstance = initTokenModal();
+  const modalBody = document.getElementById('tokenModalBody');
+  if (!modalInstance || !modalBody) {
+    window.location.href = '/create_token/' + encodeSubpath(relPath || '');
+    return;
+  }
+
+  modalBody.innerHTML = `
+    <div class="text-center py-4">
+      <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+    </div>
+  `;
+  modalInstance.show();
+
+  try {
+    const response = await fetch('/create_token/' + encodeSubpath(relPath || ''), {
+      headers: {
+        'Accept': 'text/html'
+      },
+      credentials: 'same-origin'
+    });
+
+    if (!response.ok) {
+      throw new Error(`Token request failed (${response.status})`);
+    }
+
+    modalBody.innerHTML = await response.text();
+    bindTokenModalActions(modalBody);
+  } catch (error) {
+    console.error('Error loading token modal:', error);
+    modalBody.innerHTML = '<div class="alert alert-danger mb-0">Der Freigabelink konnte nicht geladen werden.</div>';
+  }
+}
 
 // Attach event listeners for directory, breadcrumb, file, and transcript links.
 function attachEventListeners() {
@@ -602,8 +683,7 @@ document.querySelectorAll('.play-file').forEach(link => {
     link.addEventListener('click', function (event) {
       event.preventDefault();
       const rel = this.getAttribute('data-url') || '';
-      const url = '/create_token/' + encodeSubpath(rel);
-      window.open(url, '_blank', 'noopener');
+      openTokenModal(rel);
     });
   });
 
@@ -844,6 +924,7 @@ function initLivestreamStatus() {
 function initAppPage() {
   attachEventListeners();
   initTranscriptModal();
+  initTokenModal();
   initLivestreamStatus();
   if (typeof window.initSearch === 'function') window.initSearch();
   if (typeof window.initMessages === 'function') window.initMessages();
