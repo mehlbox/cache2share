@@ -334,7 +334,7 @@ def return_file_access():
         path_val = (entry[1] or "").lower()
         return path_val.endswith((
             ".mp3", ".wav", ".flac", ".m4a", ".aac",
-            ".ogg", ".wma", ".aiff", ".alac", ".opus"
+            ".ogg", ".wma", ".aiff", ".alac", ".opus", ".ton"
         ))
 
     def is_get(entry):
@@ -361,14 +361,12 @@ def return_file_access():
 
     # Create a timezone-aware cutoff time
     cutoff_time = datetime.now(timezone.utc).astimezone() - timedelta(minutes=10)
-    # Only keep entries with timestamps greater than or equal to cutoff_time
-    file_access_temp[:] = [
-        entry for entry in file_access_temp
-        if datetime.fromisoformat(entry[0]) >= cutoff_time
-    ]
+    # Filter entries without modifying file_access_temp in-place to avoid a race
+    # condition where a concurrent log_file_access() insert could be lost.
     audio_entries = [
         entry for entry in file_access_temp
-        if is_audio(entry) and is_get(entry) and has_bytes(entry)
+        if datetime.fromisoformat(entry[0]) >= cutoff_time
+        and is_audio(entry) and is_get(entry) and has_bytes(entry)
     ]
     return audio_entries
 
