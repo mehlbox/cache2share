@@ -179,6 +179,31 @@ app.add_url_rule('/connections', view_func=auth.require_admin(a.connections))
 app.add_url_rule('/mylinks', view_func=auth.require_secret(auth.mylinks))
 app.add_url_rule('/songs_dashboard', view_func=auth.require_admin(a.songs_dashboard))
 
+@app.route('/api/recent_connections', methods=['GET'])
+@auth.require_admin
+def api_recent_connections():
+    """REST endpoint for recent audio connections (last 10 minutes).
+
+    Returns the same payload shape as the socket.io ``recent_connections``
+    event so the client can use it as a fallback when the WebSocket/polling
+    transport is unavailable.
+    """
+    rows = a.return_file_access()
+    connections = [
+        {
+            'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
+            'full_path': row[1],
+            'filesize': row[2],
+            'filesize_human': human_readable_size(row[2]),
+            'mime_typ': row[3],
+            'location': row[4],
+            'user_agent': row[5],
+            'cached': row[7],
+        }
+        for row in rows
+    ]
+    return jsonify(connections)
+
 app.add_url_rule('/remove_secret', view_func=auth.remove_secret, methods=['POST'])
 app.add_url_rule('/remove_token', view_func=auth.remove_token, methods=['POST'])
 app.add_url_rule('/searchcommand', view_func=search.searchcommand, methods=['POST'])
@@ -590,10 +615,18 @@ host_rule = os.getenv("HOST_RULE", "")
 pattern = r"Host\(`([^`]+)`\)"
 allowed_domains = re.findall(pattern, host_rule)
 
+# Build full origins: the browser Origin header always includes the scheme, so
+# bare domain names like ['example.com'] would never match 'https://example.com'.
+# Produce both https and http variants so polling transport works behind Traefik.
+if allowed_domains:
+    cors_origins = [f"https://{d}" for d in allowed_domains] + [f"http://{d}" for d in allowed_domains]
+else:
+    cors_origins = '*'
+
 socketio = SocketIO(
     app,
-async_mode='eventlet' if FLASK_ENV == 'production' else 'threading',
-    cors_allowed_origins=allowed_domains
+    async_mode='eventlet' if FLASK_ENV == 'production' else 'threading',
+    cors_allowed_origins=cors_origins
 )
 background_thread_running = False
 

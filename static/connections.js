@@ -15,6 +15,8 @@
   let animateInterval = null;
   let statsInterval = null;
   let refreshMapSize = null;
+  let restPollInterval = null;
+  let socketioReceived = false;
   const TABLE_LIMIT = 20;
 
   function initConnectionsPage() {
@@ -288,10 +290,37 @@
     }
 
     socket.on('recent_connections', data => {
+      socketioReceived = true;
       updateStats(data);
       const tableData = data.slice(0, TABLE_LIMIT);
       animateTableWithNewRow(tableData);
     });
+
+    // Fetch data via REST immediately (works even before socket.io handshakes,
+    // and serves as a fallback when the socket.io connection is rejected).
+    async function fetchFromRest() {
+      try {
+        const res = await fetch('/api/recent_connections');
+        if (!res.ok) return;
+        const data = await res.json();
+        // Only apply REST data when socket.io has not yet delivered its own
+        // payload, to avoid overwriting a more-recent socket.io update.
+        if (!socketioReceived) {
+          updateStats(data);
+          updateTable(data.slice(0, TABLE_LIMIT));
+        }
+      } catch (err) {
+        // Log for debugging but don't surface to the user.
+        console.warn('REST fallback for recent_connections failed:', err);
+      }
+    }
+
+    // Initial REST fetch so the table is not blank while socket.io connects.
+    fetchFromRest();
+
+    // Keep polling every 10 s so the table stays current when socket.io is
+    // unavailable (e.g. CORS mismatch, proxy stripping upgrade headers, etc.).
+    restPollInterval = setInterval(fetchFromRest, 10000);
   }
 
   function destroyConnectionsPage() {
@@ -308,6 +337,11 @@
       clearInterval(statsInterval);
       statsInterval = null;
     }
+    if (restPollInterval) {
+      clearInterval(restPollInterval);
+      restPollInterval = null;
+    }
+    socketioReceived = false;
     if (refreshMapSize) {
       window.removeEventListener('resize', refreshMapSize);
       window.removeEventListener('orientationchange', refreshMapSize);
