@@ -1,6 +1,10 @@
 import sqlite3
+import os
+import threading
 from flask import render_template, request, session
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.request import Request, urlopen
 import geoip2.database
 from collections import defaultdict
 import pandas as pd
@@ -18,8 +22,69 @@ app_config = auth.return_app_config()
 log_db = sqlite3.connect("access_log.db", check_same_thread=False)
 search_db = sqlite3.connect("search.db", check_same_thread=False)
 
-# geo location
-geoReader = geoip2.database.Reader('GeoLite2-City.mmdb')
+GEOLITE_DB_PATH = Path(os.environ.get('GEOLITE2_CITY_DB_PATH', 'GeoLite2-City.mmdb'))
+GEOLITE_DB_URL = os.environ.get(
+    'GEOLITE2_CITY_MMDB_URL',
+    'https://raw.githubusercontent.com/P3TERX/GeoLite.mmdb/download/GeoLite2-City.mmdb',
+)
+
+_geo_reader = None
+_geo_reader_lock = threading.Lock()
+_geo_reader_unavailable = False
+
+
+def _ensure_geolite_db() -> bool:
+    if GEOLITE_DB_PATH.exists() and GEOLITE_DB_PATH.stat().st_size > 0:
+        return True
+
+    tmp_path = GEOLITE_DB_PATH.with_suffix(f"{GEOLITE_DB_PATH.suffix}.tmp")
+    try:
+        req = Request(GEOLITE_DB_URL, headers={'User-Agent': 'webshare-app/1.0'})
+        with urlopen(req, timeout=30) as response, open(tmp_path, 'wb') as out:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+
+        if tmp_path.stat().st_size == 0:
+            raise RuntimeError('Downloaded empty GeoLite database')
+
+        tmp_path.replace(GEOLITE_DB_PATH)
+        print(f"Downloaded GeoLite database to {GEOLITE_DB_PATH}")
+        return True
+    except Exception as exc:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        print(f"GeoLite database download failed: {exc}")
+        return False
+
+
+def _get_geo_reader():
+    global _geo_reader, _geo_reader_unavailable
+    if _geo_reader is not None:
+        return _geo_reader
+    if _geo_reader_unavailable:
+        return None
+
+    with _geo_reader_lock:
+        if _geo_reader is not None:
+            return _geo_reader
+        if _geo_reader_unavailable:
+            return None
+
+        if not _ensure_geolite_db():
+            _geo_reader_unavailable = True
+            return None
+
+        try:
+            _geo_reader = geoip2.database.Reader(str(GEOLITE_DB_PATH))
+            return _geo_reader
+        except Exception as exc:
+            print(f"GeoLite reader initialization failed: {exc}")
+            _geo_reader_unavailable = True
+            _geo_reader = None
+            return None
 
 def init_log_db():
     """Create the file_access_log table if it doesn't already exist."""
@@ -53,10 +118,14 @@ def init_log_db():
             log_db.execute('ALTER TABLE file_access_log ADD COLUMN longitude REAL')
 
 init_log_db()
+_get_geo_reader()
 
 def lookup_location(ip):
     try:
-        response = geoReader.city(ip)
+        geo_reader = _get_geo_reader()
+        if geo_reader is None:
+            return "Unknown", "Unknown", None, None
+        response = geo_reader.city(ip)
         country = response.country.name if response.country.name else "Unknown"
         city = response.city.name if response.city.name else "Unknown"
         lat = response.location.latitude if response.location.latitude else None
