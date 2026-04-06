@@ -1,7 +1,8 @@
 (() => {
   const esc = (value) => {
-    if (window.escapeHtml) return window.escapeHtml(value);
-    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    const str = String(value ?? '');
+    if (window.escapeHtml) return window.escapeHtml(str);
+    return str.replace(/[&<>"']/g, (char) => ({
       '&': '&amp;',
       '<': '&lt;',
       '>': '&gt;',
