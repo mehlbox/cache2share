@@ -171,7 +171,8 @@ def security_guard():
 
 @app.context_processor
 def inject_csrf_token():
-    return {'csrf_token': _ensure_csrf_token()}
+    expired = auth.get_expired_folders() if auth.is_admin() else []
+    return {'csrf_token': _ensure_csrf_token(), 'expired_folders': expired}
 
 @app.route('/admin', methods=['GET'])
 def admin_login_page():

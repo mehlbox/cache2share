@@ -49,6 +49,26 @@ def is_admin():
     return session.get('admin', False)
 
 
+def get_expired_folders():
+    """Return a list of folder entries whose validity date has passed."""
+    expired = []
+    today = date.today()
+    for item in folder_config:
+        try:
+            validity = item.get('validity', '')
+            if isinstance(validity, str):
+                validity = datetime.strptime(validity, '%d.%m.%Y').date()
+            if today > validity:
+                for folder in item.get('folders', []):
+                    expired.append({
+                        'foldername': folder.get('foldername', ''),
+                        'validity': item['validity']
+                    })
+        except Exception:
+            pass
+    return expired
+
+
 def require_secret(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
