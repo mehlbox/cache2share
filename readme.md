@@ -1,168 +1,221 @@
 # Media Sharing App
 
-This is a self-hosted media sharing and indexing platform designed for secure and flexible file sharing. Originally created to serve specific community needs, it is now made available for general use under an open-source license. The application supports file access via time-limited secret links, metadata indexing, and transcription-based search.
+Media Sharing App is a self-hosted Flask application for sharing media collections through expiring secret links. It is built around mounted folders under `/mnt` and adds search, transcription lookup, news/messages, calendar management, livestream links, and admin analytics on top of simple file access.
 
-## Features
+The project was originally tailored to church media archives, but the code is general enough for other private media libraries that need controlled folder sharing.
 
-- **Secret Link Sharing**  
-  Share folders via unique URLs with expiration dates. Two levels of sharing:
-  - **Primary Folders (Secret Links):** Centralized configuration with full admin control. Suitable for public events.
-  - **Subfolders (Token Links):** Can be shared ad hoc, without central admin access. Ideal for limited-audience events.
+## What the App Does
 
-- **News/Messages System**  
-  - Blog-style news cards with date/time stamps
-  - Admin interface for creating, editing, and deleting messages
-  - Markdown support for rich content formatting
-  - Separate tab for browsing files and viewing messages
-  - Chronological display (newest first)
+- Publishes selected folders through expiring `secret` links.
+- Generates ad hoc folder and file tokens for narrower sharing.
+- Browses audio, images, video, and other files from mounted storage.
+- Indexes filenames, metadata, and optional transcript files into `search.db`.
+- Provides full-text search across filenames and transcripts.
+- Shows a messages/news tab with Markdown content.
+- Shows a calendar tab with Excel import/export.
+- Exposes an admin area for link management, usage analytics, recent connections, and database inspection.
+- Logs anonymous access activity in `access_log.db`.
+- Supports QR-code generation for share links.
 
-- **Transcription and Search**  
-  - Local transcription of audio files
-  - Full-text search through transcripts
-  - Daily indexing for search via cron job required
+## Stack
 
-- **Caching and Performance**  
-  - Data is fetched from a remote network storage via SSH
-  - Server side caching for fast repeat access
-  - Automatic cache invalidation for unused files
+- Backend: Flask, Flask-SocketIO, Gunicorn, Eventlet
+- Frontend: server-rendered templates with JavaScript modules
+- Storage: mounted media folders under `/mnt`
+- Persistence: SQLite (`search.db`, `access_log.db`, `calendar.db`) and JSON config files
+- Deployment: Docker Compose with Traefik labels
+- Optional transcription: Whisper + PyTorch
 
-- **Privacy-Aware Analytics**  
-  - Anonymous access logging (no IP address storage)
+## Main Files
+
+- [app.py](/docker/webshare/app.py): main Flask app and routes
+- [auth.py](/docker/webshare/auth.py): secret-link, token, and admin access control
+- [analytics.py](/docker/webshare/analytics.py): dashboards, access logging, GeoLite lookup
+- [search.py](/docker/webshare/search.py): search endpoint logic
+- [index_for_search.py](/docker/webshare/index_for_search.py): filesystem and transcript indexer
+- [mount_folder.sh](/docker/webshare/mount_folder.sh): optional SSH tunnel + NFS mount helper
+- [transcribe_all.py](/docker/webshare/transcribe_all.py): optional bulk transcription
+- [docker-compose.yml](/docker/webshare/docker-compose.yml): container runtime
 
 ## Requirements
 
-- **Domain/Subdomain** for app access  
-- **Dynamic DNS** for local network tunnel access  
-- **Local Network Storage** (Linux server or NAS with SSH and NFS support)  
-- **Virtual Private Server (VPS)** with:
-  - Docker
-  - SSH
-  - NFS
-  - Cron
+- Docker with Compose support
+- A reverse proxy or direct exposure strategy
+- An external Docker network named `traefik` if you use the provided compose file unchanged
+- Media folders available inside the container at `/mnt`
+- Python dependencies are installed automatically when the container starts
 
-## System Architecture
+Optional:
 
-```plaintext
-                         ┌───────────────────────────┐
-                         │       Web Browser         │
-                         │  (User / Admin Interface) │
-                         └────────────┬──────────────┘
-                                      │
-                         ┌────────────▼──────────────┐
-                         │    HTTPS (Secret Link)    │
-                         │        (Traefik)          │
-                         └────────────┬──────────────┘
-                                      │
-                         ┌────────────▼──────────────┐
-                         │      Flask App (VPS)      │
-                         │       Routing Layer       │
-                         └────────────┬──────────────┘
-                                      │
-                         ┌────────────▼─────────────┐
-                         │                          │
-                ┌────────▼────────┐        ┌────────▼─────────┐
-                │  User Views /   │        │ Admin Interface  │
-                │   Token Logic   │        │  (Protected Link)│
-                └────────┬────────┘        └────────┬─────────┘
-                         │                          │
-                 ┌───────▼──────────────────────────▼──────┐
-                 │      Link Validation & Expiry Logic     │
-                 └───────────────────┬─────────────────────┘
-                                     │
-                       ┌─────────────▼──────────────┐
-                       │        Caching Layer       │
-                       │     (Local file cache)     │
-                       └─────────────┬──────────────┘
-                                     │
-                       ┌─────────────▼──────────────┐
-                       │   SSH Tunnel to Storage    │
-                       │   (NAS or Linux Server)    │
-                       └─────────────┬──────────────┘
-                                     │
-                       ┌─────────────▼──────────────┐      ┌─────────────────────────────┐
-                       │    Local File System       │◄─────┤ Media File Transcriber (PC) │
-                       └─────────────┬──────────────┘      └─────────────────────────────┘
-                                     │
-                       ┌─────────────▼──────────────┐      
-                       │ Daily Cron Service         │
-                       │   - Index Filesystem       │      
-                       │   - Index Transcription    │
-                       └─────────────┬──────────────┘
-                                     │
-                           ┌─────────▼──────────┐
-                           │   Search Engine    │
-                           └────────────────────┘
-```
+- `jq`, SSH, and NFS client tools for [mount_folder.sh](/docker/webshare/mount_folder.sh)
+- CUDA-capable hardware for faster transcription
+- A local `GeoLite2-City.mmdb` file if you do not want the app to fetch one automatically
 
-- Files are served over an SSH tunnel from NAS to the VPS.
-- Caching and indexing are performed on the VPS for performance.
-- Admin and user features are activated via special access links.
+## Quick Start
 
-## Setup Instructions
-
-### 1. Clone the Repository to your VPS
+### 1. Clone the project
 
 ```bash
-git clone https://gitea.centx.de/lelo/webshare-app
-cd your-app
+git clone <your-repo-url> webshare-app
+cd webshare-app
 ```
 
-### 2. Configure Your Environment
-
-Copy example config files and customize them for your setup:
+### 2. Copy the example configuration
 
 ```bash
-cd your-app
-cd example_config_files
-cp * ../
+cp example_config_files/.env .
+cp example_config_files/app_config.json .
+cp example_config_files/folder_mount_config.json .
+cp example_config_files/folder_secret_config.json .
+cp example_config_files/transcription_config.yml .
 ```
 
-### 3. Change Configurations
+### 3. Adjust the config files
 
-- `.env`  
-  Used by Docker Compose to manage environment variables.
+#### `.env`
 
-- `app_config.json`  
-  General settings including search, link expiration, and admin key.  
-  **Important:** Replace default keys with strong random strings and keep them secret.
+Controls the container name, host rule, and runtime mode used by Docker Compose.
 
-- `folder_mount_config.json`  
-  Used if you set up `cron` to auto-mount folders.
+#### `app_config.json`
 
-- `folder_secret_config.json`  
-  Contains paths and secrets to the shared folders.  
-  Add your first entry manually, then use the admin UI for further setup.
+Set at least these values:
 
-- `transcription_config.yml`  
-  Required for local transcription. Adjust based on your tools and resources.
+- `SECRET_KEY`: Flask session signing key
+- `ADMIN_KEY`: admin login key
+- `SALT`: token signing salt
+- `TITLE_SHORT` and `TITLE_LONG`: branding
+- `BASE_DIR`: usually `/mnt`
+- `LIVESTREAM_URL` and `LIVESTREAM_STATUS_URL`: optional livestream integration
+- `filecache_size_limit_*`: cache size limits per media type
 
-### 4. Launch the App
+#### `folder_secret_config.json`
+
+Defines the main share links. Each entry contains:
+
+- `secret`: the link secret
+- `validity`: expiration date in `DD.MM.YYYY`
+- `folders`: one or more shared folders with `foldername` and `folderpath`
+
+The `folderpath` values must exist on disk and typically point to mounted folders below `/mnt`.
+
+#### `folder_mount_config.json`
+
+Optional. Used by [mount_folder.sh](/docker/webshare/mount_folder.sh) if your media is reached through SSH-forwarded NFS mounts.
+
+#### `transcription_config.yml`
+
+Optional. Used by [transcribe_all.py](/docker/webshare/transcribe_all.py) to define which folders to scan and which Whisper model to load.
+
+### 4. Make sure `/mnt` contains the configured folders
+
+You can:
+
+- bind mount folders from the host directly
+- mount network storage on the host before starting Docker
+- use [mount_folder.sh](/docker/webshare/mount_folder.sh) to maintain SSH-forwarded NFS mounts
+
+### 5. Start the application
 
 ```bash
 docker compose up -d
 ```
 
-### 5. Admin Access
+The container installs `requirements.txt` on startup and then runs:
 
-To unlock administrative controls on your device, use the dedicated admin access link.
+- `flask run` in development
+- `gunicorn -w 1 -k eventlet -b 0.0.0.0:5000 app:app` in production
 
-### 6. Managing Messages/News
+### 6. Open the app
 
-The application includes a news/messages system that allows admins to post announcements and updates:
+User access is normally granted through a URL containing a `secret` query parameter.
 
-- **Viewing Messages**: All users can view messages by clicking the "Nachrichten" tab in the main interface
-- **Adding Messages**: Admins can click "Nachricht hinzufügen" to create a new message
-- **Editing Messages**: Click the "Bearbeiten" button on any message card
-- **Deleting Messages**: Click the "Löschen" button to remove a message
+Example:
 
-Messages are stored in `messages.json` and support:
-- **Markdown formatting** for rich content (headings, lists, links, code blocks, etc.)
-- **Date/time stamps** for chronological organization
-- **Blog-style display** with newest messages first
+```text
+https://your-domain.example/?secret=YOUR_SECRET
+```
 
-To pre-populate messages, you can manually edit `messages.json` or copy from `example_config_files/messages.json` as a template.
+Admin access starts at:
 
-## Contribution
+```text
+https://your-domain.example/admin
+```
 
-This app is under active development and contributions are welcome.
-If you'd like to adapt it for your own community or project, feel free to fork the repo and reach out for setup help.
+## Data and Generated Files
+
+These files are created or updated by the app:
+
+- `messages.json`: stored news/messages
+- `calendar.db`: calendar entries
+- `search.db`: indexed filesystem and transcript search data
+- `access_log.db`: anonymous access log and analytics source
+- `filecache_*` directories: on-disk caches for different file types
+
+## Search and Transcript Workflow
+
+The search UI depends on `search.db`, which is built from the folders listed in `folder_secret_config.json`.
+
+Rebuild the index with:
+
+```bash
+python3 index_for_search.py
+```
+
+If transcript markdown files exist in a sibling `Transkription/` folder, the indexer includes them in full-text search.
+
+## Optional Transcription Workflow
+
+Install the heavier transcription dependencies when needed:
+
+```bash
+pip install -r requirements_transcription.txt
+```
+
+Then run:
+
+```bash
+python3 transcribe_all.py
+```
+
+The script scans configured folders for `.mp3` files, creates `Transkription/*.md` files, and applies replacements from [error_correction.json](/docker/webshare/error_correction.json).
+
+## Optional Mount Helper
+
+[mount_folder.sh](/docker/webshare/mount_folder.sh) can establish SSH tunnels and mount remote NFS shares locally. It expects:
+
+- `jq`
+- SSH access to the remote host
+- NFS client utilities such as `mount.nfs` or `mount.nfs4`
+- permission to run `sudo mount`
+
+Run it with:
+
+```bash
+./mount_folder.sh folder_mount_config.json
+```
+
+## Admin Features
+
+After admin login, the app exposes tools for:
+
+- managing secret-folder definitions
+- creating and editing messages
+- creating and editing calendar entries
+- generating QR codes for share links
+- viewing recent connections
+- inspecting download analytics and maps
+- reviewing indexed search data
+
+## Deployment Notes
+
+- The provided [docker-compose.yml](/docker/webshare/docker-compose.yml) assumes Traefik and an external Docker network named `traefik`.
+- The compose file bind-mounts `/mnt` from the host into the container.
+- In production mode, the app runs behind Gunicorn/Eventlet on port `5000`.
+- Geo-location lookup uses `GeoLite2-City.mmdb`. If the file is missing, the app attempts to download it automatically.
+
+## Development Notes
+
+- Frontend assets live in [static](/docker/webshare/static).
+- HTML templates live in [templates](/docker/webshare/templates).
+- The current repository contains runtime data files alongside source files. For a clean deployment, treat databases, caches, and generated files as environment state.
+
