@@ -117,18 +117,6 @@ def require_secret(f):
             if not is_valid_token(token_in_session):
                 session['valid_tokens'].remove(token_in_session)
 
-        # Check for admin access first
-        args_admin = request.args.get('admin', None)
-        config_admin = app_config.get('ADMIN_KEY', None)
-        
-        if args_admin and config_admin:
-            if args_admin == config_admin:
-                print(f"Admin access granted with key: {args_admin}")
-                session['admin'] = True
-            else:
-                print(f"Admin access denied with key: {args_admin}")
-                session['admin'] = False
-
         # 5) Build session['folders'] fresh from the valid secrets
         session['folders'] = {}
         

@@ -10,7 +10,7 @@ if FLASK_ENV == 'production':
     import eventlet
     eventlet.monkey_patch()
 
-from flask import Flask, render_template, send_file, url_for, jsonify, request, session, send_from_directory, make_response, abort
+from flask import Flask, render_template, send_file, url_for, jsonify, request, session, send_from_directory, make_response, abort, redirect
 from PIL import Image, ImageOps, ExifTags, ImageFilter
 import io
 from functools import wraps
@@ -172,6 +172,41 @@ def security_guard():
 @app.context_processor
 def inject_csrf_token():
     return {'csrf_token': _ensure_csrf_token()}
+
+@app.route('/admin', methods=['GET'])
+def admin_login_page():
+    """Dedicated admin login/logout page."""
+    next_url = request.args.get('next') or url_for('index')
+    app_cfg = auth.return_app_config()
+    return render_template('admin_login.html',
+                           title_short=app_cfg.get('TITLE_SHORT', ''),
+                           title_long=app_cfg.get('TITLE_LONG', ''),
+                           next=next_url,
+                           error=None,
+                           admin_enabled=auth.is_admin())
+
+
+@app.route('/admin/login', methods=['POST'])
+def admin_login():
+    """Authenticate as admin via a form POST (key never appears in URL or logs)."""
+    provided_key = request.form.get('admin_key', '')
+    config_admin = auth.return_app_config().get('ADMIN_KEY', '')
+    redirect_to = request.form.get('next') or url_for('index')
+    # Reject empty or mismatched keys
+    if not provided_key or not config_admin or not secrets.compare_digest(provided_key, config_admin):
+        session.pop('admin', None)
+        return redirect(url_for('admin_login_page', next=redirect_to))
+    session['admin'] = True
+    session.permanent = True
+    return redirect(redirect_to)
+
+
+@app.route('/admin/logout', methods=['POST'])
+def admin_logout():
+    """Remove admin flag from session."""
+    session.pop('admin', None)
+    return redirect(url_for('index'))
+
 
 app.add_url_rule('/dashboard', view_func=auth.require_admin(a.dashboard))
 app.add_url_rule('/file_access', view_func=auth.require_admin(a.file_access))
