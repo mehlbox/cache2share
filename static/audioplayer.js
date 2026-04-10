@@ -234,6 +234,7 @@ class SimpleAudioPlayer {
       }
       const state = {
         relUrl: this.currentRelUrl,
+        requestId: this._currentRequestId || null,
         currentTime: Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0,
         paused: this.audio.paused,
         collapsed: this.container?.classList.contains('collapsed') || false
@@ -264,7 +265,9 @@ class SimpleAudioPlayer {
     this._setCollapsed(Boolean(state.collapsed));
     const resumeTime = Number.isFinite(state.currentTime) ? state.currentTime : 0;
     const autoplay = !state.paused;
-    this.loadTrack(state.relUrl, { autoplay, resumeTime });
+    // Reuse the saved requestId so the server's dedup cache recognises this
+    // as a reload of an already-logged access and skips double-counting.
+    this.loadTrack(state.relUrl, state.requestId || null, { autoplay, resumeTime });
   }
 
   async fileDownload() {
@@ -322,6 +325,7 @@ class SimpleAudioPlayer {
 
     this.currentRelUrl = relUrl;
     const requestId = reqId || (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2)));
+    this._currentRequestId = requestId;
     const urlWithReq = `/media/${relUrl}${relUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(requestId)}`;
 
     // Reset any residual state from the previous track before we fetch the new one

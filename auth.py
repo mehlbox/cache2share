@@ -49,6 +49,26 @@ def is_admin():
     return session.get('admin', False)
 
 
+def get_expired_folders():
+    """Return a list of folder entries whose validity date has passed."""
+    expired = []
+    today = date.today()
+    for item in folder_config:
+        try:
+            validity = item.get('validity', '')
+            if isinstance(validity, str):
+                validity = datetime.strptime(validity, '%d.%m.%Y').date()
+            if today > validity:
+                for folder in item.get('folders', []):
+                    expired.append({
+                        'foldername': folder.get('foldername', ''),
+                        'validity': item['validity']
+                    })
+        except Exception:
+            pass
+    return expired
+
+
 def require_secret(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -116,18 +136,6 @@ def require_secret(f):
         for token_in_session in session.get('valid_tokens', [])[:]:
             if not is_valid_token(token_in_session):
                 session['valid_tokens'].remove(token_in_session)
-
-        # Check for admin access first
-        args_admin = request.args.get('admin', None)
-        config_admin = app_config.get('ADMIN_KEY', None)
-        
-        if args_admin and config_admin:
-            if args_admin == config_admin:
-                print(f"Admin access granted with key: {args_admin}")
-                session['admin'] = True
-            else:
-                print(f"Admin access denied with key: {args_admin}")
-                session['admin'] = False
 
         # 5) Build session['folders'] fresh from the valid secrets
         session['folders'] = {}
