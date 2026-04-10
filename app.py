@@ -2,6 +2,7 @@ import os
 import sqlite3
 import secrets
 import time
+import traceback
 
 # Use eventlet only in production; keep dev on threading to avoid monkey_patch issues with reloader
 FLASK_ENV = os.environ.get('FLASK_ENV', 'production')
@@ -177,6 +178,31 @@ app.add_url_rule('/file_access', view_func=auth.require_admin(a.file_access))
 app.add_url_rule('/connections', view_func=auth.require_admin(a.connections))
 app.add_url_rule('/mylinks', view_func=auth.require_secret(auth.mylinks))
 app.add_url_rule('/songs_dashboard', view_func=auth.require_admin(a.songs_dashboard))
+
+@app.route('/api/recent_connections', methods=['GET'])
+@auth.require_admin
+def api_recent_connections():
+    """REST endpoint for recent audio connections (last 10 minutes).
+
+    Returns the same payload shape as the socket.io ``recent_connections``
+    event so the client can use it as a fallback when the WebSocket/polling
+    transport is unavailable.
+    """
+    rows = a.return_file_access()
+    connections = [
+        {
+            'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
+            'full_path': row[1],
+            'filesize': row[2],
+            'filesize_human': human_readable_size(row[2]),
+            'mime_typ': row[3],
+            'location': row[4],
+            'user_agent': row[5],
+            'cached': row[7],
+        }
+        for row in rows
+    ]
+    return jsonify(connections)
 
 app.add_url_rule('/remove_secret', view_func=auth.remove_secret, methods=['POST'])
 app.add_url_rule('/remove_token', view_func=auth.remove_token, methods=['POST'])
@@ -589,10 +615,18 @@ host_rule = os.getenv("HOST_RULE", "")
 pattern = r"Host\(`([^`]+)`\)"
 allowed_domains = re.findall(pattern, host_rule)
 
+# Build full origins: the browser Origin header always includes the scheme, so
+# bare domain names like ['example.com'] would never match 'https://example.com'.
+# Produce both https and http variants so polling transport works behind Traefik.
+if allowed_domains:
+    cors_origins = [f"https://{d}" for d in allowed_domains] + [f"http://{d}" for d in allowed_domains]
+else:
+    cors_origins = '*'
+
 socketio = SocketIO(
     app,
-async_mode='eventlet' if FLASK_ENV == 'production' else 'threading',
-    cors_allowed_origins=allowed_domains
+    async_mode='eventlet' if FLASK_ENV == 'production' else 'threading',
+    cors_allowed_origins=cors_origins
 )
 background_thread_running = False
 
@@ -1583,28 +1617,30 @@ def create_dltoken(subpath):
 
 def query_recent_connections():
     global clients_connected, background_thread_running
-    background_thread_running = True
     last_connections = None
     try:
         while clients_connected > 0:
-            rows = a.return_file_access()
-            connections = [
-                {
-                    'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
-                    'full_path': row[1],
-                    'filesize': row[2],
-                    'filesize_human': human_readable_size(row[2]),
-                    'mime_typ': row[3],
-                    'location': row[4],
-                    'user_agent': row[5],
-                    'cached': row[7]
-                }
-                for row in rows
-            ]
+            try:
+                rows = a.return_file_access()
+                connections = [
+                    {
+                        'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
+                        'full_path': row[1],
+                        'filesize': row[2],
+                        'filesize_human': human_readable_size(row[2]),
+                        'mime_typ': row[3],
+                        'location': row[4],
+                        'user_agent': row[5],
+                        'cached': row[7]
+                    }
+                    for row in rows
+                ]
 
-            if connections != last_connections:
-                socketio.emit('recent_connections', connections)
-                last_connections = connections.copy()
+                if connections != last_connections:
+                    socketio.emit('recent_connections', connections)
+                    last_connections = connections.copy()
+            except Exception:
+                traceback.print_exc()
 
             socketio.sleep(1)
     finally:
@@ -1621,6 +1657,7 @@ def handle_connect(auth=None):
     print("Client connected. Total clients:", clients_connected)
     with thread_lock:
         if not background_thread_running:
+            background_thread_running = True
             socketio.start_background_task(query_recent_connections)
             print("Started background query task.")
 
