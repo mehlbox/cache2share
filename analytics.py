@@ -34,7 +34,7 @@ _geo_reader_unavailable = False
 
 
 def _ensure_geolite_db() -> bool:
-    if GEOLITE_DB_PATH.exists() and GEOLITE_DB_PATH.stat().st_size > 0:
+    if GEOLITE_DB_PATH.is_file() and GEOLITE_DB_PATH.stat().st_size > 0:
         return True
 
     tmp_path = GEOLITE_DB_PATH.with_suffix(f"{GEOLITE_DB_PATH.suffix}.tmp")
