@@ -34,6 +34,7 @@ import urllib.request
 import auth
 import analytics as a
 import folder_secret_config_editor as fsce
+import cache_analyzer as ca
 import helperfunctions as hf
 import search_db_analyzer as sdb
 import fnmatch
@@ -267,6 +268,32 @@ def generate_qr_code(secret):
 app.add_url_rule('/admin/search_db_analyzer', view_func=auth.require_admin(sdb.search_db_analyzer))
 app.add_url_rule('/admin/search_db_analyzer/query', view_func=auth.require_admin(sdb.search_db_query), methods=['POST'])
 app.add_url_rule('/admin/search_db_analyzer/folders', view_func=auth.require_admin(sdb.search_db_folders))
+
+@app.route('/admin/cache_stats')
+@auth.require_admin
+def cache_stats():
+    """Admin page: filecache statistics (read-only)."""
+    cfg = auth.return_app_config()
+    cache_configs = [
+        ('Audio',      './filecache_audio',      int(cfg['filecache_size_limit_audio']  * 1024**3)),
+        ('Image',      './filecache_image',       int(cfg['filecache_size_limit_image']  * 1024**3)),
+        ('Image Full', './filecache_image_full',  int(cfg.get('filecache_size_limit_image_full', cfg['filecache_size_limit_image']) * 1024**3)),
+        ('Video',      './filecache_video',       int(cfg['filecache_size_limit_video']  * 1024**3)),
+        ('Other',      './filecache_other',       int(cfg['filecache_size_limit_other']  * 1024**3)),
+    ]
+    stats = ca.collect_all_cache_stats(cache_configs)
+    total_disk = sum(s['disk_usage_bytes'] or 0 for s in stats)
+    total_limit = sum(s['size_limit_bytes'] for s in stats)
+    return render_template(
+        'cache_stats.html',
+        stats=stats,
+        total_disk_human=ca.human_bytes(total_disk),
+        total_limit_human=ca.human_bytes(total_limit),
+        total_pct=round(min(total_disk / total_limit * 100, 100), 1) if total_limit else 0,
+        title_short=cfg.get('TITLE_SHORT', ''),
+        title_long=cfg.get('TITLE_LONG', ''),
+        admin_enabled=auth.is_admin(),
+    )
 
 # Messages/News routes
 MESSAGES_FILENAME = 'messages.json'
