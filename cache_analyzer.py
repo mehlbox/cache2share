@@ -27,7 +27,7 @@ import os
 import sqlite3
 import time
 from datetime import datetime
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 # -------- Config (override with env vars if needed) --------
 CACHE_DIRS = {
@@ -463,6 +463,170 @@ def analyze_cache(label: str, directory: str) -> None:
 def analyze_all_caches() -> None:
     for label, path in CACHE_DIRS.items():
         analyze_cache(label, path)
+
+
+# ---------------------------------------------------------------------------
+# Web-friendly data collection (returns dicts, no printing)
+# ---------------------------------------------------------------------------
+
+def collect_cache_stats(label: str, directory: str, size_limit_bytes: int) -> Dict[str, Any]:
+    """Return a stats dict for a single DiskCache directory. Read-only."""
+    result: Dict[str, Any] = {
+        "label": label,
+        "directory": directory,
+        "size_limit_bytes": size_limit_bytes,
+        "size_limit_human": human_bytes(size_limit_bytes),
+        "dir_exists": False,
+        "disk_usage_bytes": None,
+        "disk_usage_human": "N/A",
+        "usage_pct": 0.0,
+        "entry_count": None,
+        "payload_bytes": None,
+        "payload_human": "N/A",
+        "avg_bytes": None,
+        "avg_human": "N/A",
+        "min_bytes": None,
+        "min_human": "N/A",
+        "max_bytes": None,
+        "max_human": "N/A",
+        "oldest_access": None,
+        "newest_access": None,
+        "expired_count": None,
+        "oldest_entries": [],   # list of {time, key, size_human}
+        "newest_entries": [],   # list of {time, key, size_human}
+        "entries_error": None,
+        "error": None,
+    }
+
+    if not os.path.isdir(directory):
+        result["error"] = "Verzeichnis nicht gefunden"
+        return result
+
+    result["dir_exists"] = True
+
+    # Disk usage (filesystem walk)
+    try:
+        usage = dir_usage_bytes(directory)
+        result["disk_usage_bytes"] = usage
+        result["disk_usage_human"] = human_bytes(usage)
+        if size_limit_bytes > 0:
+            result["usage_pct"] = round(min(usage / size_limit_bytes * 100, 100), 1)
+    except Exception as exc:
+        result["error"] = f"Disk-Nutzung Fehler: {exc}"
+
+    db_path = os.path.join(directory, "cache.db")
+    conn = open_ro(db_path)
+    if not conn:
+        result["error"] = (result.get("error") or "") + " | DB nicht lesbar"
+        return result
+
+    now_epoch = int(time.time())
+    try:
+        cur = conn.cursor()
+        tables = list_tables(cur)
+        probe = next((n for n in tables if n.lower() == "cache"), None) or (tables[0] if tables else None)
+        if not probe:
+            result["error"] = "Keine Tabellen in DB"
+            return result
+
+        cols_info = table_info(cur, probe)
+        colnames = list(cols_info.keys())
+        lower = [c.lower() for c in colnames]
+
+        time_col = next((c for c in colnames if c.lower() == "access_time"), None)
+        size_col_l = pick_first_present(lower, [c.lower() for c in SIZE_CANDIDATES])
+        size_col = next((c for c in colnames if c.lower() == size_col_l), None) if size_col_l else None
+        key_col_l = pick_first_present(lower, [c.lower() for c in KEY_CANDIDATES])
+        key_col = next((c for c in colnames if c.lower() == key_col_l), None) if key_col_l else None
+        expire_col_l = pick_first_present(lower, [c.lower() for c in EXPIRE_COLS])
+        expire_col = next((c for c in colnames if c.lower() == expire_col_l), None) if expire_col_l else None
+
+        # Entry count
+        cur.execute(f"SELECT COUNT(*) FROM {probe}")
+        result["entry_count"] = cur.fetchone()[0]
+
+        # Size stats
+        if size_col:
+            cur.execute(f"""
+                SELECT SUM({size_col}), AVG({size_col}), MIN({size_col}), MAX({size_col})
+                FROM {probe}
+                WHERE {size_col} IS NOT NULL
+            """)
+            row = cur.fetchone()
+            total_b, avg_b, min_b, max_b = row
+            result["payload_bytes"] = int(total_b or 0)
+            result["payload_human"] = human_bytes(result["payload_bytes"])
+            result["avg_bytes"] = int(avg_b or 0) if avg_b is not None else None
+            result["avg_human"] = human_bytes(result["avg_bytes"]) if result["avg_bytes"] is not None else "N/A"
+            result["min_bytes"] = int(min_b or 0) if min_b is not None else None
+            result["min_human"] = human_bytes(result["min_bytes"]) if result["min_bytes"] is not None else "N/A"
+            result["max_bytes"] = int(max_b or 0) if max_b is not None else None
+            result["max_human"] = human_bytes(result["max_bytes"]) if result["max_bytes"] is not None else "N/A"
+
+        # Oldest / newest access time
+        if time_col:
+            cur.execute(f"SELECT MIN({time_col}), MAX({time_col}) FROM {probe} WHERE {time_col} IS NOT NULL")
+            row = cur.fetchone()
+            if row and row[0]:
+                result["oldest_access"] = fmt_epoch(row[0])
+            if row and row[1]:
+                result["newest_access"] = fmt_epoch(row[1])
+
+        # Expired count
+        if expire_col:
+            cur.execute(f"SELECT COUNT(*) FROM {probe} WHERE {expire_col} IS NOT NULL AND {expire_col} < ?", (now_epoch,))
+            result["expired_count"] = cur.fetchone()[0]
+
+        # 10 oldest / 10 newest entries by access_time
+        if time_col:
+            def _fetch_entries(order: str) -> List[Dict[str, Any]]:
+                # Use a dedicated cursor so previous query state doesn't interfere
+                c = conn.cursor()
+                sel_cols = [time_col]
+                if key_col:
+                    sel_cols.append(key_col)
+                if size_col:
+                    sel_cols.append(size_col)
+                col_list = ", ".join(sel_cols)
+                c.execute(f"""
+                    SELECT {col_list} FROM {probe}
+                    WHERE {time_col} IS NOT NULL
+                    ORDER BY {time_col} {order}
+                    LIMIT 10
+                """)
+                entries = []
+                for r in c.fetchall():
+                    idx = 0
+                    t_s = fmt_epoch(r[idx]); idx += 1
+                    k_s = key_preview(r[idx]) if key_col else "–"
+                    if key_col:
+                        idx += 1
+                    sz_s = human_bytes(int(r[idx])) if (size_col and r[idx] is not None) else "–"
+                    entries.append({"time": t_s, "key": k_s, "size_human": sz_s})
+                return entries
+
+            try:
+                result["oldest_entries"] = _fetch_entries("ASC")
+                result["newest_entries"] = _fetch_entries("DESC")
+            except Exception as exc:
+                result["oldest_entries"] = []
+                result["newest_entries"] = []
+                result["entries_error"] = str(exc)
+
+    except Exception as exc:
+        result["error"] = str(exc)
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    return result
+
+
+def collect_all_cache_stats(cache_configs: List[Tuple[str, str, int]]) -> List[Dict[str, Any]]:
+    """Collect stats for all caches. cache_configs: list of (label, directory, size_limit_bytes)."""
+    return [collect_cache_stats(label, directory, limit) for label, directory, limit in cache_configs]
 
 
 if __name__ == "__main__":

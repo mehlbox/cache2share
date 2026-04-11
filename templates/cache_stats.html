@@ -1,0 +1,210 @@
+{% extends 'base.html' %}
+
+{% block title %}Filecache Statistiken{% endblock %}
+{% block page_id %}cache_stats{% endblock %}
+
+{% block content %}
+<div class="container">
+  <h2>Filecache Statistiken</h2>
+  <p class="text-muted">Auswertung aller Filecache-Verzeichnisse.</p>
+
+  <!-- Summary row -->
+  <div class="row g-3 mb-4">
+    <div class="col-sm-6 col-lg-3">
+      <div class="card text-center h-100">
+        <div class="card-body">
+          <div class="fs-5 fw-semibold">{{ total_disk_human }}</div>
+          <div class="text-muted small">Gesamtbelegung (Disk)</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+      <div class="card text-center h-100">
+        <div class="card-body">
+          <div class="fs-5 fw-semibold">{{ total_limit_human }}</div>
+          <div class="text-muted small">Gesamtlimit (konfiguriert)</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+      <div class="card text-center h-100">
+        <div class="card-body">
+          <div class="fs-5 fw-semibold">{{ total_pct }} %</div>
+          <div class="text-muted small">Auslastung gesamt</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+      <div class="card text-center h-100">
+        <div class="card-body">
+          <div class="fs-5 fw-semibold">{{ stats | length }}</div>
+          <div class="text-muted small">Cache-Verzeichnisse</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Per-cache cards -->
+  <div class="row g-4">
+    {% for s in stats %}
+    <div class="col-12 col-lg-6">
+      <div class="card h-100">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span class="fw-semibold">{{ s.label }}</span>
+          {% if s.error %}
+          <span class="badge bg-danger">Fehler</span>
+          {% elif not s.dir_exists %}
+          <span class="badge bg-warning text-dark">Nicht gefunden</span>
+          {% else %}
+          <span class="badge bg-secondary">{{ s.entry_count if s.entry_count is not none else '–' }} Einträge</span>
+          {% endif %}
+        </div>
+        <div class="card-body">
+          {% set card_id = loop.index %}
+          {% if s.error %}
+          <p class="text-danger small mb-2"><i class="bi bi-exclamation-triangle"></i> {{ s.error }}</p>
+          {% endif %}
+
+          <!-- Usage bar -->
+          <div class="mb-3">
+            <div class="d-flex justify-content-between mb-1">
+              <small class="text-muted">Belegung</small>
+              <small class="text-muted">{{ s.disk_usage_human }} / {{ s.size_limit_human }} ({{ s.usage_pct }} %)</small>
+            </div>
+            <div class="progress" style="height: 8px;">
+              <div class="progress-bar
+                {% if s.usage_pct >= 90 %}bg-danger
+                {% elif s.usage_pct >= 70 %}bg-warning
+                {% else %}bg-success{% endif %}"
+                role="progressbar"
+                style="width: {{ s.usage_pct }}%;"
+                aria-valuenow="{{ s.usage_pct }}" aria-valuemin="0" aria-valuemax="100">
+              </div>
+            </div>
+          </div>
+
+          <!-- Stats table -->
+          <table class="table table-sm mb-0">
+            <tbody>
+              <tr>
+                <td class="text-muted">Payload (Summe)</td>
+                <td>{{ s.payload_human }}</td>
+              </tr>
+              <tr>
+                <td class="text-muted">Ø Eintragsgröße</td>
+                <td>{{ s.avg_human }}</td>
+              </tr>
+              <tr>
+                <td class="text-muted">Kleinster Eintrag</td>
+                <td>{{ s.min_human }}</td>
+              </tr>
+              <tr>
+                <td class="text-muted">Größter Eintrag</td>
+                <td>{{ s.max_human }}</td>
+              </tr>
+              <tr>
+                <td class="text-muted">Ältester Zugriff</td>
+                <td class="text-break">{{ s.oldest_access or '–' }}</td>
+              </tr>
+              <tr>
+                <td class="text-muted">Neuester Zugriff</td>
+                <td class="text-break">{{ s.newest_access or '–' }}</td>
+              </tr>
+              {% if s.expired_count is not none %}
+              <tr>
+                <td class="text-muted">Abgelaufene Einträge</td>
+                <td>{{ s.expired_count }}</td>
+              </tr>
+              {% endif %}
+            </tbody>
+          </table>
+
+          <!-- Collapsible: 10 älteste / neueste Einträge -->
+          {% if s.entries_error %}
+          <p class="text-danger small mt-3 mb-0"><i class="bi bi-exclamation-triangle"></i> Einträge-Fehler: {{ s.entries_error }}</p>
+          {% endif %}
+
+          {% if s.oldest_entries %}
+          <div class="mt-3">
+            <button class="btn btn-sm btn-outline-secondary w-100 d-flex justify-content-between align-items-center"
+                    type="button"
+                    data-bs-toggle="collapse"
+                    data-bs-target="#oldest-{{ card_id }}"
+                    aria-expanded="false"
+                    aria-controls="oldest-{{ card_id }}">
+              <span>10 älteste Einträge</span>
+              <i class="bi bi-chevron-down"></i>
+            </button>
+            <div class="collapse" id="oldest-{{ card_id }}">
+              <div class="table-responsive mt-2">
+                <table class="table table-sm table-striped mb-0" style="font-size:0.78rem;">
+                  <thead>
+                    <tr>
+                      <th>Zugriff</th>
+                      <th>Schlüssel</th>
+                      <th>Größe</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for e in s.oldest_entries %}
+                    <tr>
+                      <td class="text-nowrap">{{ e.time }}</td>
+                      <td class="text-break" style="max-width:220px;word-break:break-all;">{{ e.key }}</td>
+                      <td class="text-nowrap">{{ e.size_human }}</td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          {% endif %}
+
+          <!-- Collapsible: 10 neueste Einträge -->
+          {% if s.newest_entries %}
+          <div class="mt-2">
+            <button class="btn btn-sm btn-outline-secondary w-100 d-flex justify-content-between align-items-center"
+                    type="button"
+                    data-bs-toggle="collapse"
+                    data-bs-target="#newest-{{ card_id }}"
+                    aria-expanded="false"
+                    aria-controls="newest-{{ card_id }}">
+              <span>10 neueste Einträge</span>
+              <i class="bi bi-chevron-down"></i>
+            </button>
+            <div class="collapse" id="newest-{{ card_id }}">
+              <div class="table-responsive mt-2">
+                <table class="table table-sm table-striped mb-0" style="font-size:0.78rem;">
+                  <thead>
+                    <tr>
+                      <th>Zugriff</th>
+                      <th>Schlüssel</th>
+                      <th>Größe</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for e in s.newest_entries %}
+                    <tr>
+                      <td class="text-nowrap">{{ e.time }}</td>
+                      <td class="text-break" style="max-width:220px;word-break:break-all;">{{ e.key }}</td>
+                      <td class="text-nowrap">{{ e.size_human }}</td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          {% endif %}
+        </div>
+        <div class="card-footer text-muted small text-truncate" title="{{ s.directory }}">
+          {{ s.directory }}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}{% endblock %}
