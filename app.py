@@ -45,11 +45,21 @@ from collections import OrderedDict, defaultdict, deque
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
 
-cache_audio      = diskcache.Cache('./filecache_audio',      size_limit=app_config['filecache_size_limit_audio']  * 1024**3)
-cache_image      = diskcache.Cache('./filecache_image',      size_limit=app_config['filecache_size_limit_image']  * 1024**3)
-cache_image_full = diskcache.Cache('./filecache_image_full', size_limit=app_config.get('filecache_size_limit_image_full', app_config['filecache_size_limit_image']) * 1024**3)
-cache_video      = diskcache.Cache('./filecache_video',      size_limit=app_config['filecache_size_limit_video']  * 1024**3)
-cache_other      = diskcache.Cache('./filecache_other',      size_limit=app_config['filecache_size_limit_other']  * 1024**3)
+# Keep eviction aligned with the explicit cache.touch() calls in serve_file().
+# We want frequently accessed media to remain in cache, so recency must be based
+# on the last read access, not on when the file was first cached.
+_CACHE_EVICTION_POLICY = 'least-recently-used'
+
+
+def _create_media_cache(path, size_limit):
+    return diskcache.Cache(path, size_limit=size_limit, eviction_policy=_CACHE_EVICTION_POLICY)
+
+
+cache_audio      = _create_media_cache('./filecache_audio',      app_config['filecache_size_limit_audio']  * 1024**3)
+cache_image      = _create_media_cache('./filecache_image',      app_config['filecache_size_limit_image']  * 1024**3)
+cache_image_full = _create_media_cache('./filecache_image_full', app_config.get('filecache_size_limit_image_full', app_config['filecache_size_limit_image']) * 1024**3)
+cache_video      = _create_media_cache('./filecache_video',      app_config['filecache_size_limit_video']  * 1024**3)
+cache_other      = _create_media_cache('./filecache_other',      app_config['filecache_size_limit_other']  * 1024**3)
 
 _logged_request_ids = OrderedDict()
 _logged_request_ids_lock = threading.Lock()
@@ -1103,6 +1113,8 @@ def serve_file(subpath):
                 with cache_image_full.read(orig_key) as reader:
                     full_file_path = reader.name
                     cached_hit = True
+                # Keep access_time fresh so downloads also count as active use for LRU eviction.
+                cache_image_full.touch(orig_key)
             except KeyError:
                 cached_hit = False
                 try:
@@ -1144,6 +1156,8 @@ def serve_file(subpath):
             with cache.read(cache_key) as reader:
                 file_path = reader.name
                 cached_hit = True
+            # Refresh access_time on every hit so frequently viewed files stay near the top.
+            cache.touch(cache_key)
         except KeyError:
             if small: # do not create when thumbnail requested
                 response = make_response('', 204)
@@ -1221,6 +1235,8 @@ def serve_file(subpath):
         with cache.read(subpath) as reader:
             file_path = reader.name
             cached_hit = True
+        # Audio/video/other hits must refresh recency so active files are not culled.
+        cache.touch(subpath)
     except KeyError:
         cached_hit = False
         try:
