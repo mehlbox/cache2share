@@ -19,6 +19,19 @@ APP_CONFIG_FILENAME = 'app_config.json'
 with open(APP_CONFIG_FILENAME, 'r') as file:
     app_config = json.load(file)
 
+# Secrets must be supplied via environment variables.
+# They are never read from app_config.json.
+_REQUIRED_SECRETS = ('SECRET_KEY', 'ADMIN_KEY', 'SALT')
+_missing = [k for k in _REQUIRED_SECRETS if not os.environ.get(k)]
+if _missing:
+    raise RuntimeError(
+        f"Missing required environment variables: {', '.join(_missing)}. "
+        "Set them in your .env file."
+    )
+for _secret_key in _REQUIRED_SECRETS:
+    app_config.pop(_secret_key, None)  # strip any stale value from JSON
+    app_config[_secret_key] = os.environ[_secret_key]
+
 with open(FOLDER_CONFIG_FILENAME) as file:
     folder_config = json.load(file)
 
@@ -33,6 +46,15 @@ def load_app_config():
     global app_config
     with open(APP_CONFIG_FILENAME, 'r') as file:
         app_config = json.load(file)
+    _missing = [k for k in _REQUIRED_SECRETS if not os.environ.get(k)]
+    if _missing:
+        raise RuntimeError(
+            f"Missing required environment variables: {', '.join(_missing)}. "
+            "Set them in your .env file."
+        )
+    for _secret_key in _REQUIRED_SECRETS:
+        app_config.pop(_secret_key, None)
+        app_config[_secret_key] = os.environ[_secret_key]
     return app_config
 
 def return_folder_config():

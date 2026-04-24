@@ -19,7 +19,5 @@
 /static/theme.css
 /transcription_config.yml
 
-/messages.json
-/calendar.db
 /GeoLite2-City.mmdb
 /GeoLite2-City.mmdb.tmp

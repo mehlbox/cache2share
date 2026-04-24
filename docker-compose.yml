@@ -16,6 +16,9 @@ services:
     environment:
       - FLASK_APP=app.py
       - APP_ENV=${APP_ENV:-production}
+      - SECRET_KEY=${SECRET_KEY}
+      - ADMIN_KEY=${ADMIN_KEY}
+      - SALT=${SALT}
     networks:
       - traefik
     labels:

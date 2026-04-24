@@ -1,7 +1,4 @@
 {
-    "SECRET_KEY": "THIS_IS_USED_TO_CREATE_SESSIONS",
-    "SALT": "THIS_IS_USED_TO_CREATE_TOKENS",
-    "ADMIN_KEY": "THIS_IS_USED_TO_AUTHENTICATE_ADMIN",
     "TITLE_SHORT": "Gottesdienste",
     "TITLE_LONG": "Gottesdienste App",
     "LIVESTREAM_URL": "https://streaming.example.com",
