@@ -29,19 +29,8 @@
     </div>
   </div>
 
-  <!-- Tab Navigation -->
-  {% if features %}
-    <nav class="main-tabs">
-      <div class="main-tabs-scroll">
-        {% if "files"    in features %}<button class="tab-button active" data-tab="browse">Audio/Photo</button>{% endif %}
-        {% if "messages" in features %}<button class="tab-button" data-tab="messages">Nachrichten</button>{% endif %}
-        {% if "calendar" in features %}<button class="tab-button" data-tab="calendar">Kalender</button>{% endif %}
-      </div>
-    </nav>
-  {% endif %}
-
   <!-- Browse Section -->
-  <main id="browse-section" class="tab-content active">
+  <main id="browse-section">
     <div id="breadcrumbs" class="breadcrumb"></div>
     <div id="content"></div>
     <div id="directory-controls">
@@ -54,9 +43,6 @@
       </button>
     </div>
   </main>
-
-  {% include 'messages_section.html' %}
-  {% include 'calendar_section.html' %}
 
   <search style="display: none;">
     <button type="button" id="backBtn" class="btn-close search-close-btn" aria-label="beenden"></button>

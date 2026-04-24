@@ -22,22 +22,21 @@ body {
 /* Subtle oversized logo watermark on all main sections */
 main {
   position: relative;
-  overflow: hidden;
 }
 
-main::before {
+body::before {
   content: "";
-  position: absolute;
-  inset: 100px 0 0 0;
+  position: fixed;
+  inset: 0;
   background-image: url("/custom_logo/logoB.png");
   background-repeat: no-repeat;
-  background-position: center top;
-  background-size: 140%;
+  background-position: center 100px;
+  background-size: 80%;
   opacity: 0.03;
   filter: blur(3px) saturate(90%) brightness(1.02);
   mix-blend-mode: multiply;
   pointer-events: none;
-  z-index: 5; /* bring logo in front */
+  z-index: 0;
 }
 
 main > * {
@@ -99,14 +98,10 @@ main > * {
   flex-direction: column;
 }
 
-.wrapper > #page-content > .main-tabs {
-  flex: 0 0 auto;
-}
-
 .wrapper > #page-content > main,
 .wrapper > #page-content > section {
   flex: 1 1 auto;
-  padding-top: 6px;
+  padding: 6px 22px 0;
 }
 
 .wrapper > footer {
