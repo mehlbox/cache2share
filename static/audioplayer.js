@@ -9,7 +9,8 @@ class SimpleAudioPlayer {
     nowPlayingSelector = '#nowPlayingInfo',
     containerSelector = '#audioPlayerContainer',
     footerSelector = 'footer',
-    minimizeBtnSelector = '.minimize-button'
+    minimizeBtnSelector = '.minimize-button',
+    closeBtnSelector = '.close-player-button'
   } = {}) {
     // Elements
     this.audio     = document.querySelector(audioSelector);
@@ -20,6 +21,7 @@ class SimpleAudioPlayer {
     this.container = document.querySelector(containerSelector);
     this.footer    = document.querySelector(footerSelector);
     this.minBtn    = document.querySelector(minimizeBtnSelector);
+    this.closeBtn  = document.querySelector(closeBtnSelector);
 
     // State
     this.isSeeking    = false;
@@ -114,6 +116,9 @@ class SimpleAudioPlayer {
     this.playBtn.addEventListener('click', () => this.togglePlay());
     if (this.minBtn) {
       this.minBtn.addEventListener('click', () => this.toggleCollapse());
+    }
+    if (this.closeBtn) {
+      this.closeBtn.addEventListener('click', () => this.closePlayer());
     }
 
     this.audio.addEventListener('loadstart', () => {
@@ -226,6 +231,54 @@ class SimpleAudioPlayer {
     }
   }
 
+  _showPlayer({ expand = true } = {}) {
+    if (!this.container) return;
+    this.container.style.display = 'block';
+    if (expand) this._setCollapsed(false);
+  }
+
+  showPlayer({ expand = true } = {}) {
+    this._showPlayer({ expand });
+    this._saveState();
+  }
+
+  _resetUi() {
+    this._hasMetadata = false;
+    this._stopPositionSync();
+    this.timeline.min = 0;
+    this.timeline.max = 0;
+    this.timeline.value = 0;
+    this.timeline.style.backgroundSize = '0% 100%';
+    this.timeInfo.textContent = '00:00 / --:--';
+    this.playBtn.innerHTML = this.icons.play;
+  }
+
+  closePlayer() {
+    this.abortCtrl?.abort();
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
+    this.currentRelUrl = '';
+    this._currentRequestId = null;
+    this._resetUi();
+    this._setCollapsed(false);
+    if (this.container) this.container.style.display = 'none';
+    if (this.nowInfo) this.nowInfo.textContent = 'keine Datei ausgewählt...';
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.playbackState = 'paused';
+        navigator.mediaSession.metadata = null;
+      } catch {
+        // Some browsers expose MediaSession only partially.
+      }
+    }
+    try {
+      sessionStorage.removeItem(AUDIO_PLAYER_STATE_KEY);
+    } catch {
+      // Best-effort persistence only.
+    }
+  }
+
   _saveState() {
     try {
       if (!this.currentRelUrl) {
@@ -267,7 +320,7 @@ class SimpleAudioPlayer {
     const autoplay = !state.paused;
     // Reuse the saved requestId so the server's dedup cache recognises this
     // as a reload of an already-logged access and skips double-counting.
-    this.loadTrack(state.relUrl, state.requestId || null, { autoplay, resumeTime });
+    this.loadTrack(state.relUrl, state.requestId || null, { autoplay, resumeTime, expandPlayer: false });
   }
 
   async fileDownload() {
@@ -321,7 +374,7 @@ class SimpleAudioPlayer {
       options = reqId;
       reqId = null;
     }
-    const { autoplay = true, resumeTime = 0 } = options;
+    const { autoplay = true, resumeTime = 0, expandPlayer = true } = options;
 
     this.currentRelUrl = relUrl;
     const requestId = reqId || (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2)));
@@ -329,20 +382,15 @@ class SimpleAudioPlayer {
     const urlWithReq = `/media/${relUrl}${relUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(requestId)}`;
 
     // Reset any residual state from the previous track before we fetch the new one
-    this._hasMetadata = false;
     this.audio.pause();
     this.audio.removeAttribute('src');
     this.audio.load();
-    this.timeline.min = 0;
-    this.timeline.max = 0;
-    this.timeline.value = 0;
-    this.timeline.style.backgroundSize = '0% 100%';
-    this.timeInfo.textContent = '00:00 / --:--';
+    this._resetUi();
     if ('mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'paused';
     }
 
-    this.container.style.display = 'block';
+    this._showPlayer({ expand: expandPlayer });
     this.nowInfo.textContent = 'Loading…';
 
     this.abortCtrl?.abort();

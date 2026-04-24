@@ -122,6 +122,9 @@ function jumpToTimecode(seconds, relUrl) {
   updateTrackState();
 
   if (player.currentRelUrl === relUrl) {
+    if (typeof player.showPlayer === 'function') {
+      player.showPlayer();
+    }
     if (player.audio.readyState >= 1) {
       seekWhenReady();
     } else {
@@ -591,6 +594,9 @@ document.querySelectorAll('.play-file').forEach(link => {
     if (fileType === 'music') {
       // If this is the same track already loaded, ignore to avoid extra GETs and unselects.
       if (player.currentRelUrl === relUrl) {
+        if (typeof player.showPlayer === 'function') {
+          player.showPlayer();
+        }
         return;
       }
 
