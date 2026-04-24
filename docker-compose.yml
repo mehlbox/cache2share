@@ -41,6 +41,9 @@ services:
       - ADMIN_KEY=${ADMIN_KEY}
       - SALT=${SALT}
       - DATABASE_URL=${DATABASE_URL}
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-4}
+      - GUNICORN_THREADS=${GUNICORN_THREADS:-8}
+      - GUNICORN_TIMEOUT=${GUNICORN_TIMEOUT:-300}
     networks:
       - traefik
     labels:
@@ -68,7 +71,7 @@ services:
               flask run --host=0.0.0.0 --port=5000 --reload;
             else
               export FLASK_ENV=production FLASK_DEBUG=0 &&
-              gunicorn -w 4 -b 0.0.0.0:5000 app:app;
+              gunicorn --workers \"$GUNICORN_WORKERS\" --worker-class gthread --threads \"$GUNICORN_THREADS\" --timeout \"$GUNICORN_TIMEOUT\" -b 0.0.0.0:5000 app:app;
             fi"
 
 

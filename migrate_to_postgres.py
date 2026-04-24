@@ -8,8 +8,10 @@ Development (APP_ENV=development):
   - Allowed to run multiple times: tables are TRUNCATED before each run.
 
 Production (APP_ENV=production):
-  - Aborts if target tables are already non-empty (safety guard).
-  - Set FORCE_MIGRATION=1 to bypass this guard if you are sure.
+  - Re-runs the file index migration safely via PostgreSQL upsert.
+  - Skips access-log migration if source and target row counts already match.
+  - Aborts on ambiguous non-empty access-log targets to avoid duplicate logs.
+  - Set FORCE_MIGRATION=1 to bypass these guards if you are sure.
 """
 
 import os
@@ -55,12 +57,31 @@ def _parse_sqlite_date(date_str: str):
         return None
 
 
-def _check_or_truncate(engine, table_class, label: str):
-    """In development: truncate. In production: abort if non-empty (unless FORCE_MIGRATION)."""
+def _target_row_count(engine, table_class) -> int:
     with engine.connect() as conn:
-        count = conn.execute(
+        return conn.execute(
             text(f"SELECT COUNT(*) FROM {table_class.__tablename__}")
         ).scalar()
+
+
+def _sqlite_row_count(path: str, table_name: str) -> int:
+    src = sqlite3.connect(path)
+    try:
+        return src.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0]
+    finally:
+        src.close()
+
+
+def _prepare_target(
+    engine,
+    table_class,
+    label: str,
+    *,
+    allow_existing: bool = False,
+    source_count: int | None = None,
+) -> str:
+    """Return 'migrate' or 'skip' after applying environment-specific guards."""
+    count = _target_row_count(engine, table_class)
 
     if APP_ENV == "development":
         with engine.connect() as conn:
@@ -69,16 +90,33 @@ def _check_or_truncate(engine, table_class, label: str):
             )
             conn.commit()
         print(f"[{label}] Truncated {table_class.__tablename__} (development mode).")
-    else:
-        if count > 0 and not FORCE_MIGRATION:
-            print(
-                f"[{label}] ERROR: Table '{table_class.__tablename__}' already has {count} rows.\n"
-                "  Set FORCE_MIGRATION=1 to skip this check (data will NOT be cleared automatically).\n"
-                "  Aborting."
-            )
-            sys.exit(1)
-        elif FORCE_MIGRATION and count > 0:
-            print(f"[{label}] WARNING: FORCE_MIGRATION=1 – inserting into non-empty table ({count} rows).")
+        return "migrate"
+
+    if count == 0:
+        return "migrate"
+
+    if FORCE_MIGRATION:
+        print(f"[{label}] WARNING: FORCE_MIGRATION=1 - inserting into non-empty table ({count} rows).")
+        return "migrate"
+
+    if allow_existing:
+        print(f"[{label}] Target already has {count} rows; continuing with upsert migration.")
+        return "migrate"
+
+    if source_count is not None and count == source_count:
+        print(
+            f"[{label}] Target already has {count} rows, matching SQLite source; "
+            "skipping to avoid duplicate log entries."
+        )
+        return "skip"
+
+    print(
+        f"[{label}] ERROR: Table '{table_class.__tablename__}' already has {count} rows.\n"
+        "  This table is append-only and has no natural uniqueness rule for safe upserts.\n"
+        "  If this is intentional, set FORCE_MIGRATION=1 to insert anyway, or clear the target table first.\n"
+        "  Aborting."
+    )
+    sys.exit(1)
 
 
 def migrate_fileindex(engine):
@@ -87,7 +125,7 @@ def migrate_fileindex(engine):
         print(f"[{label}] SQLite file not found: {SQLITE_FILEINDEX} – skipping.")
         return
 
-    _check_or_truncate(engine, FileIndexEntry, label)
+    _prepare_target(engine, FileIndexEntry, label, allow_existing=True)
 
     src = sqlite3.connect(SQLITE_FILEINDEX)
     src.row_factory = sqlite3.Row
@@ -150,7 +188,15 @@ def migrate_accesslog(engine):
         print(f"[{label}] SQLite file not found: {SQLITE_ACCESSLOG} – skipping.")
         return
 
-    _check_or_truncate(engine, FileAccessLog, label)
+    source_count = _sqlite_row_count(SQLITE_ACCESSLOG, "file_access_log")
+    action = _prepare_target(
+        engine,
+        FileAccessLog,
+        label,
+        source_count=source_count,
+    )
+    if action == "skip":
+        return
 
     src = sqlite3.connect(SQLITE_ACCESSLOG)
     src.row_factory = sqlite3.Row
