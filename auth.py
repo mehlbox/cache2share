@@ -42,11 +42,26 @@ def return_app_config():
     return app_config
 
 
-def is_admin():
+def _admin_key_fingerprint() -> str:
+    """Short SHA-256 fingerprint of the current ADMIN_KEY for session binding."""
+    key = app_config.get('ADMIN_KEY', '')
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def is_admin() -> bool:
     """
     Check if the user is an admin based on the session.
+    Also verifies the session was created with the current ADMIN_KEY;
+    if the key has been rotated the session is invalidated immediately.
     """
-    return session.get('admin', False)
+    if not session.get('admin', False):
+        return False
+    stored_fp = session.get('_admin_fp')
+    if not stored_fp or stored_fp != _admin_key_fingerprint():
+        session.pop('admin', None)
+        session.pop('_admin_fp', None)
+        return False
+    return True
 
 
 def get_expired_folders():

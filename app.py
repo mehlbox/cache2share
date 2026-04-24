@@ -209,6 +209,7 @@ def admin_login():
         session.pop('admin', None)
         return redirect(url_for('admin_login_page', next=redirect_to))
     session['admin'] = True
+    session['_admin_fp'] = auth._admin_key_fingerprint()
     session.permanent = True
     return redirect(redirect_to)
 
@@ -217,6 +218,7 @@ def admin_login():
 def admin_logout():
     """Remove admin flag from session."""
     session.pop('admin', None)
+    session.pop('_admin_fp', None)
     return redirect(url_for('index'))
 
 
