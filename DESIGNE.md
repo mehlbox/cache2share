@@ -53,8 +53,7 @@ Docker Container (python:3.11-slim)
    │
    ├── SQLite-Datenbanken (im Container-Verzeichnis /app)
    │      ├── search.db        – Dateiindex + Transkripte
-   │      ├── access_log.db    – Zugriffslog (anonym)
-   │      └── calendar.db      – Kalendereinträge
+   │      └── access_log.db    – Zugriffslog (anonym)
    │
    ├── diskcache (5 separate Caches, je nach Medientyp)
    │      filecache_audio/, filecache_image/, filecache_image_full/,
@@ -65,7 +64,7 @@ Docker Container (python:3.11-slim)
 
 **Kommunikation zwischen Client und Server:**
 - Normale Seitenaufrufe: serverseitig gerendertes HTML (Jinja2)
-- Ordner-Navigation, Suche, Nachrichten, Kalender: JSON-API via `fetch()` (AJAX)
+- Ordner-Navigation, Suche: JSON-API via `fetch()` (AJAX)
 - Echtzeit-Verbindungsmonitor: Flask-SocketIO (Eventlet, polling/WS)
 - Datei-Streaming: HTTP Range-Requests mit `send_file()`
 
@@ -200,7 +199,7 @@ Beim ersten Anzeige-Zugriff werden Thumbnail und Anzeigebild in einem Schritt er
 
 ```
 base.html
-├── app.html          – Haupt-UI (Tabs, Galerie, Suche, Nachrichten, Kalender)
+├── app.html          – Haupt-UI (Tabs, Galerie, Suche)
 ├── mylinks.html      – Eigene Links mit QR-Code
 ├── admin_login.html  – Login-Formular
 ├── dashboard.html    – Statistik-Charts
@@ -210,8 +209,7 @@ base.html
 ├── folder_secret_config_editor.html
 ├── search_db_analyzer.html
 ├── cache_stats.html
-├── view_token.html
-└── Partials: messages_section.html, calendar_section.html
+└── view_token.html
 ```
 
 `base.html` enthält:
@@ -231,8 +229,6 @@ base.html
 | `audioplayer.js` | Globaler Audio-Player: Play/Pause, Timeline, Download, Minimize |
 | `gallery.js` | Bild-Galerie mit Lightbox |
 | `search.js` | Suchformular, Ergebnisse, Transcript-Highlight |
-| `messages.js` | Nachrichten-Tab (Markdown-Rendering via `marked.js`) |
-| `calendar.js` | Kalender-Tab (CRUD, Excel-Import) |
 | `general.js` | Admin-Dropdown-Repositionierung, Card-Collapse |
 | `functions.js` | `escapeHtml()`, `sanitizeHtml()` – werden früh geladen |
 | `dashboard.js` / `connections.js` / `file_access.js` | Admin-Analytics-Seiten |
@@ -355,7 +351,7 @@ Die folgenden Punkte sind Schwächen in der aktuellen Implementierung, die behob
 
 ### 6. Frontend: Alle JS-Dateien auf jeder Seite geladen
 
-**Problem:** `base.html` lädt alle JavaScript-Module (`gallery.js`, `calendar.js`, `connections.js`, `dashboard.js` usw.) auf jeder Seite, auch wenn sie nicht benötigt werden.
+**Problem:** `base.html` lädt alle JavaScript-Module (`gallery.js`, `connections.js`, `dashboard.js` usw.) auf jeder Seite, auch wenn sie nicht benötigt werden.
 
 **Empfehlung:** Code-Splitting: Seiten-spezifische Module nur über `data-page-head` nachladen (der Mechanismus existiert bereits für CSS und einige Skripte – konsequent ausbauen).
 
