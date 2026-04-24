@@ -1,7 +1,7 @@
 import os
 import threading
 from datetime import datetime, timedelta, timezone, date
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from pathlib import Path
 from typing import Optional, List, Tuple
 from urllib.request import Request, urlopen
@@ -18,6 +18,14 @@ from models import FileAccessLog, FileIndexEntry
 
 
 app_config = auth.return_app_config()
+
+try:
+    ACCESS_BURST_DEDUP_SECONDS = int(app_config.get("access_burst_dedup_seconds", 30))
+except (TypeError, ValueError):
+    ACCESS_BURST_DEDUP_SECONDS = 30
+_ACCESS_BURST_CACHE_MAX = 8192
+_access_burst_lock = threading.Lock()
+_access_burst_cache = OrderedDict()
 
 GEOLITE_DB_PATH = Path(os.environ.get("GEOLITE2_CITY_DB_PATH", "GeoLite2-City.mmdb"))
 GEOLITE_DB_URL = os.environ.get(
@@ -115,14 +123,56 @@ def get_device_type(user_agent):
 # File-access logging
 # ---------------------------------------------------------------------------
 
+def _is_burst_duplicate(db_session, rel_path, device_id, now):
+    """Return True when this visitor accessed the same file in the burst window."""
+    if ACCESS_BURST_DEDUP_SECONDS <= 0 or not device_id:
+        return False
+
+    cache_key = (device_id, rel_path or "")
+    now_ts = now.timestamp()
+    cutoff_ts = now_ts - ACCESS_BURST_DEDUP_SECONDS
+
+    with _access_burst_lock:
+        for key, ts in list(_access_burst_cache.items()):
+            if ts < cutoff_ts:
+                _access_burst_cache.pop(key, None)
+            else:
+                break
+
+        last_seen = _access_burst_cache.get(cache_key)
+        if last_seen is not None and last_seen >= cutoff_ts:
+            _access_burst_cache.move_to_end(cache_key)
+            _access_burst_cache[cache_key] = now_ts
+            return True
+
+        _access_burst_cache[cache_key] = now_ts
+        _access_burst_cache.move_to_end(cache_key)
+        if len(_access_burst_cache) > _ACCESS_BURST_CACHE_MAX:
+            _access_burst_cache.popitem(last=False)
+
+    cutoff_dt = now - timedelta(seconds=ACCESS_BURST_DEDUP_SECONDS)
+    return db_session.execute(
+        select(FileAccessLog.id)
+        .where(
+            FileAccessLog.timestamp >= cutoff_dt,
+            FileAccessLog.rel_path == rel_path,
+            FileAccessLog.device_id == device_id,
+        )
+        .limit(1)
+    ).first() is not None
+
+
 def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached, method="GET"):
     """Persist one access record to the database."""
     now = datetime.now(timezone.utc).astimezone()
 
-    city, country, lat, lon = lookup_location(ip_address)
-
     # Persist to PostgreSQL
     db_session = db.SessionFactory()
+    if _is_burst_duplicate(db_session, rel_path, device_id, now):
+        return False
+
+    city, country, lat, lon = lookup_location(ip_address)
+
     try:
         entry = FileAccessLog(
             timestamp=now,

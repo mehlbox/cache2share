@@ -676,6 +676,9 @@ def serve_file(subpath):
     req_id = request.args.get('req') or request.headers.get('X-Request-Id')
     token_device_id = token_payload.get('device_id') if token_payload else None
     device_id = token_device_id or session.get('device_id')
+    if not device_id:
+        app.logger.warning(f"Blocked media access without device_id: {subpath}")
+        return jsonify({'Unauthorized': 'Missing device id'}), 403
 
     def is_range_prefetch(header, ua):
         """

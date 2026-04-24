@@ -87,6 +87,7 @@ Set at least these values:
 - `BASE_DIR`: usually `/mnt`
 - `LIVESTREAM_URL` and `LIVESTREAM_STATUS_URL`: optional livestream integration
 - `filecache_size_limit_*`: cache size limits per media type
+- `access_burst_dedup_seconds`: seconds during which repeated accesses to the same file by the same visitor count as one analytics access; set to `0` to disable
 
 #### `folder_secret_config.json`
 
@@ -218,4 +219,3 @@ After admin login, the app exposes tools for:
 - Frontend assets live in [static](/docker/webshare/static).
 - HTML templates live in [templates](/docker/webshare/templates).
 - The current repository contains runtime data files alongside source files. For a clean deployment, treat databases, caches, and generated files as environment state.
-
