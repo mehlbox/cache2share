@@ -1,17 +1,17 @@
 from flask import session
 import re
 import os
-import sqlite3
 from datetime import datetime, timedelta
 import time
 from typing import Optional
+from sqlalchemy import select, func
 import auth
+import db
+from models import FileAccessLog
 
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
 CATEGORY_KEYWORDS = app_config['CATEGORY_KEYWORDS']
-
-log_db = sqlite3.connect("access_log.db", check_same_thread=False)
 
 _TOPLIST_CACHE_TTL = 600
 _TOPLIST_CACHE = {}
@@ -125,27 +125,20 @@ def generate_top_list(category):
         if now_ts - value["ts"] >= _TOPLIST_CACHE_TTL:
             _TOPLIST_CACHE.pop(key, None)
     
-    now = datetime.now()
-
-    # We'll compare the timestamp
+    from datetime import timezone
+    now = datetime.now(timezone.utc).astimezone()
     start_dt = now - timedelta(days=14)
-    start_str = start_dt.isoformat()
-    
-    # Filter for mimes that start with the given type
-    params_for_filter = (start_str,)
 
-    # 1. Top files by access count
-    query = f'''
-        SELECT rel_path, COUNT(*) as access_count
-        FROM file_access_log
-        WHERE timestamp >= ? AND mime LIKE 'audio/%'
-        GROUP BY rel_path
-        ORDER BY access_count DESC
-        LIMIT 1000
-    '''
-    with log_db:
-        cursor = log_db.execute(query, params_for_filter)
-        rows = cursor.fetchall()
+    db_session = db.SessionFactory()
+    FAL = FileAccessLog
+    db_rows = db_session.execute(
+        select(FAL.rel_path, func.count().label('access_count'))
+        .where(FAL.timestamp >= start_dt, FAL.mime.like('audio/%'))
+        .group_by(FAL.rel_path)
+        .order_by(func.count().desc())
+        .limit(1000)
+    ).all()
+    rows = [(r.rel_path, r.access_count) for r in db_rows]
 
     # Filter by allowed base folders
     allowed_basefolders = list(session['folders'].keys())

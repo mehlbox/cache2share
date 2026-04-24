@@ -1,5 +1,4 @@
 flask
-flask_socketio
 pillow
 qrcode
 diskcache
@@ -7,4 +6,5 @@ geoip2
 pandas
 openpyxl
 gunicorn
-eventlet
+sqlalchemy
+psycopg2-binary

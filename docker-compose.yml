@@ -1,9 +1,30 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: ${CONTAINER_NAME}-db
+    restart: always
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    networks:
+      - traefik
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   flask-app:
     image: python:3.11-slim
     container_name: ${CONTAINER_NAME}
     restart: always
     working_dir: /app
+    depends_on:
+      db:
+        condition: service_healthy
     volumes:
       - ./:/app
       - ./filecache:/app/filecache
@@ -19,6 +40,7 @@ services:
       - SECRET_KEY=${SECRET_KEY}
       - ADMIN_KEY=${ADMIN_KEY}
       - SALT=${SALT}
+      - DATABASE_URL=${DATABASE_URL}
     networks:
       - traefik
     labels:
@@ -39,14 +61,14 @@ services:
       # Internal port
       - "traefik.http.services.${CONTAINER_NAME}.loadbalancer.server.port=5000"
 
+    entrypoint: ["sh", "-c", "pip install -r requirements.txt -q && exec \"$@\"", "--"]
     command: >
-      sh -c "pip install -r requirements.txt &&
-            if [ \"$APP_ENV\" = \"development\" ]; then
+      sh -c "if [ \"$APP_ENV\" = \"development\" ]; then
               export FLASK_ENV=development FLASK_DEBUG=1 &&
               flask run --host=0.0.0.0 --port=5000 --reload;
             else
               export FLASK_ENV=production FLASK_DEBUG=0 &&
-              gunicorn -w 1 -k eventlet -b 0.0.0.0:5000 app:app;
+              gunicorn -w 4 -b 0.0.0.0:5000 app:app;
             fi"
 
 

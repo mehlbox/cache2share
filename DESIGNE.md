@@ -27,7 +27,7 @@ Die Anwendung ist ein selbst-gehostetes Flask-Medienportal für Kirchengemeinden
 - Kontrollierter Zugang über ablaufende Freigabe-Links (keine Benutzerkonten)
 - Effizientes Ausliefern großer Mediendateien (Range-Requests, Disk-Cache)
 - Volltext-Suche in Dateinamen und Whisper-Transkripten
-- Admin-Analytics ohne externe Dienste (alles SQLite-lokal)
+- Admin-Analytics ohne externe Dienste (PostgreSQL-lokal)
 
 ---
 
@@ -41,19 +41,21 @@ Traefik (Reverse Proxy, TLS-Terminierung, HTTP→HTTPS-Redirect)
    │
    ▼
 Docker Container (python:3.11-slim)
-   ├── Gunicorn (1 Worker, eventlet)
+   ├── Gunicorn (4 Worker, kein eventlet)
    │      └── Flask App (app.py)
-   │             ├── auth.py         – Zugangskontrolle
-   │             ├── analytics.py    – Statistiken / Logging
-   │             ├── search.py       – Suchendpunkt
+   │             ├── auth.py                   – Zugangskontrolle
+   │             ├── analytics.py              – Statistiken / Logging
+   │             ├── search.py                 – Suchendpunkt
    │             ├── helperfunctions.py
    │             ├── cache_analyzer.py
-   │             ├── search_db_analyzer.py
+   │             ├── fileindex_analyzer.py     – Ordner-Statistiken
+   │             ├── fileindex_browser.py      – Rohdaten-Browser (files)
+   │             ├── fileaccesslog_browser.py  – Rohdaten-Browser (Zugriffslog)
    │             └── folder_secret_config_editor.py
    │
-   ├── SQLite-Datenbanken (im Container-Verzeichnis /app)
-   │      ├── search.db        – Dateiindex + Transkripte
-   │      └── access_log.db    – Zugriffslog (anonym)
+   ├── PostgreSQL 16 (separater Container, ./pgdata als Host-Volume)
+   │      ├── files              – Dateiindex + Transkripte
+   │      └── file_access_log    – Zugriffslog (anonym)
    │
    ├── diskcache (5 separate Caches, je nach Medientyp)
    │      filecache_audio/, filecache_image/, filecache_image_full/,
@@ -65,7 +67,7 @@ Docker Container (python:3.11-slim)
 **Kommunikation zwischen Client und Server:**
 - Normale Seitenaufrufe: serverseitig gerendertes HTML (Jinja2)
 - Ordner-Navigation, Suche: JSON-API via `fetch()` (AJAX)
-- Echtzeit-Verbindungsmonitor: Flask-SocketIO (Eventlet, polling/WS)
+- Verbindungsmonitor: REST-Polling alle 10 s gegen `/api/recent_connections`
 - Datei-Streaming: HTTP Range-Requests mit `send_file()`
 
 ---
@@ -75,13 +77,18 @@ Docker Container (python:3.11-slim)
 | Datei | Zweck |
 |---|---|
 | `app.py` | Flask-App, alle Routen, Middleware, Cache-Initialisierung, CSRF/Rate-Limiting |
-| `auth.py` | Secret-Link-Validierung, Token-Erzeugung/-Prüfung, Admin-Session, `require_admin`/`require_secret` Dekoratoren |
-| `analytics.py` | Zugriffslogging (`access_log.db`), GeoIP-Auflösung, Dashboard-Datenquellen, SocketIO-Events |
-| `search.py` | Suchendpunkt mit SQL-Builder, Input-Validierung, Ordner-Filterung |
+| `auth.py` | Secret-Link-Validierung, Token-Erzeugung/-Prüfung, Admin-Session, `require_admin`/`require_secret` Dekoratoren. Secrets (`SECRET_KEY`, `ADMIN_KEY`, `SALT`) werden ausschließlich aus Umgebungsvariablen gelesen. |
+| `analytics.py` | Zugriffslogging (PostgreSQL), GeoIP-Auflösung, Dashboard-Datenquellen |
+| `search.py` | Suchendpunkt mit SQLAlchemy-Query-Builder, Input-Validierung, Ordner-Filterung. Nutzt `ILIKE` für case-insensitive Suche. |
+| `db.py` | SQLAlchemy Engine + scoped Session. Richtet beim Start automatisch pg_trgm-GIN-Indexes ein. |
+| `models.py` | SQLAlchemy ORM-Modelle (`FileIndexEntry`, `FileAccessLog`) |
 | `helperfunctions.py` | Datumserkennung aus Dateinamen, Kategorie-Erkennung per Keyword-Matching, Toplist-Cache |
-| `index_for_search.py` | Filesystem-Walker; befüllt `search.db` (Offline-Skript) |
+| `index_for_search.py` | Filesystem-Walker; befüllt die `files`-Tabelle (Offline-Skript) |
+| `migrate_to_postgres.py` | Einmalige Migration von SQLite → PostgreSQL |
 | `cache_analyzer.py` | Liest diskcache-Metadaten für die Admin-Statistikseite |
-| `search_db_analyzer.py` | Admin-Analyse des Suchindex (Ordner-Übersichten, rohe SQL-Abfragen) |
+| `fileindex_analyzer.py` | Admin-Analyse: Ordner-Übersichten, Kategorien, Dateitypen |
+| `fileindex_browser.py` | Admin-Rohdaten-Browser für die `files`-Tabelle (paginiert, filterbar) |
+| `fileaccesslog_browser.py` | Admin-Rohdaten-Browser für `file_access_log` (paginiert, filterbar) |
 | `folder_secret_config_editor.py` | CRUD-Operationen auf `folder_secret_config.json` über die Admin-UI |
 | `apply_correction.py` | Nachträgliche Korrekturen an Transkripten |
 | `audioSegmenter.py` | Teilt Audiodateien für die Transkription |
@@ -102,41 +109,51 @@ Docker Container (python:3.11-slim)
 | `/mylinks` | GET | Secret | Eigene Freigabe-Links |
 | `/dashboard` | GET | Admin | Nutzungsstatistiken |
 | `/file_access` | GET | Admin | Dateizugriffsliste |
-| `/connections` | GET | Admin | Echtzeit-Verbindungen |
+| `/connections` | GET | Admin | Verbindungsmonitor |
 | `/songs_dashboard` | GET | Admin | Toplist-Auswertung |
 | `/admin/folder_secret_config_editor` | GET/POST | Admin | Freigabe-Verwaltung |
 | `/admin/cache_stats` | GET | Admin | Cache-Statistiken |
-| `/admin/search_db_analyzer` | GET | Admin | Suchindex-Analyse |
+| `/admin/fileindex_analyzer` | GET | Admin | Ordner-Auswertung |
+| `/admin/fileindex_browser` | GET | Admin | Dateiindex-Rohdaten |
+| `/admin/fileaccesslog_browser` | GET | Admin | Zugriffslog-Rohdaten |
 | `/admin/generate_qr/<secret>` | GET | Admin | QR-Code-Generator |
-| `/api/recent_connections` | GET | Admin | Echtzeit-Verbindungen (REST-Fallback) |
+| `/api/recent_connections` | GET | Admin | Letzte Verbindungen (REST) |
 
 ---
 
 ## Datenbank-Schema
 
-### search.db — `files`
+### PostgreSQL — `files`
 
 ```sql
 CREATE TABLE files (
-    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    id               SERIAL PRIMARY KEY,
     relative_path    TEXT,          -- Pfad relativ zu basefolder
     basefolder       TEXT,          -- Name des Freigabe-Ordners
     filename         TEXT,
-    filetype         TEXT,          -- audio|video|image|liedtext|other
+    filetype         TEXT,          -- .mp3, .mp4, .jpg, .sng, …
     category         TEXT,          -- Predigt|Chor|Lied|… (keyword-extrahiert)
     titel            TEXT,
     name             TEXT,
-    performance_date TEXT,          -- ISO-Datum (aus Dateiname extrahiert)
+    performance_date DATE,          -- aus Dateiname extrahiert
     site             TEXT,
     transcript       TEXT,          -- Whisper-Volltext (Markdown)
     hitcount         INTEGER DEFAULT 0,
     UNIQUE(relative_path, filename)
 );
+
+-- GIN-Trigram-Indexes für schnelle ILIKE-Suchen (automatisch via db.py):
+CREATE INDEX idx_files_filename_trgm   ON files USING GIN (filename    gin_trgm_ops);
+CREATE INDEX idx_files_relpath_trgm    ON files USING GIN (relative_path gin_trgm_ops);
+CREATE INDEX idx_files_transcript_trgm ON files USING GIN (transcript   gin_trgm_ops);
+CREATE INDEX idx_files_basefolder      ON files (basefolder);
+CREATE INDEX idx_files_performance_date ON files (performance_date);
+CREATE INDEX idx_files_filetype        ON files (filetype);
 ```
 
-### access_log.db — `file_access_log`
+### PostgreSQL — `file_access_log`
 
-Speichert anonymisierte Zugriffe: Zeitstempel, Dateipfad, Größe, MIME-Typ, Stadt, Land, User-Agent, Cache-Status.
+Speichert anonymisierte Zugriffe: Zeitstempel (timestamptz), Dateipfad, Größe, MIME-Typ, Stadt, Land, User-Agent, Gerät-ID, Cache-Status, Koordinaten.
 
 ### Konfigurationsdateien (JSON)
 
@@ -231,12 +248,18 @@ base.html
 | `search.js` | Suchformular, Ergebnisse, Transcript-Highlight |
 | `general.js` | Admin-Dropdown-Repositionierung, Card-Collapse |
 | `functions.js` | `escapeHtml()`, `sanitizeHtml()` – werden früh geladen |
-| `dashboard.js` / `connections.js` / `file_access.js` | Admin-Analytics-Seiten |
-| `folder_secret_config_editor.js` | Freigabe-Editor |
-| `search_db_analyzer.js` | Suchindex-Analyse |
-| `sw.js` | Service Worker (PWA-Manifest vorhanden) |
+| `dashboard.js` | Admin-Statistik-Charts (nur für Admins geladen) |
+| `connections.js` | Verbindungsmonitor mit Karte, REST-Polling (nur für Admins) |
+| `file_access.js` | Dateizugriffsliste (nur für Admins) |
+| `folder_secret_config_editor.js` | Freigabe-Editor (nur für Admins) |
+| `search_db_analyzer.js` | Ordner-Auswertung (nur für Admins) |
+| `fileindex_browser.js` | Dateiindex-Rohdaten-Browser (nur für Admins) |
+| `fileaccesslog_browser.js` | Zugriffslog-Rohdaten-Browser (nur für Admins) |
+| `sw.js` | Service Worker (PWA-Manifest vorhanden, kein Offline-Caching) |
 
 **Navigationsmodell:** Links mit `data-ajax-nav` werden vom Page Router abgefangen. Bei Fehler fällt er auf `window.location.href` zurück. Seiten-spezifische Ressourcen werden über `data-page-head`-Attribute im `<head>` nachgeladen und beim Verlassen der Seite wieder entfernt.
+
+**JS-Trennung nach Rolle:** Admin-spezifische Module werden in `base.html` nur gerendert wenn `admin_enabled` gesetzt ist.
 
 ---
 
@@ -299,82 +322,45 @@ In `<main>` wird das Logo als `::before`-Pseudo-Element mit `opacity: 0.03` und 
 
 ```
 Docker Compose (docker-compose.yml)
-├── Image: python:3.11-slim
-├── Volumes:
-│    ├── ./ → /app          (App-Quellcode)
-│    └── /mnt → /mnt        (Medien, rshared bind-mount)
-├── Command:
-│    ├── Production: gunicorn -w 1 -k eventlet -b 0.0.0.0:5000
-│    └── Development: flask run --reload (eventlet deaktiviert)
+├── flask-app: python:3.11-slim
+│    ├── Volumes: ./ → /app, /mnt → /mnt (rshared)
+│    ├── Production:  gunicorn -w 4 -b 0.0.0.0:5000 app:app
+│    └── Development: flask run --host=0.0.0.0 --reload
+├── db: postgres:16-alpine
+│    └── Volume: ./pgdata → /var/lib/postgresql/data (Host-Verzeichnis)
 └── Labels: Traefik HTTP→HTTPS + TLS (Let's Encrypt)
 
 Netzwerk: externes Docker-Netzwerk "traefik"
+Umgebungsvariablen: via .env-Datei (Vorlage: .env.example)
 ```
 
-**Abhängigkeiten** werden beim Container-Start via `pip install -r requirements.txt` installiert (kein Build-Step). In Production wird `eventlet.monkey_patch()` vor allen anderen Imports ausgeführt.
+**Abhängigkeiten** werden beim Container-Start via `pip install -r requirements.txt` installiert (kein separater Build-Step). Kein `eventlet`.
 
 ---
 
 ## Verbesserungsvorschläge
 
-Die folgenden Punkte sind Schwächen in der aktuellen Implementierung, die behoben werden sollten.
+Die folgenden Punkte sind bekannte Einschränkungen oder offene Entscheidungen.
 
-### 1. Sicherheit: Secrets in der Konfigurationsdatei
+### 1. Rate-Limiting nicht worker-übergreifend
 
-**Problem:** `SECRET_KEY`, `ADMIN_KEY` und `SALT` stehen als Klartext in `app_config.json`, die im Container-Verzeichnis liegt und versioniert werden kann.
+**Status:** Bekannte Einschränkung, akzeptiert.
 
-**Empfehlung:** Werte in Umgebungsvariablen oder Docker Secrets auslagern. `app_config.json` sollte Platzhalter enthalten und nie im Git-Repository landen (`.gitignore`-Eintrag ergänzen).
+`_rate_limit_buckets` ist eine In-Memory-Struktur. Mit 4 Gunicorn-Workern zählt jeder Worker separat – bei gleichmäßiger Last entspricht der effektive Grenzwert dem 4-fachen des konfigurierten Wertes.
 
-### 2. Datenbank: Shared SQLite-Verbindungen
+**Empfehlung:** Für striktes Rate-Limiting Redis als Backend verwenden (z. B. `flask-limiter` mit Redis-Storage).
 
-**Problem:** `access_log.db` und `search.db` werden als einfache module-level `sqlite3.connect()`-Objekte angelegt (`check_same_thread=False`). Unter Last (mehrere Gunicorn-Worker oder gleichzeitige Eventlet-Coroutinen) drohen Write-Konflikte und `database is locked`-Fehler.
+### 2. Kein eigener Build-Step im Container
 
-**Empfehlung:** WAL-Mode aktivieren (`PRAGMA journal_mode=WAL`) oder Connection-Pooling per `threading.local()` / SQLAlchemy verwenden.
+**Status:** Akzeptiert (wenige Abhängigkeiten, kurze Installationszeit).
 
-### 3. Performance: Einzelner Gunicorn-Worker
+`pip install -r requirements.txt` läuft bei jedem Container-Start. Bei einer deutlichen Zunahme der Abhängigkeiten wäre ein eigenes `Dockerfile` mit vorkompiliertem Image sinnvoll.
 
-**Problem:** Die `docker-compose.yml` startet Gunicorn mit `-w 1`. Alle Anfragen laufen sequenziell durch einen Worker (nur Eventlet-Concurrency).
+### 3. Dark Mode / PWA
 
-**Empfehlung:** Anzahl Worker konfigurierbar machen (z. B. `${GUNICORN_WORKERS:-2}`). Bei SharedMemory-Strukturen wie `_rate_limit_buckets` müsste dann auf Redis-basiertes Rate-Limiting umgestellt werden.
+**Status:** Bewusste Entscheidung – bleibt vorerst so.
 
-### 4. Kein eigener Build-Step im Container
+`theme.css` enthält eine auskommentierte alternative Farbpalette. `sw.js` ist vorhanden, aber ohne Offline-Caching.
 
 **Problem:** `pip install -r requirements.txt` läuft bei jedem Container-Start neu. Das verlängert den Start erheblich und erfordert Internet-Zugang beim Starten.
 
-**Empfehlung:** Ein eigenes `Dockerfile` erstellen, das Abhängigkeiten beim Image-Build installiert. Das Docker-Image sollte versioniert und in einer Registry gespeichert werden.
-
-### 5. Rate-Limiting ist nicht persistent
-
-**Problem:** `_rate_limit_buckets` ist eine In-Memory-Datenstruktur. Sie wird bei jedem Neustart zurückgesetzt und funktioniert nicht über mehrere Worker hinweg.
-
-**Empfehlung:** Für produktiven Einsatz Redis als Rate-Limit-Backend verwenden (z. B. `flask-limiter` mit Redis-Storage).
-
-### 6. Frontend: Alle JS-Dateien auf jeder Seite geladen
-
-**Problem:** `base.html` lädt alle JavaScript-Module (`gallery.js`, `connections.js`, `dashboard.js` usw.) auf jeder Seite, auch wenn sie nicht benötigt werden.
-
-**Empfehlung:** Code-Splitting: Seiten-spezifische Module nur über `data-page-head` nachladen (der Mechanismus existiert bereits für CSS und einige Skripte – konsequent ausbauen).
-
-### 7. Kein Dark Mode
-
-**Problem:** `theme.css` enthält eine auskommentierte alternative Farbpalette, aber kein `@media (prefers-color-scheme: dark)`.
-
-**Empfehlung:** CSS Custom Properties sind bereits vollständig genutzt – ein Dark-Mode-Stylesheet wäre mit minimalem Aufwand realisierbar.
-
-### 8. Manifest / PWA unvollständig
-
-**Problem:** `manifest.json` und `sw.js` sind vorhanden, aber der Service Worker hat keinen Caching-Eintrag für Offline-Betrieb. Das PWA-Feature ist damit nur deklarativ, ohne Funktion.
-
-**Empfehlung:** Service Worker mit Precache-Strategie für die Shell (HTML/CSS/JS) ergänzen oder `sw.js` entfernen, wenn kein Offline-Betrieb geplant ist.
-
-### 9. Fehlendes `.env.example`
-
-**Problem:** Die Anwendung erwartet Umgebungsvariablen (`CONTAINER_NAME`, `HOST_RULE`, `APP_ENV`), aber es gibt keine dokumentierte `.env`-Vorlage im Repo-Root.
-
-**Empfehlung:** `.env.example` aus den `example_config_files/` befüllen und in der README referenzieren.
-
-### 10. Transkript-Suche ohne FTS5
-
-**Problem:** Die Volltext-Suche läuft über `LIKE '%word%'`-Bedingungen auf dem `transcript`-Feld. Bei großen Transkript-Datenmengen ist das sehr langsam.
-
-**Empfehlung:** SQLite FTS5-Extension verwenden (`CREATE VIRTUAL TABLE files_fts USING fts5(...)`). Das würde Suchen um mehrere Größenordnungen beschleunigen.

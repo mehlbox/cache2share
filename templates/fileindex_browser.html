@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+
+{% block title %}Dateiindex Browser{% endblock %}
+{% block page_id %}fileindex_browser{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Dateiindex – Rohdaten</h2>
+    <span class="text-muted" id="fib-total-label"></span>
+  </div>
+
+  <div class="d-flex align-items-center gap-3 mb-3">
+    <div>
+      <label class="form-label mb-0 me-1 small">Zeilen pro Seite</label>
+      <select id="fib-per-page" class="form-select form-select-sm d-inline-block w-auto">
+        <option value="50">50</option>
+        <option value="100" selected>100</option>
+        <option value="250">250</option>
+        <option value="500">500</option>
+      </select>
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" id="fib-reset-filters">Filter zurücksetzen</button>
+  </div>
+
+  <div class="table-responsive" style="overflow: auto; max-height: calc(100vh - 260px); -webkit-overflow-scrolling: touch;">
+    <table class="table table-sm table-striped table-bordered align-middle" id="fib-table" style="min-width: max-content;">
+      <thead class="table-dark" style="position: sticky; top: 0; z-index: 2;">
+        <tr id="fib-header-row">
+          {% for key, label in columns %}
+          <th class="text-nowrap">{{ label }}</th>
+          {% endfor %}
+        </tr>
+        <tr id="fib-filter-row">
+          {% for key, label in columns %}
+          <th>
+            <input
+              type="text"
+              class="form-control form-control-sm fib-filter-input"
+              data-col="{{ key }}"
+              placeholder="{{ label }}"
+              autocomplete="off"
+              style="min-width: 80px;"
+            >
+          </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody id="fib-tbody">
+        <tr><td colspan="{{ columns|length }}" class="text-center text-muted py-4">Wird geladen…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  <nav aria-label="Seitennavigation">
+    <div class="d-flex align-items-center gap-3 flex-wrap">
+      <ul class="pagination pagination-sm mb-0" id="fib-pagination"></ul>
+      <span class="text-muted small" id="fib-page-info"></span>
+    </div>
+  </nav>
+</div>
+
+<script type="application/json" id="fib-config">
+  {{ {
+    'data_url': url_for('fileindex_browser_data'),
+    'columns': columns
+  } | tojson }}
+</script>
+{% endblock %}
+
+{% block scripts %}{% endblock %}

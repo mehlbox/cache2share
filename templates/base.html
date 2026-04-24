@@ -55,7 +55,9 @@
                 <li><a class="dropdown-item" href="{{ url_for('connections') }}" data-ajax-nav>Verbindungen</a></li>
                 <li><a class="dropdown-item" href="{{ url_for('file_access') }}" data-ajax-nav>Dateizugriffe</a></li>
                 <li><a class="dropdown-item" href="{{ url_for('songs_dashboard') }}" data-ajax-nav>Wiederholungen</a></li>
-                <li><a class="dropdown-item" href="{{ url_for('search_db_analyzer') }}" data-ajax-nav>Ordner auswerten</a></li>
+                <li><a class="dropdown-item" href="{{ url_for('fileindex_analyzer') }}" data-ajax-nav>Ordner auswerten</a></li>
+                <li><a class="dropdown-item" href="{{ url_for('fileindex_browser') }}" data-ajax-nav>Dateiindex (Roh)</a></li>
+                <li><a class="dropdown-item" href="{{ url_for('fileaccesslog_browser') }}" data-ajax-nav>Dateizugriffe (Roh)</a></li>
                 <li><a class="dropdown-item" href="{{ url_for('cache_stats') }}" data-ajax-nav>Filecache Statistiken</a></li>
               </ul>
             </div>
@@ -138,11 +140,15 @@
     <script src="{{ url_for('static', filename='app.js') }}"></script>
     <script src="{{ url_for('static', filename='gallery.js') }}"></script>
     <script src="{{ url_for('static', filename='search.js') }}"></script>
+    {% if admin_enabled %}
     <script src="{{ url_for('static', filename='file_access.js') }}"></script>
     <script src="{{ url_for('static', filename='connections.js') }}"></script>
     <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
     <script src="{{ url_for('static', filename='folder_secret_config_editor.js') }}"></script>
     <script src="{{ url_for('static', filename='search_db_analyzer.js') }}"></script>
+    <script src="{{ url_for('static', filename='fileindex_browser.js') }}"></script>
+    <script src="{{ url_for('static', filename='fileaccesslog_browser.js') }}"></script>
+    {% endif %}
     <script src="{{ url_for('static', filename='page_router.js') }}"></script>
   </body>
 </html>

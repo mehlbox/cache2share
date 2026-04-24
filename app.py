@@ -1,14 +1,9 @@
 import os
-import sqlite3
 import secrets
 import time
 import traceback
 
-# Use eventlet only in production; keep dev on threading to avoid monkey_patch issues with reloader
 FLASK_ENV = os.environ.get('FLASK_ENV', 'production')
-if FLASK_ENV == 'production':
-    import eventlet
-    eventlet.monkey_patch()
 
 from flask import Flask, render_template, send_file, url_for, jsonify, request, session, send_from_directory, make_response, abort, redirect
 from PIL import Image, ImageOps, ExifTags, ImageFilter
@@ -18,7 +13,6 @@ import mimetypes
 from datetime import datetime, date, timedelta
 import diskcache
 import threading
-from flask_socketio import SocketIO, emit, disconnect
 import geoip2.database
 from functools import lru_cache
 from urllib.parse import urlparse, unquote
@@ -36,7 +30,10 @@ import analytics as a
 import folder_secret_config_editor as fsce
 import cache_analyzer as ca
 import helperfunctions as hf
-import search_db_analyzer as sdb
+import fileindex_analyzer as fia
+import fileindex_browser as fib
+import fileaccesslog_browser as falb
+import db
 import fnmatch
 import textwrap
 from collections import OrderedDict, defaultdict, deque
@@ -72,7 +69,7 @@ _rate_limit_buckets = defaultdict(deque)
 _rate_limit_rules = {
     'searchcommand': (60, 20),
     'folder_secret_config_action': (60, 20),
-    'search_db_query': (60, 20),
+    'fileindex_analyzer_query': (60, 20),
     'remove_secret': (60, 20),
     'remove_token': (60, 20),
 }
@@ -154,6 +151,11 @@ if FLASK_ENV == 'production':
     app.config['SESSION_COOKIE_SECURE'] = True
 
 
+@app.teardown_appcontext
+def remove_db_session(exception=None):
+    db.SessionFactory.remove()
+
+
 @app.before_request
 def security_guard():
     # Keep a CSRF token in every session so templates/JS can use it.
@@ -223,16 +225,10 @@ app.add_url_rule('/songs_dashboard', view_func=auth.require_admin(a.songs_dashbo
 @app.route('/api/recent_connections', methods=['GET'])
 @auth.require_admin
 def api_recent_connections():
-    """REST endpoint for recent audio connections (last 10 minutes).
-
-    Returns the same payload shape as the socket.io ``recent_connections``
-    event so the client can use it as a fallback when the WebSocket/polling
-    transport is unavailable.
-    """
     rows = a.return_file_access()
     connections = [
         {
-            'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
+            'timestamp': row[0].strftime('%d.%m.%Y %H:%M:%S'),
             'full_path': row[1],
             'filesize': row[2],
             'filesize_human': human_readable_size(row[2]),
@@ -240,6 +236,10 @@ def api_recent_connections():
             'location': row[4],
             'user_agent': row[5],
             'cached': row[7],
+            'city': row[8],
+            'country': row[9],
+            'lat': row[10],
+            'lon': row[11],
         }
         for row in rows
     ]
@@ -269,9 +269,15 @@ def generate_qr_code(secret):
     img_base64 = base64.b64encode(buffer.getvalue()).decode('ascii')
     return jsonify({'qr_code': img_base64})
 
-app.add_url_rule('/admin/search_db_analyzer', view_func=auth.require_admin(sdb.search_db_analyzer))
-app.add_url_rule('/admin/search_db_analyzer/query', view_func=auth.require_admin(sdb.search_db_query), methods=['POST'])
-app.add_url_rule('/admin/search_db_analyzer/folders', view_func=auth.require_admin(sdb.search_db_folders))
+app.add_url_rule('/admin/fileindex_analyzer', view_func=auth.require_admin(fia.fileindex_analyzer))
+app.add_url_rule('/admin/fileindex_analyzer/query', view_func=auth.require_admin(fia.fileindex_analyzer_query), methods=['POST'])
+app.add_url_rule('/admin/fileindex_analyzer/folders', view_func=auth.require_admin(fia.fileindex_analyzer_folders))
+
+app.add_url_rule('/admin/fileindex_browser', view_func=auth.require_admin(fib.fileindex_browser))
+app.add_url_rule('/admin/fileindex_browser/data', view_func=auth.require_admin(fib.fileindex_browser_data))
+
+app.add_url_rule('/admin/fileaccesslog_browser', view_func=auth.require_admin(falb.fileaccesslog_browser))
+app.add_url_rule('/admin/fileaccesslog_browser/data', view_func=auth.require_admin(falb.fileaccesslog_browser_data))
 
 @app.route('/admin/cache_stats')
 @auth.require_admin
@@ -329,25 +335,6 @@ host_rule = os.getenv("HOST_RULE", "")
 pattern = r"Host\(`([^`]+)`\)"
 allowed_domains = re.findall(pattern, host_rule)
 
-# Build full origins: the browser Origin header always includes the scheme, so
-# bare domain names like ['example.com'] would never match 'https://example.com'.
-# Produce both https and http variants so polling transport works behind Traefik.
-if allowed_domains:
-    cors_origins = [f"https://{d}" for d in allowed_domains] + [f"http://{d}" for d in allowed_domains]
-else:
-    cors_origins = '*'
-
-socketio = SocketIO(
-    app,
-    async_mode='eventlet' if FLASK_ENV == 'production' else 'threading',
-    cors_allowed_origins=cors_origins
-)
-background_thread_running = False
-
-# Global variables to track the number of connected clients and the background thread
-clients_connected = 0
-background_thread = None
-thread_lock = threading.Lock()
 
 @lru_cache(maxsize=10)
 def get_cached_image(size):
@@ -1335,106 +1322,6 @@ def create_dltoken(subpath):
     return url
 
 
-def query_recent_connections():
-    global clients_connected, background_thread_running
-    last_connections = None
-    try:
-        while clients_connected > 0:
-            try:
-                rows = a.return_file_access()
-                connections = [
-                    {
-                        'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
-                        'full_path': row[1],
-                        'filesize': row[2],
-                        'filesize_human': human_readable_size(row[2]),
-                        'mime_typ': row[3],
-                        'location': row[4],
-                        'user_agent': row[5],
-                        'cached': row[7]
-                    }
-                    for row in rows
-                ]
-
-                if connections != last_connections:
-                    socketio.emit('recent_connections', connections)
-                    last_connections = connections.copy()
-            except Exception:
-                traceback.print_exc()
-
-            socketio.sleep(1)
-    finally:
-        background_thread_running = False
-
-
-@socketio.on('connect')
-def handle_connect(auth=None):
-    global clients_connected, background_thread_running
-    if not session.get('admin', False):
-        return False
-
-    clients_connected += 1
-    print("Client connected. Total clients:", clients_connected)
-    with thread_lock:
-        if not background_thread_running:
-            background_thread_running = True
-            socketio.start_background_task(query_recent_connections)
-            print("Started background query task.")
-
-@socketio.on('disconnect')
-def handle_disconnect():
-    global clients_connected
-    if clients_connected > 0:
-        clients_connected -= 1
-    print("Client disconnected. Total clients:", clients_connected)
-
-@socketio.on('request_initial_data')
-def handle_request_initial_data():
-    if not session.get('admin', False):
-        disconnect()
-        return
-
-    rows = a.return_file_access()
-    connections = [
-        {
-            'timestamp': datetime.fromisoformat(row[0]).strftime('%d.%m.%Y %H:%M:%S'),
-            'full_path': row[1],
-            'filesize' : row[2],
-            'filesize_human': human_readable_size(row[2]),
-            'mime_typ' : row[3],
-            'location': row[4],
-            'user_agent': row[5],
-            'cached':  row[7]
-        }
-        for row in rows
-    ]
-    emit('recent_connections', connections)
-
-@socketio.on('request_map_data')
-def handle_request_map_data():
-    """Send initial map data from in-memory log to avoid hitting the DB."""
-    if not session.get('admin', False):
-        disconnect()
-        return
-
-    rows = a.return_file_access()
-    connections = []
-    for row in rows:
-        # lat/lon are appended at indexes 10/11 in analytics.log_file_access
-        lat = row[10] if len(row) > 10 else None
-        lon = row[11] if len(row) > 11 else None
-        city = row[8] if len(row) > 8 else None
-        country = row[9] if len(row) > 9 else None
-        if lat and lon:
-            connections.append({
-                'timestamp': row[0],
-                'city': city,
-                'country': country,
-                'lat': lat,
-                'lon': lon
-            })
-    emit('map_initial_data', {'connections': connections})
-
 # Catch-all route to serve the single-page application template.
 @app.route('/', defaults={'path': ''})
 @app.route('/<path:path>')
@@ -1463,4 +1350,4 @@ def index(path):
                            )
 
 if __name__ == '__main__':
-    socketio.run(app, debug=True, host='0.0.0.0')
+    app.run(debug=True, host='0.0.0.0')

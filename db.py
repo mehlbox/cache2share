@@ -1,0 +1,47 @@
+import os
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import scoped_session, sessionmaker
+from sqlalchemy.pool import NullPool
+
+
+def _build_engine():
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        raise RuntimeError(
+            "DATABASE_URL environment variable is not set. "
+            "Example: postgresql://user:password@host:5432/dbname"
+        )
+    app_env = os.environ.get("APP_ENV", "production")
+    if app_env == "production":
+        # NullPool prevents greenlet/eventlet conflicts with psycopg2 in production
+        return create_engine(url, poolclass=NullPool, pool_pre_ping=True)
+    return create_engine(url, pool_size=5, max_overflow=10, pool_pre_ping=True)
+
+
+def _setup_search_indexes(engine) -> None:
+    """Create pg_trgm extension and GIN indexes for fast LIKE/ILIKE searches.
+    All statements use IF NOT EXISTS – safe to call on every startup."""
+    ddl = [
+        "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+        "CREATE INDEX IF NOT EXISTS idx_files_filename_trgm    ON files USING GIN (filename    gin_trgm_ops)",
+        "CREATE INDEX IF NOT EXISTS idx_files_relpath_trgm     ON files USING GIN (relative_path gin_trgm_ops)",
+        "CREATE INDEX IF NOT EXISTS idx_files_transcript_trgm  ON files USING GIN (transcript  gin_trgm_ops)",
+        "CREATE INDEX IF NOT EXISTS idx_files_basefolder        ON files (basefolder)",
+        "CREATE INDEX IF NOT EXISTS idx_files_performance_date  ON files (performance_date)",
+        "CREATE INDEX IF NOT EXISTS idx_files_filetype          ON files (filetype)",
+    ]
+    with engine.connect() as conn:
+        for stmt in ddl:
+            conn.execute(text(stmt))
+        conn.commit()
+
+
+engine = _build_engine()
+SessionFactory = scoped_session(sessionmaker(bind=engine))
+
+try:
+    _setup_search_indexes(engine)
+except Exception:
+    # Non-fatal: indexes may already exist or the extension may be unavailable.
+    pass

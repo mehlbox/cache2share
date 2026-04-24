@@ -259,6 +259,6 @@
   }
 
   if (window.PageRegistry && typeof window.PageRegistry.register === 'function') {
-    window.PageRegistry.register('search_db_analyzer', { init: initSearchDbAnalyzer });
+    window.PageRegistry.register('fileindex_analyzer', { init: initSearchDbAnalyzer });
   }
 })();

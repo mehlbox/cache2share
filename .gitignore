@@ -21,3 +21,5 @@
 
 /GeoLite2-City.mmdb
 /GeoLite2-City.mmdb.tmp
+
+/pgdata

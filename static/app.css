@@ -96,6 +96,8 @@ main > * {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .wrapper > #page-content > main,
