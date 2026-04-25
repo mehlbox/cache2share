@@ -25,8 +25,7 @@ ALL_GROUP_KEYS = set(FILETYPE_GROUPS.keys())
 MAX_QUERY_LENGTH = 200
 MAX_CATEGORY_LENGTH = 80
 MAX_WORDS = 8
-MAX_SCAN_RESULTS = 500
-MAX_SCAN_RESULTS_WITH_TRANSCRIPT = 200
+MAX_DISPLAY_RESULTS = 20
 
 
 def _escape_like(value: str) -> str:
@@ -145,18 +144,11 @@ def searchcommand():
 
     where_clause = and_(*conditions) if conditions else None
 
-    scan_limit = MAX_SCAN_RESULTS_WITH_TRANSCRIPT if include_transcript else MAX_SCAN_RESULTS
-    # Fetch one extra row to detect "more results exist" without a separate COUNT query.
     main_stmt = select(FIE)
     if where_clause is not None:
         main_stmt = main_stmt.where(where_clause)
-    main_stmt = main_stmt.limit(scan_limit + 1)
     raw_results = db_session.execute(main_stmt).scalars().all()
-
-    has_more = len(raw_results) > scan_limit
-    if has_more:
-        raw_results = raw_results[:scan_limit]
-    total_results = len(raw_results) if not has_more else f"{scan_limit}+"
+    total_results = len(raw_results)
 
     results = []
     for entry in raw_results:
@@ -203,6 +195,6 @@ def searchcommand():
     random.shuffle(results)
     key = "transcript_hits" if include_transcript else "hitcount"
     results.sort(key=lambda x: x.get(key, 0), reverse=True)
-    results = results[:20]
+    results = results[:MAX_DISPLAY_RESULTS]
 
     return jsonify(results=results, total=total_results)
