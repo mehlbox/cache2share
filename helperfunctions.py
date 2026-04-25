@@ -21,9 +21,9 @@ _TOPLIST_CACHE = {}
 # Precompiled regex to find date-like patterns: either dotted X.Y.Z or ISO dashed YYYY-MM-DD
 _DATE_REGEX = re.compile(
     r"("  # start group
-    r"\d{4}-\d{1,2}-\d{1,2}"          # ISO: YYYY-M-D or YYYY-MM-DD
-    r"|"                              # or
-    r"\d{1,4}\.\d{1,2}\.\d{1,4}"      # dotted: X.Y.Z, where each is 1–4 digits (year may be 1–4)
+    r"(?<!\d)\d{4}-\d{1,2}-\d{1,2}(?!\d)"  # ISO: YYYY-M-D or YYYY-MM-DD (not part of longer number)
+    r"|"                                    # or
+    r"(?<!\d)\d{1,4}\.\d{1,2}\.\d{1,4}(?!\d)"  # dotted: X.Y.Z, not part of longer number
     r")"
 )
 
@@ -52,7 +52,7 @@ def extract_date_from_string(text: str) -> Optional[str]:
     # 1) ISO dashed format takes priority
     if '-' in date_str:
         dt = _try_parse(date_str, '%Y-%m-%d')
-        return dt.strftime('%Y-%m-%d') if dt else None
+        return f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d}" if dt else None
 
     # 2) Dotted formats
     parts = date_str.split('.')
@@ -72,7 +72,7 @@ def extract_date_from_string(text: str) -> Optional[str]:
     for fmt in candidates:
         dt = _try_parse(date_str, fmt)
         if dt:
-            return dt.strftime('%Y-%m-%d')
+            return f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d}"
 
     # no valid parse
     return None
