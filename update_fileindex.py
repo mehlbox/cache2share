@@ -1,3 +1,7 @@
+"""
+This file needs to be run periodically (e.g. via cron) to update the file index in the database.
+To manually trigger an update, run `docker compose exec flask-app python update_fileindex.py` from the project root.
+"""
 import os
 import json
 from datetime import date
@@ -158,6 +162,20 @@ def updatefileindex():
             raw_folderpath = folder.get("folderpath")
             norm_folderpath = os.path.normpath(raw_folderpath)
 
+            if not os.path.isdir(norm_folderpath):
+                log(f"WARNING: Folder path does not exist or is not a directory: '{norm_folderpath}' — skipping '{foldername}'")
+                continue
+
+            try:
+                top_level_entries = list(os.scandir(norm_folderpath))
+            except PermissionError:
+                log(f"WARNING: Permission denied reading '{norm_folderpath}' — skipping '{foldername}'")
+                continue
+
+            if not top_level_entries:
+                log(f"WARNING: Folder appears empty (possibly not mounted): '{norm_folderpath}' — skipping '{foldername}'")
+                continue
+
             if LOG_STRUCTURE_DEPTH > 0:
                 log_structure(norm_folderpath, max_depth=LOG_STRUCTURE_DEPTH, show_files=False)
 
@@ -279,6 +297,13 @@ def updatefileindex():
                 log(f"  transcripts: {transcripts_read} read, {transcript_errors} errors")
             log("updating database...")
             scan_duration = format_duration(elapsed)
+
+            # Safety guard: if no files were scanned, refuse to delete any DB entries.
+            # This prevents wiping the index when a folder is unmounted or inaccessible.
+            if scanned_count == 0:
+                log(f"WARNING: No files found in '{foldername}' — skipping deletion to protect existing index entries.")
+                db_session.commit()
+                continue
 
             # Remove DB entries for files under this basefolder that no longer exist on disk.
             pattern = foldername + "/%"
