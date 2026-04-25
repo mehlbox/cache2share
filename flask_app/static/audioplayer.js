@@ -219,6 +219,13 @@ class SimpleAudioPlayer {
   toggleCollapse() {
     const collapsed = !this.container.classList.contains('collapsed');
     this._setCollapsed(collapsed);
+    // Pop animation when expanding
+    if (!collapsed && this.container) {
+      this.container.classList.remove('pop');
+      void this.container.offsetWidth;
+      this.container.classList.add('pop');
+      this.container.addEventListener('animationend', () => this.container.classList.remove('pop'), { once: true });
+    }
     this._saveState();
   }
 

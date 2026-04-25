@@ -1,94 +1,267 @@
 {# templates/mylinks.html #}
 {% extends 'base.html' %}
 
-{# page title #}
 {% block title %}Meine Links{% endblock %}
 {% block page_id %}mylinks{% endblock %}
 
-{# page‐specific content #}
-{% block content %}
- 
-<!-- Main Container -->
-<div class="container">
-  <h2>Übersicht deiner Links</h2>
-  <div class="row">
-    {% if valid_secrets %}
-      {% for secret in valid_secrets %}
-        <div class="col-md-4 mb-4">
-          <div class="card h-100 shadow-sm">
-            <img src="data:image/png;base64,{{ secret_qr_codes[secret] }}"
-                 class="card-img-top qr-code p-3"
-                 alt="QR Code for secret">
-            <div class="card-body">
-              <h5 class="card-title">Secret Link:</h5>
-              <p class="card-text">
-                <small class="text-muted">Gültig bis: {{ secret_valid_to[secret] }}</small>
-              </p>
-              <button class="btn btn-secondary btn-sm" onclick="window.open('{{ secret_url[secret] }}', '_self')">Link öffnen</button>
-              <button class="btn btn-secondary btn-sm" onclick="toClipboard('{{ secret_url[secret] }}')">Link kopieren</button>
-              <br>
-              <form method="post" action="{{ url_for('remove_secret') }}" class="mt-3">
-                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
-                <input type="hidden" name="secret" value="{{ secret }}">
-                <button type="submit" class="btn btn-danger btn-sm">Link entfernen</button>
-              </form>
-              {% if secret_folders[secret] %}
-                <h5 class="mt-3">Ordner:</h5>
-                  <div class="list-group">
-                  {% for folder in secret_folders[secret] %}
-                    <a class="btn btn-outline-secondary" style="margin: 5px;" href="/path/{{ folder.foldername }}">{{ folder.foldername }}</a>
-                  {% endfor %}
-                  </div>
-              {% else %}
-                <p class="text-muted">Keine Ordner für dieses Secret hinterlegt.</p>
-              {% endif %}
-            </div>
-          </div>
-        </div>
-      {% endfor %}
-    {% endif %}
+{% block head_extra %}
+<style data-page-head>
+  .mylinks-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 1.5rem;
+  }
+  .mylinks-header h2 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--brand-navy);
+  }
+  .mylinks-header .bi {
+    font-size: 1.3rem;
+    color: var(--brand-sky);
+  }
 
-    {% if valid_tokens %}
-      {% for token in valid_tokens %}
-        <div class="col-md-4 mb-4">
-          <div class="card h-100 shadow-sm">
-            <img src="data:image/png;base64,{{ token_qr_codes[token] }}"
-                 class="card-img-top qr-code p-3"
-                 alt="QR Code for token">
-            <div class="card-body">
-              <h5 class="card-title">Token-Link:</h5>
-              <p class="card-text">
-                <small class="text-muted">Gültig bis: {{ token_valid_to[token] }}</small>
-              </p>
-              <button class="btn btn-secondary btn-sm" onclick="window.open('{{ token_url[token] }}', '_self')">Link öffnen</button>
-              <button class="btn btn-secondary btn-sm" onclick="toClipboard('{{ token_url[token] }}')">Link kopieren</button>
-              <br>
-              <form method="post" action="{{ url_for('remove_token') }}" class="mt-3">
-                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
-                <input type="hidden" name="token" value="{{ token }}">
-                <button type="submit" class="btn btn-danger btn-sm">Link entfernen</button>
-              </form>
-              {% if token_folders[token] %}
-                <h5 class="mt-3">Ordner:</h5>
-                  <div class="list-group">
-                  {% for folder in token_folders[token] %}
-                    <a class="btn btn-outline-secondary" style="margin: 5px;" href="/path/{{ folder.foldername }}">{{ folder.foldername }}</a>
-                  {% endfor %}
-                  </div>
-              {% else %}
-                <p class="text-muted">Keine Ordner für diesen Token hinterlegt.</p>
-              {% endif %}
-            </div>
-          </div>
-        </div>
-      {% endfor %}
-    {% endif %}
+  .link-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 1rem;
+  }
+
+  .link-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    box-shadow: var(--card-shadow);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: box-shadow var(--transition), border-color var(--transition);
+  }
+  .link-card:hover {
+    box-shadow: var(--card-shadow-hover);
+    border-color: rgba(59,130,246,0.3);
+  }
+
+  .link-card-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--border-color);
+  }
+  .link-card-header .badge-type {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(59,130,246,0.1);
+    color: var(--brand-sky);
+    border: 1px solid rgba(59,130,246,0.25);
+  }
+  .link-card-header .badge-type.token {
+    background: rgba(34,211,238,0.1);
+    color: #0891b2;
+    border-color: rgba(34,211,238,0.3);
+  }
+  .link-card-header .validity {
+    margin-left: auto;
+    font-size: 0.75rem;
+    color: var(--muted-text);
+    font-weight: 500;
+  }
+
+  .link-card-qr {
+    display: flex;
+    justify-content: center;
+    padding: 20px 16px 12px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--border-color);
+  }
+  .link-card-qr img {
+    width: 200px;
+    height: 200px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+  }
+
+  .link-card-folders {
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: flex-start;
+    gap: 6px;
+    flex: 1;
+  }
+  .link-card-folders .folder-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.8);
+    border: 1px solid var(--border-color);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--brand-navy);
+    text-decoration: none;
+    transition: background var(--transition), border-color var(--transition);
+  }
+  .link-card-folders .folder-pill:hover {
+    background: #eef4ff;
+    border-color: rgba(59,130,246,0.4);
+    color: var(--brand-sky);
+  }
+  .link-card-folders .folder-pill .bi {
+    font-size: 0.75rem;
+    opacity: 0.7;
+  }
+  .link-card-no-folders {
+    padding: 10px 16px;
+    font-size: 0.82rem;
+    color: var(--muted-text);
+    flex: 1;
+  }
+
+  .link-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px 14px;
+    flex-wrap: wrap;
+  }
+  .link-card-actions .btn {
+    font-size: 0.78rem;
+    padding: 5px 12px;
+    border-radius: 8px;
+  }
+  .link-card-actions .btn-remove {
+    margin-left: auto;
+    border-color: #ef4444;
+    color: #dc2626;
+  }
+  .link-card-actions .btn-remove:hover {
+    background: #fef2f2;
+  }
+
+  .mylinks-empty {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 60px 20px;
+    text-align: center;
+    color: var(--muted-text);
+  }
+  .mylinks-empty .bi {
+    font-size: 2.5rem;
+    opacity: 0.35;
+  }
+  .mylinks-empty p {
+    margin: 0;
+    font-size: 0.95rem;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<main>
+  <div class="mylinks-header">
+    <i class="bi bi-link-45deg"></i>
+    <h2>Übersicht deiner Links</h2>
+  </div>
+
+  <div class="link-cards">
+
+    {% for secret in valid_secrets %}
+    <div class="link-card">
+      <div class="link-card-header">
+        <span class="badge-type">Secret</span>
+        <span class="validity"><i class="bi bi-clock me-1"></i>bis {{ secret_valid_to[secret] }}</span>
+      </div>
+      <div class="link-card-qr">
+        <img src="data:image/png;base64,{{ secret_qr_codes[secret] }}" alt="QR Code">
+      </div>
+      {% if secret_folders[secret] %}
+      <div class="link-card-folders">
+        {% for folder in secret_folders[secret] %}
+        <a class="folder-pill" href="/path/{{ folder.foldername }}">
+          <i class="bi bi-folder2"></i>{{ folder.foldername }}
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="link-card-no-folders">Keine Ordner hinterlegt.</div>
+      {% endif %}
+      <div class="link-card-actions">
+        <button class="btn btn-sm" onclick="window.open('{{ secret_url[secret] }}', '_self')">
+          <i class="bi bi-box-arrow-in-right me-1"></i>Öffnen
+        </button>
+        <button class="btn btn-sm" onclick="toClipboard('{{ secret_url[secret] }}')">
+          <i class="bi bi-clipboard me-1"></i>Kopieren
+        </button>
+        <form method="post" action="{{ url_for('remove_secret') }}" class="ms-auto">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="secret" value="{{ secret }}">
+          <button type="submit" class="btn btn-sm btn-remove">
+            <i class="bi bi-trash me-1"></i>Entfernen
+          </button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+
+    {% for token in valid_tokens %}
+    <div class="link-card">
+      <div class="link-card-header">
+        <span class="badge-type token">Token</span>
+        <span class="validity"><i class="bi bi-clock me-1"></i>bis {{ token_valid_to[token] }}</span>
+      </div>
+      <div class="link-card-qr">
+        <img src="data:image/png;base64,{{ token_qr_codes[token] }}" alt="QR Code">
+      </div>
+      {% if token_folders[token] %}
+      <div class="link-card-folders">
+        {% for folder in token_folders[token] %}
+        <a class="folder-pill" href="/path/{{ folder.foldername }}">
+          <i class="bi bi-folder2"></i>{{ folder.foldername }}
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="link-card-no-folders">Keine Ordner hinterlegt.</div>
+      {% endif %}
+      <div class="link-card-actions">
+        <button class="btn btn-sm" onclick="window.open('{{ token_url[token] }}', '_self')">
+          <i class="bi bi-box-arrow-in-right me-1"></i>Öffnen
+        </button>
+        <button class="btn btn-sm" onclick="toClipboard('{{ token_url[token] }}')">
+          <i class="bi bi-clipboard me-1"></i>Kopieren
+        </button>
+        <form method="post" action="{{ url_for('remove_token') }}" class="ms-auto">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="token" value="{{ token }}">
+          <button type="submit" class="btn btn-sm btn-remove">
+            <i class="bi bi-trash me-1"></i>Entfernen
+          </button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
 
     {% if not valid_secrets and not valid_tokens %}
-      <div class="alert alert-warning" role="alert">
-        Du hast aktuell keine gültigen Links.
-      </div>
+    <div class="mylinks-empty">
+      <i class="bi bi-link-45deg"></i>
+      <p>Du hast aktuell keine gültigen Links.</p>
+    </div>
     {% endif %}
+
   </div>
-</div>
+</main>
 {% endblock %}

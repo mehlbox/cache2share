@@ -57,240 +57,261 @@
         const key = rec.secret;
         const isEdit = editing.has(key);
         const expired = (formatISO(rec.validity) && new Date(formatISO(rec.validity)) < new Date());
-        const cls = isEdit ? 'unlocked' : 'locked';
+        const collapseId = `collapse-${CSS.escape(key)}`;
+        const folderNames = rec.folders.map(f => f.foldername).join(', ') || '(keine Ordner)';
 
-        // outer card
+        // ── outer card ──────────────────────────────────────────────
         const wrapper = document.createElement('div');
-        wrapper.className = 'card mb-3';
+        wrapper.className = 'config-card';
         wrapper.dataset.secret = key;
 
-        // Card header for collapse toggle
-        const cardHeader = document.createElement('div');
-        cardHeader.className = 'card-header';
-        cardHeader.style.cursor = 'pointer';
-        const collapseId = `collapse-${key}`;
-        cardHeader.setAttribute('data-bs-toggle', 'collapse');
-        cardHeader.setAttribute('data-bs-target', `#${collapseId}`);
-        cardHeader.setAttribute('aria-expanded', 'false');
-        cardHeader.setAttribute('aria-controls', collapseId);
-        
-        const headerTitle = document.createElement('div');
-        headerTitle.className = 'd-flex justify-content-between align-items-center';
-        const folderNames = rec.folders.map(f => f.foldername).join(', ');
-        const titleStrong = document.createElement('strong');
-        titleStrong.textContent = `Ordner: ${folderNames}`;
-        if (expired) {
-          const expiredMarker = document.createElement('span');
-          expiredMarker.className = 'text-danger fw-bold';
-          expiredMarker.textContent = ' ! abgelaufen !';
-          titleStrong.appendChild(document.createTextNode(' '));
-          titleStrong.appendChild(expiredMarker);
-        }
+        // ── header ─────────────────────────────────────────────────
+        const header = document.createElement('div');
+        header.className = 'config-card-header';
+        header.setAttribute('data-bs-toggle', 'collapse');
+        header.setAttribute('data-bs-target', `#${collapseId}`);
+        header.setAttribute('aria-expanded', 'false');
+        header.setAttribute('aria-controls', collapseId);
+
+        const icon = document.createElement('i');
+        icon.className = 'bi bi-folder2 folder-icon';
+        header.appendChild(icon);
+
+        const titleEl = document.createElement('span');
+        titleEl.className = 'header-title';
+        titleEl.textContent = folderNames;
+        header.appendChild(titleEl);
+
+        const badge = document.createElement('span');
+        badge.className = `badge-validity ${expired ? 'expired' : 'valid'}`;
+        badge.textContent = expired ? '! abgelaufen' : formatISO(rec.validity) ? rec.validity : '–';
+        header.appendChild(badge);
+
         const chevron = document.createElement('i');
-        chevron.className = 'bi bi-chevron-down';
-        headerTitle.appendChild(titleStrong);
-        headerTitle.appendChild(chevron);
-        cardHeader.appendChild(headerTitle);
-        wrapper.appendChild(cardHeader);
+        chevron.className = 'bi bi-chevron-down chevron';
+        header.appendChild(chevron);
 
-        // Collapsible body
+        // toggle chevron via BS collapse events
+        wrapper.appendChild(header);
+
+        // ── collapsible body ────────────────────────────────────────
         const collapseDiv = document.createElement('div');
-        collapseDiv.className = 'collapse';
+        collapseDiv.className = isEdit ? 'collapse show' : 'collapse';
         collapseDiv.id = collapseId;
-        
+
+        // sync chevron direction
+        collapseDiv.addEventListener('show.bs.collapse', () => header.setAttribute('aria-expanded', 'true'));
+        collapseDiv.addEventListener('hide.bs.collapse', () => header.setAttribute('aria-expanded', 'false'));
+
         const body = document.createElement('div');
-        body.className = `card-body ${cls}`;
+        body.className = 'config-card-body';
 
-        // Create row for two-column layout (only if not editing)
+        // ── View mode ──────────────────────────────────────────────
         if (!isEdit) {
-          const topRow = document.createElement('div');
-          topRow.className = 'row mb-3';
-          
-          // Left column for secret and validity
-          const leftCol = document.createElement('div');
-          leftCol.className = 'col-md-8';
-          
-          // secret input
-          const secDiv = document.createElement('div');
-          secDiv.className = 'mb-2';
-          secDiv.innerHTML = `Secret: `;
-          const secInput = document.createElement('input');
-          secInput.className = 'form-control';
-          secInput.type = 'text';
-          secInput.value = rec.secret;
-          secInput.readOnly = true;
-          secInput.dataset.field = 'secret';
-          secDiv.appendChild(secInput);
-          leftCol.appendChild(secDiv);
+          const grid = document.createElement('div');
+          grid.className = 'config-info-grid';
 
-          // validity input
-          const valDiv = document.createElement('div');
-          valDiv.className = 'mb-2';
-          valDiv.innerHTML = `Gültig bis: `;
-          const valInput = document.createElement('input');
-          valInput.className = 'form-control';
-          valInput.type = 'date';
-          valInput.value = formatISO(rec.validity);
-          valInput.readOnly = true;
-          valInput.dataset.field = 'validity';
-          valDiv.appendChild(valInput);
-          leftCol.appendChild(valDiv);
-          
-          topRow.appendChild(leftCol);
-          
-          // Right column for QR code
-          const rightCol = document.createElement('div');
-          rightCol.className = 'col-md-4 text-center';
-          
+          // left: secret + validity
+          const left = document.createElement('div');
+
+          const secLabel = document.createElement('div');
+          secLabel.className = 'config-label';
+          secLabel.textContent = 'Secret';
+          const secVal = document.createElement('div');
+          secVal.className = 'config-value';
+          secVal.textContent = rec.secret;
+          left.appendChild(secLabel);
+          left.appendChild(secVal);
+
+          const valLabel = document.createElement('div');
+          valLabel.className = 'config-label';
+          valLabel.textContent = 'Gültig bis';
+          const valVal = document.createElement('div');
+          valVal.className = 'config-value';
+          valVal.textContent = rec.validity || '–';
+          left.appendChild(valLabel);
+          left.appendChild(valVal);
+
+          grid.appendChild(left);
+
+          // right: QR code
+          const qrWrap = document.createElement('div');
+          qrWrap.className = 'qr-wrap';
           const qrImg = document.createElement('img');
-          qrImg.className = 'qr-code';
-          qrImg.style.maxWidth = '200px';
-          qrImg.style.width = '100%';
-          qrImg.style.border = '1px solid #ddd';
-          qrImg.style.padding = '10px';
-          qrImg.style.borderRadius = '5px';
           qrImg.alt = 'QR Code';
           generateQRCode(key, qrImg);
-          rightCol.appendChild(qrImg);
-          
-          topRow.appendChild(rightCol);
-          body.appendChild(topRow);
+          qrWrap.appendChild(qrImg);
+          grid.appendChild(qrWrap);
+
+          body.appendChild(grid);
+
         } else {
-          // When editing, show fields vertically without QR code
-          // secret input
+          // ── Edit mode ────────────────────────────────────────────
           const secDiv = document.createElement('div');
-          secDiv.className = 'mb-2';
-          secDiv.innerHTML = `Secret: `;
+          secDiv.className = 'mb-3';
+          const secLabel = document.createElement('label');
+          secLabel.className = 'config-label';
+          secLabel.textContent = 'Secret';
           const secInput = document.createElement('input');
-          secInput.className = 'form-control';
+          secInput.className = 'form-control form-control-sm';
           secInput.type = 'text';
           secInput.value = rec.secret;
-          secInput.readOnly = false;
           secInput.dataset.field = 'secret';
+          secDiv.appendChild(secLabel);
           secDiv.appendChild(secInput);
           body.appendChild(secDiv);
 
-          // validity input
           const valDiv = document.createElement('div');
-          valDiv.className = 'mb-2';
-          valDiv.innerHTML = `Gültig bis: `;
+          valDiv.className = 'mb-3';
+          const valLabel = document.createElement('label');
+          valLabel.className = 'config-label';
+          valLabel.textContent = 'Gültig bis';
           const valInput = document.createElement('input');
-          valInput.className = 'form-control';
+          valInput.className = 'form-control form-control-sm';
           valInput.type = 'date';
           valInput.value = formatISO(rec.validity);
-          valInput.readOnly = false;
           valInput.dataset.field = 'validity';
+          valDiv.appendChild(valLabel);
           valDiv.appendChild(valInput);
           body.appendChild(valDiv);
         }
 
-        // folders
-        const folderHeader = document.createElement('h6');
-        folderHeader.textContent = 'Ordner';
-        body.appendChild(folderHeader);
+        // ── Folders ────────────────────────────────────────────────
+        const folderTitle = document.createElement('div');
+        folderTitle.className = 'config-section-title';
+        folderTitle.textContent = 'Ordner';
+        body.appendChild(folderTitle);
 
         rec.folders.forEach((f, i) => {
-          const fwrap = document.createElement('div');
-          fwrap.style = 'border:1px solid #ccc; padding:10px; margin-bottom:10px; border-radius:5px;';
+          const row = document.createElement('div');
+          row.className = isEdit ? 'config-folder-row edit-mode' : 'config-folder-row';
 
-          // name
-          fwrap.appendChild(document.createTextNode("Ordnername: "));
-          const nameGroup = document.createElement('div');
-          nameGroup.className = 'input-group mb-2';
-          const nameInput = document.createElement('input');
-          nameInput.className = 'form-control';
-          nameInput.type = 'text';
-          nameInput.value = f.foldername;
-          nameInput.readOnly = !isEdit;
-          nameInput.dataset.field = `foldername-${i}`;
-          nameGroup.appendChild(nameInput);
+          if (!isEdit) {
+            // name
+            const nameCol = document.createElement('div');
+            const nl = document.createElement('div');
+            nl.className = 'config-folder-label';
+            nl.textContent = 'Ordnername';
+            const nv = document.createElement('div');
+            nv.className = 'config-folder-val';
+            nv.textContent = f.foldername;
+            nameCol.appendChild(nl);
+            nameCol.appendChild(nv);
+            row.appendChild(nameCol);
 
-          if (isEdit) {
+            // path
+            const pathCol = document.createElement('div');
+            const pl = document.createElement('div');
+            pl.className = 'config-folder-label';
+            pl.textContent = 'Ordnerpfad';
+            const pv = document.createElement('div');
+            pv.className = 'config-folder-val';
+            pv.textContent = f.folderpath;
+            pathCol.appendChild(pl);
+            pathCol.appendChild(pv);
+            row.appendChild(pathCol);
+
+          } else {
+            // editable name
+            const nameInput = document.createElement('input');
+            nameInput.className = 'form-control form-control-sm';
+            nameInput.placeholder = 'Ordnername';
+            nameInput.value = f.foldername;
+            nameInput.dataset.field = `foldername-${i}`;
+            row.appendChild(nameInput);
+
+            // editable path
+            const pathInput = document.createElement('input');
+            pathInput.className = 'form-control form-control-sm';
+            pathInput.placeholder = 'Ordnerpfad';
+            pathInput.value = f.folderpath;
+            pathInput.dataset.field = `folderpath-${i}`;
+            row.appendChild(pathInput);
+
+            // remove button
             const remBtn = document.createElement('button');
-            remBtn.className = 'btn btn-outline-danger';
+            remBtn.className = 'btn btn-sm btn-danger';
             remBtn.type = 'button';
-            remBtn.textContent = 'entfernen';
+            remBtn.innerHTML = '<i class="bi bi-trash3"></i>';
+            remBtn.title = 'Ordner entfernen';
             remBtn.addEventListener('click', () => removeFolder(key, i));
-            nameGroup.appendChild(remBtn);
+            row.appendChild(remBtn);
           }
-          fwrap.appendChild(nameGroup);
 
-          // path
-          fwrap.appendChild(document.createTextNode("Ordnerpfad: "));
-          const pathInput = document.createElement('input');
-          pathInput.className = 'form-control mb-2';
-          pathInput.type = 'text';
-          pathInput.value = f.folderpath;
-          pathInput.readOnly = !isEdit;
-          pathInput.dataset.field = `folderpath-${i}`;
-          fwrap.appendChild(pathInput);
-
-          body.appendChild(fwrap);
+          body.appendChild(row);
         });
 
         if (isEdit) {
-          const addFld = document.createElement('button');
-          addFld.className = 'btn btn-sm btn-primary mb-2';
-          addFld.type = 'button';
-          addFld.textContent = 'Ordner hinzufügen';
-          addFld.addEventListener('click', () => addFolder(key));
-          body.appendChild(addFld);
+          const addFolderBtn = document.createElement('button');
+          addFolderBtn.className = 'btn btn-sm mt-1 mb-2';
+          addFolderBtn.type = 'button';
+          addFolderBtn.innerHTML = '<i class="bi bi-plus-lg me-1"></i>Ordner hinzufügen';
+          addFolderBtn.addEventListener('click', () => addFolder(key));
+          body.appendChild(addFolderBtn);
         }
 
-        // actions row
+        // ── Actions ────────────────────────────────────────────────
         const actions = document.createElement('div');
+        actions.className = 'config-actions';
 
         if (!isEdit) {
-          const openButton = document.createElement('button');
-          openButton.className = 'btn btn-secondary btn-sm me-2';
-          openButton.onclick = () => window.open(`/?secret=${encodeURIComponent(rec.secret)}`, '_self');
-          openButton.textContent = 'Link öffnen';
-          actions.appendChild(openButton);
-        }
+          const openBtn = document.createElement('button');
+          openBtn.className = 'btn btn-sm';
+          openBtn.innerHTML = '<i class="bi bi-box-arrow-up-right me-1"></i>Öffnen';
+          openBtn.onclick = () => window.open(`/?secret=${encodeURIComponent(rec.secret)}`, '_self');
+          actions.appendChild(openBtn);
 
-        if (!isEdit) {
-          const openButton = document.createElement('button');
-          openButton.className = 'btn btn-secondary btn-sm me-2';
-            openButton.onclick = () => toClipboard(`${window.location.origin}/?secret=${encodeURIComponent(rec.secret)}`);
-          openButton.textContent = 'Link kopieren';
-          actions.appendChild(openButton);
-        }
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'btn btn-sm';
+          copyBtn.innerHTML = '<i class="bi bi-clipboard me-1"></i>Kopieren';
+          copyBtn.onclick = () => toClipboard(`${window.location.origin}/?secret=${encodeURIComponent(rec.secret)}`);
+          actions.appendChild(copyBtn);
 
-        const delBtn = document.createElement('button');
-        delBtn.className = 'btn btn-danger btn-sm me-2 delete-btn';
-        delBtn.type = 'button';
-        delBtn.textContent = 'löschen';
-        delBtn.dataset.secret = key;
-        actions.appendChild(delBtn);
+          const editBtn = document.createElement('button');
+          editBtn.className = 'btn btn-sm';
+          editBtn.innerHTML = '<i class="bi bi-pencil me-1"></i>Bearbeiten';
+          editBtn.type = 'button';
+          editBtn.addEventListener('click', (e) => { e.stopPropagation(); editing.add(key); render(); });
+          actions.appendChild(editBtn);
+        }
 
         const cloneBtn = document.createElement('button');
-        cloneBtn.className = 'btn btn-secondary btn-sm me-2';
+        cloneBtn.className = 'btn btn-sm';
+        cloneBtn.innerHTML = '<i class="bi bi-copy me-1"></i>Klonen';
         cloneBtn.type = 'button';
-        cloneBtn.textContent = 'clonen';
         cloneBtn.addEventListener('click', () => cloneRec(key));
         actions.appendChild(cloneBtn);
 
         if (isEdit || expired) {
           const renewBtn = document.createElement('button');
-          renewBtn.className = 'btn btn-info btn-sm me-2';
+          renewBtn.className = 'btn btn-sm';
+          renewBtn.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i>Erneuern';
           renewBtn.type = 'button';
-          renewBtn.textContent = 'erneuern';
           renewBtn.addEventListener('click', () => renewRec(key));
           actions.appendChild(renewBtn);
         }
 
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn btn-sm btn-danger delete-btn';
+        delBtn.innerHTML = '<i class="bi bi-trash3 me-1"></i>Löschen';
+        delBtn.type = 'button';
+        delBtn.dataset.secret = key;
+        actions.appendChild(delBtn);
+
         if (isEdit) {
           const saveBtn = document.createElement('button');
-          saveBtn.className = 'btn btn-success btn-sm me-2';
+          saveBtn.className = 'btn btn-sm';
+          saveBtn.innerHTML = '<i class="bi bi-check-lg me-1"></i>Speichern';
           saveBtn.type = 'button';
-          saveBtn.textContent = 'speichern';
+          saveBtn.style.borderColor = '#059669';
+          saveBtn.style.color = '#059669';
           saveBtn.addEventListener('click', () => saveRec(key));
           actions.appendChild(saveBtn);
-          
+
           const cancelBtn = document.createElement('button');
-          cancelBtn.className = 'btn btn-secondary btn-sm';
+          cancelBtn.className = 'btn btn-sm';
+          cancelBtn.innerHTML = '<i class="bi bi-x-lg me-1"></i>Abbrechen';
           cancelBtn.type = 'button';
-          cancelBtn.textContent = 'abbrechen';
           cancelBtn.addEventListener('click', () => cancelEdit(key));
           actions.appendChild(cancelBtn);
         }
@@ -299,8 +320,8 @@
         collapseDiv.appendChild(body);
         wrapper.appendChild(collapseDiv);
         cont.appendChild(wrapper);
-      });
-    }
+      }); // end forEach
+    } // end render()
 
     // generate a unique secret
     function generateSecret(existing) {

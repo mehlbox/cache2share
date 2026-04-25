@@ -183,9 +183,12 @@ function handleThumbnailLoad(imgEl) {
 }
 
 function paintFile() {
-  // Highlight the currently playing file
-  if (currentTrackPath) {
-    const currentMusicFile = currentMusicFiles.find(file => file.path === currentTrackPath);
+  // Highlight the currently playing file.
+  // After a page reload currentTrackPath may be empty, so fall back to the
+  // URL the audio player already restored from sessionStorage.
+  const trackPath = currentTrackPath || (typeof player !== 'undefined' && player.currentRelUrl) || '';
+  if (trackPath) {
+    const currentMusicFile = currentMusicFiles.find(file => file.path === trackPath);
     if (currentMusicFile) {
       const currentMusicFileElement = findPlayFileByUrl(currentMusicFile.path);
       if (currentMusicFileElement) {
@@ -254,7 +257,7 @@ function renderContent(data) {
     let share_link = '';
     // Render directories normally
     if (data.directories.length > 0) {
-      const areAllShort = data.directories.every(dir => dir.name.length <= 10) && data.files.length === 0;
+      const areAllShort = data.directories.every(dir => dir.name.length <= 12);
       if (areAllShort && data.breadcrumbs.length !== 1) {
         contentHTML += '<div class="directories-grid">';
         data.directories.forEach(dir => {
@@ -592,10 +595,26 @@ document.querySelectorAll('.play-file').forEach(link => {
     }
 
     if (fileType === 'music') {
-      // If this is the same track already loaded, ignore to avoid extra GETs and unselects.
+      // If this is the same track already loaded, just show the player —
+      // restart from the beginning if ended, otherwise resume if paused.
       if (player.currentRelUrl === relUrl) {
         if (typeof player.showPlayer === 'function') {
           player.showPlayer();
+        }
+        if (player.audio.ended || (player.audio.duration > 0 && player.audio.currentTime >= player.audio.duration - 0.25)) {
+          player.audio.currentTime = 0;
+          player.audio.play().catch(() => player._updatePlayState());
+        } else if (player.audio.paused) {
+          player.audio.play().catch(() => player._updatePlayState());
+        } else {
+          // Already playing — briefly pop the player to draw attention.
+          const c = player.container;
+          if (c) {
+            c.classList.remove('pop');
+            void c.offsetWidth; // reflow to restart animation
+            c.classList.add('pop');
+            c.addEventListener('animationend', () => c.classList.remove('pop'), { once: true });
+          }
         }
         return;
       }
@@ -619,7 +638,8 @@ document.querySelectorAll('.play-file').forEach(link => {
       this.closest('.file-item').classList.add('currently-playing');
 
       const reqId = crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2));
-      player.loadTrack(relUrl, reqId);
+      const isCollapsed = player.container && player.container.classList.contains('collapsed');
+      player.loadTrack(relUrl, reqId, { expandPlayer: !isCollapsed });
 
       // Delay preloading to avoid blocking playback.
       setTimeout(preload_audio, 1000);

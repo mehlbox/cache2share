@@ -68,19 +68,19 @@
         <!-- Toggle für Suchoptionen -->
         <div class="d-flex align-items-center mb-2">
           <h2 class="h5 mb-0">Suchoptionen</h2>
-          <button class="btn btn-sm btn-link p-0" 
+          <button class="btn btn-sm search-options-toggle ms-2" 
                   type="button" 
                   data-bs-toggle="collapse" 
                   data-bs-target="#searchOptions" 
                   aria-expanded="false" 
                   aria-controls="searchOptions"
                   aria-label="Toggle Suchoptionen">
-            <i class="bi bi-plus-lg"></i>
+            <i class="bi bi-plus-lg toggle-icon"></i>
           </button>
         </div>
 
         <!-- Suchoptionen einklappbar -->
-        <div id="searchOptions" class="collapse border rounded p-3 mb-3">
+        <div id="searchOptions" class="collapse search-options-box mb-3">
 
           <!-- In Ordner suchen -->
           <div class="mb-3">
@@ -249,5 +249,19 @@
         navigator.serviceWorker.register('{{ url_for("static", filename="sw.js") }}');
       });
     }
+  </script>
+  <script>
+    (function () {
+      const el = document.getElementById('searchOptions');
+      if (!el) return;
+      el.addEventListener('show.bs.collapse', () => {
+        const icon = document.querySelector('.search-options-toggle .toggle-icon');
+        if (icon) { icon.classList.remove('bi-plus-lg'); icon.classList.add('bi-dash-lg'); }
+      });
+      el.addEventListener('hide.bs.collapse', () => {
+        const icon = document.querySelector('.search-options-toggle .toggle-icon');
+        if (icon) { icon.classList.remove('bi-dash-lg'); icon.classList.add('bi-plus-lg'); }
+      });
+    })();
   </script>
 {% endblock %}

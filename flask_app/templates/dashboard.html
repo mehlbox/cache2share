@@ -14,13 +14,72 @@
       width: 100%;
       height: 420px;
       min-height: 320px;
-      border-radius: 8px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      border-radius: 10px;
     }
     #dashboard-map-modal {
       width: 100%;
       height: 100%;
       min-height: 480px;
+    }
+    .dash-stat-card {
+      background: #fff;
+      border: 1px solid var(--border-color);
+      border-left: 4px solid var(--border-color);
+      border-radius: var(--radius-md);
+      box-shadow: var(--card-shadow);
+      padding: 18px 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: box-shadow var(--transition), transform var(--transition);
+    }
+    .dash-stat-card:hover {
+      box-shadow: var(--card-shadow-hover);
+      transform: translateY(-2px);
+    }
+    .dash-stat-card.accent-sky  { border-left-color: var(--brand-sky); }
+    .dash-stat-card.accent-teal { border-left-color: #14b8a6; }
+    .dash-stat-card.accent-amber{ border-left-color: #f59e0b; }
+    .dash-stat-card.accent-slate{ border-left-color: #64748b; }
+    .dash-stat-card .stat-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted-text);
+    }
+    .dash-stat-card .stat-value {
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--brand-ink);
+      line-height: 1.1;
+    }
+    .dash-stat-card.accent-sky  .stat-value { color: var(--brand-sky); }
+    .dash-stat-card.accent-teal .stat-value { color: #0f9181; }
+    .dash-stat-card.accent-amber .stat-value { color: #b45309; }
+    .dash-stat-card.accent-slate .stat-value { color: #475569; }
+    .dash-card {
+      background: #fff;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      box-shadow: var(--card-shadow);
+    }
+    .dash-card-header {
+      padding: 14px 18px 0;
+      font-weight: 700;
+      font-size: 0.82rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted-text);
+    }
+    .dash-card-body {
+      padding: 12px 18px 18px;
+    }
+    .dash-card-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--brand-ink);
+      margin-bottom: 12px;
     }
   </style>
 {% endblock %}
@@ -30,176 +89,110 @@
 
     <!-- Main Container -->
     <div class="container">
-      <h2>Auswertung-Downloads</h2>
-      <!-- Dropdown Controls -->
-      <div class="mb-4 d-flex flex-wrap gap-2">
-        <!-- Timeframe Dropdown -->
-        <div class="dropdown">
-          <button class="btn btn-secondary dropdown-toggle" 
-                  type="button" id="timeframeDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-            {% if session['timeframe'] == 'last24hours' %}
-              Last 24 Hours
-            {% elif session['timeframe'] == '7days' %}
-              Last 7 Days
-            {% elif session['timeframe'] == '14days' %}
-              Last 14 Days
-            {% elif session['timeframe'] == '30days' %}
-              Last 30 Days
-            {% elif session['timeframe'] == '365days' %}
-              Last 365 Days
-            {% else %}
-              Select Timeframe
-            {% endif %}
-          </button>
-          <ul class="dropdown-menu" aria-labelledby="timeframeDropdown">
-            <li>
-              <a class="dropdown-item {% if session['timeframe'] == 'last24hours' %}active{% endif %}" 
-                href="{{ url_for('dashboard', timeframe='last24hours') }}">
-                Last 24 Hours
-              </a>
-            </li>
-            <li>
-              <a class="dropdown-item {% if session['timeframe'] == '7days' %}active{% endif %}" 
-                href="{{ url_for('dashboard', timeframe='7days') }}">
-                Last 7 Days
-              </a>
-            </li>
-            <li>
-              <a class="dropdown-item {% if session['timeframe'] == '14days' %}active{% endif %}" 
-                href="{{ url_for('dashboard', timeframe='14days') }}">
-                Last 14 Days
-              </a>
-            </li>
-            <li>
-              <a class="dropdown-item {% if session['timeframe'] == '30days' %}active{% endif %}" 
-                href="{{ url_for('dashboard', timeframe='30days') }}">
-                Last 30 Days
-              </a>
-            </li>
-            <li>
-              <a class="dropdown-item {% if session['timeframe'] == '365days' %}active{% endif %}" 
-                href="{{ url_for('dashboard', timeframe='365days') }}">
-                Last 365 Days
-              </a>
-            </li>
-          </ul>
-        </div>
+      <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+        <h2 class="mb-0" style="font-weight:800;">Auswertung Downloads</h2>
+        <!-- Dropdown Controls -->
+        <div class="d-flex flex-wrap gap-2">
+          <!-- Timeframe Dropdown -->
+          <div class="dropdown">
+            <button class="btn btn-outline-secondary btn-sm dropdown-toggle"
+                    type="button" id="timeframeDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+              <i class="bi bi-clock me-1"></i>
+              {% if session['timeframe'] == 'last24hours' %}Letzte 24 Std.
+              {% elif session['timeframe'] == '7days' %}Letzte 7 Tage
+              {% elif session['timeframe'] == '14days' %}Letzte 14 Tage
+              {% elif session['timeframe'] == '30days' %}Letzte 30 Tage
+              {% elif session['timeframe'] == '365days' %}Letzte 365 Tage
+              {% else %}Zeitraum wählen{% endif %}
+            </button>
+            <ul class="dropdown-menu" aria-labelledby="timeframeDropdown">
+              <li><a class="dropdown-item {% if session['timeframe'] == 'last24hours' %}active{% endif %}" href="{{ url_for('dashboard', timeframe='last24hours') }}">Letzte 24 Std.</a></li>
+              <li><a class="dropdown-item {% if session['timeframe'] == '7days' %}active{% endif %}" href="{{ url_for('dashboard', timeframe='7days') }}">Letzte 7 Tage</a></li>
+              <li><a class="dropdown-item {% if session['timeframe'] == '14days' %}active{% endif %}" href="{{ url_for('dashboard', timeframe='14days') }}">Letzte 14 Tage</a></li>
+              <li><a class="dropdown-item {% if session['timeframe'] == '30days' %}active{% endif %}" href="{{ url_for('dashboard', timeframe='30days') }}">Letzte 30 Tage</a></li>
+              <li><a class="dropdown-item {% if session['timeframe'] == '365days' %}active{% endif %}" href="{{ url_for('dashboard', timeframe='365days') }}">Letzte 365 Tage</a></li>
+            </ul>
+          </div>
 
-        <!-- Filetype Dropdown -->
-        <div class="dropdown">
-          <button class="btn btn-secondary dropdown-toggle" 
-                  type="button" id="filetypeDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-            {% if session['filetype'] == 'audio' %}
-              Audio
-            {% elif session['filetype'] == 'video' %}
-              Video
-            {% elif session['filetype'] == 'photo' %}
-              Photo
-            {% elif session['filetype'] == 'other' %}
-              Other
-            {% else %}
-              Select File Type
-            {% endif %}
-          </button>
-          <ul class="dropdown-menu" aria-labelledby="filetypeDropdown">
-            <li>
-              <a class="dropdown-item {% if session['filetype'] == 'audio' %}active{% endif %}" 
-                href="{{ url_for('dashboard', filetype='audio') }}">
-                Audio
-              </a>
-            </li>
-            <li>
-              <a class="dropdown-item {% if session['filetype'] == 'video' %}active{% endif %}" 
-                href="{{ url_for('dashboard', filetype='video') }}">
-                Video
-              </a>
-            </li>
-            <li>
-              <a class="dropdown-item {% if session['filetype'] == 'photo' %}active{% endif %}" 
-                href="{{ url_for('dashboard', filetype='photo') }}">
-                Photo
-              </a>
-            </li>
-            <li>
-              <a class="dropdown-item {% if session['filetype'] == 'other' %}active{% endif %}" 
-                href="{{ url_for('dashboard', filetype='other') }}">
-                Other
-              </a>
-            </li>
-          </ul>
+          <!-- Filetype Dropdown -->
+          <div class="dropdown">
+            <button class="btn btn-outline-secondary btn-sm dropdown-toggle"
+                    type="button" id="filetypeDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+              <i class="bi bi-funnel me-1"></i>
+              {% if session['filetype'] == 'audio' %}Audio
+              {% elif session['filetype'] == 'video' %}Video
+              {% elif session['filetype'] == 'photo' %}Foto
+              {% elif session['filetype'] == 'other' %}Sonstige
+              {% else %}Dateityp{% endif %}
+            </button>
+            <ul class="dropdown-menu" aria-labelledby="filetypeDropdown">
+              <li><a class="dropdown-item {% if session['filetype'] == 'audio' %}active{% endif %}" href="{{ url_for('dashboard', filetype='audio') }}">Audio</a></li>
+              <li><a class="dropdown-item {% if session['filetype'] == 'video' %}active{% endif %}" href="{{ url_for('dashboard', filetype='video') }}">Video</a></li>
+              <li><a class="dropdown-item {% if session['filetype'] == 'photo' %}active{% endif %}" href="{{ url_for('dashboard', filetype='photo') }}">Foto</a></li>
+              <li><a class="dropdown-item {% if session['filetype'] == 'other' %}active{% endif %}" href="{{ url_for('dashboard', filetype='other') }}">Sonstige</a></li>
+            </ul>
+          </div>
         </div>
       </div>
 
-      <!-- Summary Cards -->
-      <div class="row mb-4">
-        <div class="col-md-3 mb-3">
-          <div class="card bg-info text-white">
-            <div class="card-body">
-              <h5 class="card-title">Alle Downloads</h5>
-              <p class="card-text display-6">{{ total_accesses }}</p>
-            </div>
+      <!-- Summary Stat Cards -->
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+          <div class="dash-stat-card accent-sky">
+            <div class="stat-label">Downloads gesamt</div>
+            <div class="stat-value">{{ total_accesses }}</div>
           </div>
         </div>
-        <div class="col-md-3 mb-3">
-          <div class="card bg-success text-white">
-            <div class="card-body">
-              <h5 class="card-title">unterschiedliche Dateien</h5>
-              <p class="card-text display-6">{{ unique_files }}</p>
-            </div>
+        <div class="col-6 col-lg-3">
+          <div class="dash-stat-card accent-teal">
+            <div class="stat-label">Verschiedene Dateien</div>
+            <div class="stat-value">{{ unique_files }}</div>
           </div>
         </div>
-        <div class="col-md-3 mb-3">
-          <div class="card bg-warning text-white">
-            <div class="card-body">
-              <h5 class="card-title">unterschiedliche Nutzer</h5>
-              <p class="card-text display-6">{{ unique_user }}</p>
-            </div>
+        <div class="col-6 col-lg-3">
+          <div class="dash-stat-card accent-amber">
+            <div class="stat-label">Verschiedene Nutzer</div>
+            <div class="stat-value">{{ unique_user }}</div>
           </div>
         </div>
-        <div class="col-md-3 mb-3">
-          <div class="card bg-secondary text-white">
-            <div class="card-body">
-              <h5 class="card-title">beschleunigte Downloads</h5>
-              <p class="card-text display-6">{{ cached_percentage }} %</p>
-            </div>
+        <div class="col-6 col-lg-3">
+          <div class="dash-stat-card accent-slate">
+            <div class="stat-label">Cache-beschleunigt</div>
+            <div class="stat-value">{{ cached_percentage }}<span style="font-size:1.1rem;font-weight:600;"> %</span></div>
           </div>
         </div>
       </div>
 
       <!-- Charts Section -->
-      <div class="row mb-4">
-        <!-- Access Trend Chart -->
-        <div class="col-md-6 mb-3">
-          <div class="card">
-            <div class="card-body">
-              <h5 class="card-title">Anzahl Geräte</h5>
+      <div class="row g-3 mb-4">
+        <div class="col-md-6">
+          <div class="dash-card">
+            <div class="dash-card-header">Endgeräte</div>
+            <div class="dash-card-body">
               <canvas id="distinctDeviceChart"></canvas>
             </div>
           </div>
         </div>
-        <!-- Timeframe Breakdown Chart -->
-        <div class="col-md-6 mb-3">
-          <div class="card">
-            <div class="card-body">
-              <h5 class="card-title">Anzahl Downloads</h5>
+        <div class="col-md-6">
+          <div class="dash-card">
+            <div class="dash-card-header">Downloads im Zeitverlauf</div>
+            <div class="dash-card-body">
               <canvas id="downloadTimeframeChart"></canvas>
             </div>
           </div>
         </div>
-        <!-- User Agent Distribution Chart -->
-        <div class="col-md-6 mb-3">
-          <div class="card">
-            <div class="card-body">
-              <h5 class="card-title">Endgeräte der Nutzer</h5>
+        <div class="col-md-6">
+          <div class="dash-card">
+            <div class="dash-card-header">Gerätetypen</div>
+            <div class="dash-card-body">
               <canvas id="userAgentChart"></canvas>
             </div>
           </div>
         </div>
-        <!-- Folder Distribution Chart -->
-        <div class="col-md-6 mb-3">
-          <div class="card">
-            <div class="card-body">
-              <h5 class="card-title">Verteilung auf Ordner</h5>
+        <div class="col-md-6">
+          <div class="dash-card">
+            <div class="dash-card-header">Verteilung auf Ordner</div>
+            <div class="dash-card-body">
               <canvas id="folderChart"></canvas>
             </div>
           </div>
@@ -207,43 +200,41 @@
       </div>
 
       <!-- Map + Location Distribution -->
-      <div class="row mb-4">
-        <div class="col-lg-7 mb-3">
-          <div class="card h-100">
-            <div class="card-body">
-              <div class="d-flex justify-content-between align-items-center">
-                <h5 class="card-title mb-0">Zugriffe auf der Karte</h5>
-                <button id="mapFullscreenToggle" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#mapModal">Vollbild</button>
-              </div>
-              <div id="dashboard-map" class="mt-3"></div>
+      <div class="row g-3 mb-4">
+        <div class="col-lg-7">
+          <div class="dash-card h-100">
+            <div class="dash-card-header d-flex justify-content-between align-items-center" style="padding-bottom:12px;">
+              <span>Zugriffe auf der Karte</span>
+              <button id="mapFullscreenToggle" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#mapModal">Vollbild</button>
+            </div>
+            <div class="dash-card-body" style="padding-top:0;">
+              <div id="dashboard-map"></div>
             </div>
           </div>
         </div>
-        <div class="col-lg-5 mb-3">
-          <div class="card h-100">
-            <div class="card-header">
-              Verteilung der Zugriffe
-            </div>
-            <div class="card-body">
+        <div class="col-lg-5">
+          <div class="dash-card h-100">
+            <div class="dash-card-header">Standortverteilung</div>
+            <div class="dash-card-body">
               <div class="table-responsive">
-                <table class="table table-bordered mb-0">
+                <table class="table table-sm mb-0" style="font-size:0.85rem;">
                   <thead>
-                    <tr>
-                      <th>Anzahl Downloads</th>
-                      <th>Stadt</th>
-                      <th>Land</th>
+                    <tr style="border-bottom:2px solid var(--border-color);">
+                      <th class="text-muted fw-semibold" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.05em;">Downloads</th>
+                      <th class="text-muted fw-semibold" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.05em;">Stadt</th>
+                      <th class="text-muted fw-semibold" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.05em;">Land</th>
                     </tr>
                   </thead>
                   <tbody>
                     {% for loc in location_data %}
                     <tr>
-                      <td>{{ loc.count }}</td>
+                      <td class="fw-semibold" style="color:var(--brand-sky);">{{ loc.count }}</td>
                       <td>{{ loc.city }}</td>
                       <td>{{ loc.country }}</td>
                     </tr>
                     {% else %}
                     <tr>
-                      <td colspan="3">No access data available for the selected timeframe.</td>
+                      <td colspan="3" class="text-muted">Keine Daten für den gewählten Zeitraum.</td>
                     </tr>
                     {% endfor %}
                   </tbody>
