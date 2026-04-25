@@ -91,7 +91,6 @@ Docker Container (python:3.11-slim)
 | `fileaccesslog_browser.py` | Admin-Rohdaten-Browser für `file_access_log` (paginiert, filterbar) |
 | `folder_secret_config_editor.py` | CRUD-Operationen auf `folder_secret_config.json` über die Admin-UI |
 | `apply_correction.py` | Nachträgliche Korrekturen an Transkripten |
-| `audioSegmenter.py` | Teilt Audiodateien für die Transkription |
 | `transcribe_all.py` / `transcribe_single_file.py` | Offline-Whisper-Transkription |
 | `purge_cache_folder.py` | Offline-Werkzeug zum Leeren einzelner Caches |
 
