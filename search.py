@@ -1,11 +1,10 @@
 import os
 import json
-import random
 from datetime import date
 from urllib.parse import quote
 
 from flask import render_template, request, jsonify, session
-from sqlalchemy import select, and_, or_, not_
+from sqlalchemy import select, and_, or_, not_, func, literal
 
 import db
 from models import FileIndexEntry
@@ -55,6 +54,20 @@ def _entry_to_dict(entry: FileIndexEntry) -> dict:
         "transcript":       entry.transcript,
         "hitcount":         entry.hitcount,
     }
+
+
+def _transcript_hit_expr(words):
+    transcript = func.lower(func.coalesce(FileIndexEntry.transcript, ""))
+    hit_expr = literal(0)
+    for word in words:
+        lower_word = word.lower()
+        if not lower_word:
+            continue
+        hit_expr += (
+            func.length(transcript)
+            - func.length(func.replace(transcript, lower_word, ""))
+        ) / len(lower_word)
+    return hit_expr
 
 
 def searchcommand():
@@ -144,21 +157,33 @@ def searchcommand():
 
     where_clause = and_(*conditions) if conditions else None
 
-    main_stmt = select(FIE)
+    count_stmt = select(func.count()).select_from(FIE)
+    if where_clause is not None:
+        count_stmt = count_stmt.where(where_clause)
+    total_results = db_session.execute(count_stmt).scalar_one()
+
+    if include_transcript:
+        transcript_hit_expr = _transcript_hit_expr(words).label("transcript_hits")
+        main_stmt = select(FIE, transcript_hit_expr).order_by(
+            transcript_hit_expr.desc(),
+            FIE.hitcount.desc(),
+            FIE.id.asc(),
+        )
+    else:
+        main_stmt = select(FIE).order_by(FIE.hitcount.desc(), FIE.id.asc())
+
     if where_clause is not None:
         main_stmt = main_stmt.where(where_clause)
-    raw_results = db_session.execute(main_stmt).scalars().all()
-    total_results = len(raw_results)
+    main_stmt = main_stmt.limit(MAX_DISPLAY_RESULTS)
+    raw_results = db_session.execute(main_stmt).all()
 
     results = []
-    for entry in raw_results:
+    for row in raw_results:
+        entry = row[0]
         record = _entry_to_dict(entry)
 
         if include_transcript:
-            transcript = record.get("transcript", "") or ""
-            record["transcript_hits"] = sum(
-                transcript.lower().count(w.lower()) for w in words
-            )
+            record["transcript_hits"] = int(row.transcript_hits or 0)
             record.pop("transcript", None)
 
             filetype = (record.get("filetype") or "").lower()
@@ -191,10 +216,5 @@ def searchcommand():
 
         record["query"] = query_text
         results.append(record)
-
-    random.shuffle(results)
-    key = "transcript_hits" if include_transcript else "hitcount"
-    results.sort(key=lambda x: x.get(key, 0), reverse=True)
-    results = results[:MAX_DISPLAY_RESULTS]
 
     return jsonify(results=results, total=total_results)
