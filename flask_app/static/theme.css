@@ -1,0 +1,28 @@
+/* custom color */
+/* :root {
+    --light-background:    #f4f7f9;
+    --dark-background:     #34495e;
+    --main-text-color:     #333;
+    --player-text-color:   #23313f;
+    --header-text-color:   #eee;
+    --selected-background: #bfd0df;
+  } */
+
+
+  /* Corporate palette */
+:root {
+    --brand-ink:           #0f172a;
+    --brand-navy:          #14213d;
+    --brand-sky:           #3b82f6;
+    --brand-aqua:          #22d3ee;
+    --brand-sand:          #f5f3ef;
+    --light-background:    #f5f7fb;
+    --dark-background:     #0f172a;
+    --main-text-color:     #1f2937;
+    --player-text-color:   #0f172a;
+    --header-text-color:   #e5e7eb;
+    --selected-background: #e2ecff;
+    --border-color:        #d9e2ec;
+    --muted-text:          #6b7280;
+    --card-shadow:         0 12px 30px rgba(12, 74, 110, 0.12);
+}

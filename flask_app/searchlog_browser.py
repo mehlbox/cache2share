@@ -1,9 +1,10 @@
 from flask import render_template, request, jsonify
 from sqlalchemy import select, func, and_, Text as SAText
 
-import auth
 import db
 from models import SearchLog
+
+from . import auth
 
 APP_CONFIG = auth.return_app_config()
 

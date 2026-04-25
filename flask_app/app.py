@@ -23,23 +23,25 @@ import qrcode
 import base64
 import json
 import io
-import search
 import urllib.request
-import auth
-import analytics as a
-import folder_secret_config_editor as fsce
 import cache_analyzer as ca
 import helperfunctions as hf
-import fileindex_analyzer as fia
-import fileindex_browser as fib
-import fileaccesslog_browser as falb
-import searchlog_browser as slb
 import db
 import fnmatch
 import textwrap
 from collections import OrderedDict, defaultdict, deque
 
+from . import analytics as a
+from . import auth
+from . import fileaccesslog_browser as falb
+from . import fileindex_analyzer as fia
+from . import fileindex_browser as fib
+from . import folder_secret_config_editor as fsce
+from . import search
+from . import searchlog_browser as slb
+
 app_config = auth.return_app_config()
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
 
 # Keep eviction aligned with the explicit cache.touch() calls in serve_file().
@@ -49,14 +51,22 @@ _CACHE_EVICTION_POLICY = 'least-recently-used'
 
 
 def _create_media_cache(path, size_limit):
-    return diskcache.Cache(path, size_limit=size_limit, eviction_policy=_CACHE_EVICTION_POLICY)
+    return diskcache.Cache(str(path), size_limit=size_limit, eviction_policy=_CACHE_EVICTION_POLICY)
 
 
-cache_audio      = _create_media_cache('./filecache_audio',      app_config['filecache_size_limit_audio']  * 1024**3)
-cache_image      = _create_media_cache('./filecache_image',      app_config['filecache_size_limit_image']  * 1024**3)
-cache_image_full = _create_media_cache('./filecache_image_full', app_config.get('filecache_size_limit_image_full', app_config['filecache_size_limit_image']) * 1024**3)
-cache_video      = _create_media_cache('./filecache_video',      app_config['filecache_size_limit_video']  * 1024**3)
-cache_other      = _create_media_cache('./filecache_other',      app_config['filecache_size_limit_other']  * 1024**3)
+CACHE_DIRS = {
+    'audio': PROJECT_ROOT / 'filecache_audio',
+    'image': PROJECT_ROOT / 'filecache_image',
+    'image_full': PROJECT_ROOT / 'filecache_image_full',
+    'video': PROJECT_ROOT / 'filecache_video',
+    'other': PROJECT_ROOT / 'filecache_other',
+}
+
+cache_audio      = _create_media_cache(CACHE_DIRS['audio'],      app_config['filecache_size_limit_audio']  * 1024**3)
+cache_image      = _create_media_cache(CACHE_DIRS['image'],      app_config['filecache_size_limit_image']  * 1024**3)
+cache_image_full = _create_media_cache(CACHE_DIRS['image_full'], app_config.get('filecache_size_limit_image_full', app_config['filecache_size_limit_image']) * 1024**3)
+cache_video      = _create_media_cache(CACHE_DIRS['video'],      app_config['filecache_size_limit_video']  * 1024**3)
+cache_other      = _create_media_cache(CACHE_DIRS['other'],      app_config['filecache_size_limit_other']  * 1024**3)
 
 _logged_request_ids = OrderedDict()
 _logged_request_ids_lock = threading.Lock()
@@ -289,11 +299,11 @@ def cache_stats():
     """Admin page: filecache statistics (read-only)."""
     cfg = auth.return_app_config()
     cache_configs = [
-        ('Audio',      './filecache_audio',      int(cfg['filecache_size_limit_audio']  * 1024**3)),
-        ('Image',      './filecache_image',       int(cfg['filecache_size_limit_image']  * 1024**3)),
-        ('Image Full', './filecache_image_full',  int(cfg.get('filecache_size_limit_image_full', cfg['filecache_size_limit_image']) * 1024**3)),
-        ('Video',      './filecache_video',       int(cfg['filecache_size_limit_video']  * 1024**3)),
-        ('Other',      './filecache_other',       int(cfg['filecache_size_limit_other']  * 1024**3)),
+        ('Audio',      str(CACHE_DIRS['audio']),      int(cfg['filecache_size_limit_audio']  * 1024**3)),
+        ('Image',      str(CACHE_DIRS['image']),      int(cfg['filecache_size_limit_image']  * 1024**3)),
+        ('Image Full', str(CACHE_DIRS['image_full']), int(cfg.get('filecache_size_limit_image_full', cfg['filecache_size_limit_image']) * 1024**3)),
+        ('Video',      str(CACHE_DIRS['video']),      int(cfg['filecache_size_limit_video']  * 1024**3)),
+        ('Other',      str(CACHE_DIRS['other']),      int(cfg['filecache_size_limit_other']  * 1024**3)),
     ]
     stats = ca.collect_all_cache_stats(cache_configs)
     total_disk = sum(s['disk_usage_bytes'] or 0 for s in stats)
@@ -515,7 +525,7 @@ def serve_resized_icon(size):
 
 @app.route('/custom_logo/<string:filename>.png')
 def custom_logo(filename):
-    file_path = os.path.join('custom_logo', f"{filename}.png")
+    file_path = os.path.join(app.root_path, 'custom_logo', f"{filename}.png")
     if not os.path.exists(file_path):
         abort(404)
     with open(file_path, 'rb') as file:
@@ -1149,7 +1159,7 @@ def _pdf_centered_text_line(font_name, font_size, page_width, y, text, bold=Fals
 
 def _build_qr_pdf_image(qr_image):
     qr_rgba = qr_image.convert('RGBA')
-    logo_path = Path('custom_logo/logoW.png')
+    logo_path = Path(app.root_path) / 'custom_logo' / 'logoW.png'
     if not logo_path.is_file():
         return qr_rgba.convert('RGB')
 

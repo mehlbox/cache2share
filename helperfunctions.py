@@ -5,9 +5,9 @@ from datetime import datetime, timedelta
 import time
 from typing import Optional
 from sqlalchemy import select, func
-import auth
 import db
 from models import FileAccessLog
+from flask_app import auth
 
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])

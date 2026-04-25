@@ -3,9 +3,10 @@ from typing import List, Dict, Any
 from flask import render_template, request, jsonify
 from sqlalchemy import select, func, or_
 
-import auth
 import db
 from models import FileIndexEntry
+
+from . import auth
 
 APP_CONFIG = auth.return_app_config()
 

@@ -10,10 +10,11 @@ import pandas as pd
 from flask import render_template, request, session
 from sqlalchemy import select, func, and_, or_, not_, distinct, update as sa_update, cast, Float, case
 
-import auth
 import db
 import helperfunctions as hf
 from models import FileAccessLog, FileIndexEntry
+
+from . import auth
 
 
 

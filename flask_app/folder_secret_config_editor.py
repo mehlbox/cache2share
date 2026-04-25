@@ -1,7 +1,8 @@
 from flask import Flask, request, jsonify, render_template
 from datetime import datetime
 import string
-import auth
+
+from . import auth
 
 app_config = auth.return_app_config()
 
@@ -42,4 +43,3 @@ def folder_secret_config_action():
             })
     auth.save_folder_config(data)
     return jsonify(success=True)
-

@@ -42,16 +42,16 @@ Traefik (Reverse Proxy, TLS-Terminierung, HTTP→HTTPS-Redirect)
    ▼
 Docker Container (python:3.11-slim)
    ├── Gunicorn (4 Worker, kein eventlet)
-   │      └── Flask App (app.py)
-   │             ├── auth.py                   – Zugangskontrolle
-   │             ├── analytics.py              – Statistiken / Logging
-   │             ├── search.py                 – Suchendpunkt
-   │             ├── helperfunctions.py
-   │             ├── cache_analyzer.py
-   │             ├── fileindex_analyzer.py     – Ordner-Statistiken
-   │             ├── fileindex_browser.py      – Rohdaten-Browser (files)
-   │             ├── fileaccesslog_browser.py  – Rohdaten-Browser (Zugriffslog)
-   │             └── folder_secret_config_editor.py
+   │      └── Flask App (flask_app/app.py)
+   │             ├── flask_app/auth.py                   – Zugangskontrolle
+   │             ├── flask_app/analytics.py              – Statistiken / Logging
+   │             ├── flask_app/search.py                 – Suchendpunkt
+   │             ├── helperfunctions.py                  – geteilt mit Offline-Skripten
+   │             ├── cache_analyzer.py                   – geteilt/CLI-fähig
+   │             ├── flask_app/fileindex_analyzer.py     – Ordner-Statistiken
+   │             ├── flask_app/fileindex_browser.py      – Rohdaten-Browser (files)
+   │             ├── flask_app/fileaccesslog_browser.py  – Rohdaten-Browser (Zugriffslog)
+   │             └── flask_app/folder_secret_config_editor.py
    │
    ├── PostgreSQL 16 (separater Container, ./pgdata als Host-Volume)
    │      ├── files              – Dateiindex + Transkripte
@@ -76,10 +76,10 @@ Docker Container (python:3.11-slim)
 
 | Datei | Zweck |
 |---|---|
-| `app.py` | Flask-App, alle Routen, Middleware, Cache-Initialisierung, CSRF/Rate-Limiting |
-| `auth.py` | Secret-Link-Validierung, Token-Erzeugung/-Prüfung, Admin-Session, `require_admin`/`require_secret` Dekoratoren. Secrets (`SECRET_KEY`, `ADMIN_KEY`, `SALT`) werden ausschließlich aus Umgebungsvariablen gelesen. |
-| `analytics.py` | Zugriffslogging (PostgreSQL), GeoIP-Auflösung, Dashboard-Datenquellen |
-| `search.py` | Suchendpunkt mit SQLAlchemy-Query-Builder, Input-Validierung, Ordner-Filterung. Nutzt `ILIKE` für case-insensitive Suche. |
+| `flask_app/app.py` | Flask-App, alle Routen, Middleware, Cache-Initialisierung, CSRF/Rate-Limiting |
+| `flask_app/auth.py` | Secret-Link-Validierung, Token-Erzeugung/-Prüfung, Admin-Session, `require_admin`/`require_secret` Dekoratoren. Secrets (`SECRET_KEY`, `ADMIN_KEY`, `SALT`) werden ausschließlich aus Umgebungsvariablen gelesen. |
+| `flask_app/analytics.py` | Zugriffslogging (PostgreSQL), GeoIP-Auflösung, Dashboard-Datenquellen |
+| `flask_app/search.py` | Suchendpunkt mit SQLAlchemy-Query-Builder, Input-Validierung, Ordner-Filterung. Nutzt `ILIKE` für case-insensitive Suche. |
 | `db.py` | SQLAlchemy Engine + scoped Session. Richtet beim Start automatisch pg_trgm-GIN-Indexes ein. |
 | `models.py` | SQLAlchemy ORM-Modelle (`FileIndexEntry`, `FileAccessLog`) |
 | `helperfunctions.py` | Datumserkennung aus Dateinamen, Kategorie-Erkennung per Keyword-Matching, Toplist-Cache |
@@ -95,7 +95,7 @@ Docker Container (python:3.11-slim)
 | `transcribe_all.py` / `transcribe_single_file.py` | Offline-Whisper-Transkription |
 | `purge_cache_folder.py` | Offline-Werkzeug zum Leeren einzelner Caches |
 
-### Route-Übersicht (app.py)
+### Route-Übersicht (`flask_app/app.py`)
 
 | Route | Methode | Auth | Beschreibung |
 |---|---|---|---|
@@ -194,14 +194,14 @@ Beim ersten Anzeige-Zugriff werden Thumbnail und Anzeigebild in einem Schritt er
 - **Admin-Session**: Admin-Key wird nie im URL übermittelt (POST-only Login). Der Session-Fingerprint (`_admin_fp`) bindet die Session an den aktuellen ADMIN_KEY – nach Key-Rotation werden alle alten Sessions sofort invalidiert.
 - **Datei-Tokens**: Kurzlebige HMAC-Tokens für einzelne Dateien/Ordner (`SALT` + zlib-komprimierte Payload).
 
-### Middleware (app.py `security_guard`)
+### Middleware (`flask_app/app.py` `security_guard`)
 
 1. **CSRF-Token** für alle mutierende Requests (POST/PUT/PATCH/DELETE): Token im Session und in jedem Formular/Request-Header (`X-CSRF-Token`). Vergleich mit `secrets.compare_digest()`.
 2. **Rate-Limiting**: In-Memory Token-Bucket pro IP + Endpunkt. Separate Regeln für kritische Endpoints (z. B. `searchcommand`: 20/min). Mutating-Requests ohne explizite Regel: 60/min.
 3. **ProxyFix**: `x_for=1, x_proto=1` für korrekte IP-Erkennung hinter Traefik.
 4. **Session-Cookie**: `SameSite=None; Secure` in Production.
 
-### Input-Validierung (search.py)
+### Input-Validierung (`flask_app/search.py`)
 
 - Query-Länge begrenzt (200 Zeichen), max. 8 Suchwörter
 - Datum-Format strikt validiert (`YYYY-MM-DD`)
@@ -236,7 +236,7 @@ base.html
 - `#page-content` Container (wird vom Page Router ausgetauscht)
 - Globaler Audio-Player (Footer, immer sichtbar)
 
-### JavaScript-Module (static/)
+### JavaScript-Module (`flask_app/static/`)
 
 | Datei | Verantwortlichkeit |
 |---|---|
@@ -324,7 +324,7 @@ In `<main>` wird das Logo als `::before`-Pseudo-Element mit `opacity: 0.03` und 
 Docker Compose (docker-compose.yml)
 ├── flask-app: python:3.11-slim
 │    ├── Volumes: ./ → /app, /mnt → /mnt (rshared)
-│    ├── Production:  gunicorn -w 4 -b 0.0.0.0:5000 app:app
+│    ├── Production:  gunicorn -w 4 -b 0.0.0.0:5000 flask_app.app:app
 │    └── Development: flask run --host=0.0.0.0 --reload
 ├── db: postgres:16-alpine
 │    └── Volume: ./pgdata → /var/lib/postgresql/data (Host-Verzeichnis)
@@ -363,4 +363,3 @@ Die folgenden Punkte sind bekannte Einschränkungen oder offene Entscheidungen.
 `theme.css` enthält eine auskommentierte alternative Farbpalette. `sw.js` ist vorhanden, aber ohne Offline-Caching.
 
 **Problem:** `pip install -r requirements.txt` läuft bei jedem Container-Start neu. Das verlängert den Start erheblich und erfordert Internet-Zugang beim Starten.
-

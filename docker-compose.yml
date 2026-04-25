@@ -28,14 +28,13 @@ services:
     volumes:
       - ./:/app
       - ./filecache:/app/filecache
-      - ./templates:/app/templates
       - type: bind
         source: /mnt
         target: /mnt
         bind:
           propagation: rshared
     environment:
-      - FLASK_APP=app.py
+      - FLASK_APP=flask_app.app:app
       - APP_ENV=${APP_ENV:-production}
       - SECRET_KEY=${SECRET_KEY}
       - ADMIN_KEY=${ADMIN_KEY}
@@ -71,7 +70,7 @@ services:
               flask run --host=0.0.0.0 --port=5000 --reload;
             else
               export FLASK_ENV=production FLASK_DEBUG=0 &&
-              gunicorn --workers \"$GUNICORN_WORKERS\" --worker-class gthread --threads \"$GUNICORN_THREADS\" --timeout \"$GUNICORN_TIMEOUT\" -b 0.0.0.0:5000 app:app;
+              gunicorn --workers \"$GUNICORN_WORKERS\" --worker-class gthread --threads \"$GUNICORN_THREADS\" --timeout \"$GUNICORN_TIMEOUT\" -b 0.0.0.0:5000 flask_app.app:app;
             fi"
 
 

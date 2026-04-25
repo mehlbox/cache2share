@@ -28,10 +28,10 @@ The project was originally tailored to church media archives, but the code is ge
 
 ## Main Files
 
-- [app.py](/docker/webshare/app.py): main Flask app and routes
-- [auth.py](/docker/webshare/auth.py): secret-link, token, and admin access control
-- [analytics.py](/docker/webshare/analytics.py): dashboards, access logging, GeoLite lookup
-- [search.py](/docker/webshare/search.py): search endpoint logic
+- [flask_app/app.py](/docker/webshare/flask_app/app.py): main Flask app and routes
+- [flask_app/auth.py](/docker/webshare/flask_app/auth.py): secret-link, token, and admin access control
+- [flask_app/analytics.py](/docker/webshare/flask_app/analytics.py): dashboards, access logging, GeoLite lookup
+- [flask_app/search.py](/docker/webshare/flask_app/search.py): search endpoint logic
 - [index_for_search.py](/docker/webshare/index_for_search.py): filesystem and transcript indexer
 - [mount_folder.sh](/docker/webshare/mount_folder.sh): optional SSH tunnel + NFS mount helper
 - [transcribe_all.py](/docker/webshare/transcribe_all.py): optional bulk transcription
@@ -124,7 +124,7 @@ docker compose up -d
 The container installs `requirements.txt` on startup and then runs:
 
 - `flask run` in development
-- `gunicorn -w 1 -k eventlet -b 0.0.0.0:5000 app:app` in production
+- `gunicorn -w 1 -k eventlet -b 0.0.0.0:5000 flask_app.app:app` in production
 
 ### 6. Open the app
 
@@ -216,6 +216,6 @@ After admin login, the app exposes tools for:
 
 ## Development Notes
 
-- Frontend assets live in [static](/docker/webshare/static).
-- HTML templates live in [templates](/docker/webshare/templates).
+- Flask code, frontend assets, HTML templates, and custom logo files live in [flask_app](/docker/webshare/flask_app).
+- Standalone maintenance scripts remain at the repository root.
 - The current repository contains runtime data files alongside source files. For a clean deployment, treat databases, caches, and generated files as environment state.

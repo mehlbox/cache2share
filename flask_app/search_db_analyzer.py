@@ -4,7 +4,7 @@ from typing import List, Dict, Any
 
 from flask import render_template, request, jsonify
 
-import auth
+from . import auth
 
 APP_CONFIG = auth.return_app_config()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
