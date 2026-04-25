@@ -1,10 +1,10 @@
 (() => {
-  function initSearchDbAnalyzer() {
+  function initFileindexAnalyzer() {
     const form = document.getElementById('analyzer-form');
     if (!form || form.dataset.bound) return;
     form.dataset.bound = '1';
 
-    const dataScript = document.getElementById('search-db-analyzer-data');
+    const dataScript = document.getElementById('fileindex-analyzer-data');
     let foldersUrl = '';
     let queryUrl = '';
     if (dataScript) {
@@ -259,6 +259,6 @@
   }
 
   if (window.PageRegistry && typeof window.PageRegistry.register === 'function') {
-    window.PageRegistry.register('fileindex_analyzer', { init: initSearchDbAnalyzer });
+    window.PageRegistry.register('fileindex_analyzer', { init: initFileindexAnalyzer });
   }
 })();

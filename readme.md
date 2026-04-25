@@ -9,12 +9,12 @@ The project was originally tailored to church media archives, but the code is ge
 - Publishes selected folders through expiring `secret` links.
 - Generates ad hoc folder and file tokens for narrower sharing.
 - Browses audio, images, video, and other files from mounted storage.
-- Indexes filenames, metadata, and optional transcript files into `search.db`.
+- Indexes filenames, metadata, and optional transcript files into PostgreSQL.
 - Provides full-text search across filenames and transcripts.
 - Shows a messages/news tab with Markdown content.
 - Shows a calendar tab with Excel import/export.
 - Exposes an admin area for link management, usage analytics, recent connections, and database inspection.
-- Logs anonymous access activity in `access_log.db`.
+- Logs anonymous access activity in PostgreSQL.
 - Supports QR-code generation for share links.
 
 ## Stack
@@ -22,7 +22,7 @@ The project was originally tailored to church media archives, but the code is ge
 - Backend: Flask, Flask-SocketIO, Gunicorn, Eventlet
 - Frontend: server-rendered templates with JavaScript modules
 - Storage: mounted media folders under `/mnt`
-- Persistence: SQLite (`search.db`, `access_log.db`, `calendar.db`) and JSON config files
+- Persistence: PostgreSQL for app data, diskcache SQLite files for media caches, and JSON config files
 - Deployment: Docker Compose with Traefik labels
 - Optional transcription: Whisper + PyTorch
 
@@ -32,7 +32,7 @@ The project was originally tailored to church media archives, but the code is ge
 - [flask_app/auth.py](/docker/webshare/flask_app/auth.py): secret-link, token, and admin access control
 - [flask_app/analytics.py](/docker/webshare/flask_app/analytics.py): dashboards, access logging, GeoLite lookup
 - [flask_app/search.py](/docker/webshare/flask_app/search.py): search endpoint logic
-- [index_for_search.py](/docker/webshare/index_for_search.py): filesystem and transcript indexer
+- [update_fileindex.py](/docker/webshare/update_fileindex.py): filesystem and transcript indexer
 - [mount_folder.sh](/docker/webshare/mount_folder.sh): optional SSH tunnel + NFS mount helper
 - [transcribe_all.py](/docker/webshare/transcribe_all.py): optional bulk transcription
 - [docker-compose.yml](/docker/webshare/docker-compose.yml): container runtime
@@ -148,18 +148,18 @@ These files are created or updated by the app:
 
 - `messages.json`: stored news/messages
 - `calendar.db`: calendar entries
-- `search.db`: indexed filesystem and transcript search data
-- `access_log.db`: anonymous access log and analytics source
+- PostgreSQL `files`: indexed filesystem and transcript data
+- PostgreSQL `file_access_log`: anonymous access log and analytics source
 - `filecache_*` directories: on-disk caches for different file types
 
 ## Search and Transcript Workflow
 
-The search UI depends on `search.db`, which is built from the folders listed in `folder_secret_config.json`.
+The search UI depends on the PostgreSQL `files` table, which is built from the folders listed in `folder_secret_config.json`.
 
 Rebuild the index with:
 
 ```bash
-python3 index_for_search.py
+python3 update_fileindex.py
 ```
 
 If transcript markdown files exist in a sibling `Transkription/` folder, the indexer includes them in full-text search.

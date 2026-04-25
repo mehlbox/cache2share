@@ -83,7 +83,7 @@ Docker Container (python:3.11-slim)
 | `db.py` | SQLAlchemy Engine + scoped Session. Richtet beim Start automatisch pg_trgm-GIN-Indexes ein. |
 | `models.py` | SQLAlchemy ORM-Modelle (`FileIndexEntry`, `FileAccessLog`) |
 | `helperfunctions.py` | Datumserkennung aus Dateinamen, Kategorie-Erkennung per Keyword-Matching, Toplist-Cache |
-| `index_for_search.py` | Filesystem-Walker; befüllt die `files`-Tabelle (Offline-Skript) |
+| `update_fileindex.py` | Filesystem-Walker; befüllt die PostgreSQL-`files`-Tabelle (Offline-Skript) |
 | `migrate_to_postgres.py` | Einmalige Migration von SQLite → PostgreSQL |
 | `cache_analyzer.py` | Liest diskcache-Metadaten für die Admin-Statistikseite |
 | `fileindex_analyzer.py` | Admin-Analyse: Ordner-Übersichten, Kategorien, Dateitypen |
@@ -223,7 +223,7 @@ base.html
 ├── file_access.html  – Dateizugriffsliste
 ├── songs_dashboard.html – Toplist
 ├── folder_secret_config_editor.html
-├── search_db_analyzer.html
+├── fileindex_analyzer.html
 ├── cache_stats.html
 └── view_token.html
 ```
@@ -251,7 +251,7 @@ base.html
 | `connections.js` | Verbindungsmonitor mit Karte, REST-Polling (nur für Admins) |
 | `file_access.js` | Dateizugriffsliste (nur für Admins) |
 | `folder_secret_config_editor.js` | Freigabe-Editor (nur für Admins) |
-| `search_db_analyzer.js` | Ordner-Auswertung (nur für Admins) |
+| `fileindex_analyzer.js` | Ordner-Auswertung (nur für Admins) |
 | `fileindex_browser.js` | Dateiindex-Rohdaten-Browser (nur für Admins) |
 | `fileaccesslog_browser.js` | Zugriffslog-Rohdaten-Browser (nur für Admins) |
 | `sw.js` | Service Worker (PWA-Manifest vorhanden, kein Offline-Caching) |
