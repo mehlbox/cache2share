@@ -1,13 +1,13 @@
 import os
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from urllib.parse import quote
 
-from flask import render_template, request, jsonify, session
+from flask import render_template, request, jsonify, session, current_app
 from sqlalchemy import select, and_, or_, not_, func, literal
 
 import db
-from models import FileIndexEntry
+from models import FileIndexEntry, SearchLog
 
 with open("app_config.json", "r") as _f:
     app_config = json.load(_f)
@@ -25,6 +25,59 @@ MAX_QUERY_LENGTH = 200
 MAX_CATEGORY_LENGTH = 80
 MAX_WORDS = 8
 MAX_DISPLAY_RESULTS = 20
+
+
+def _create_search_log(
+    query_text,
+    category,
+    searchfolder,
+    datefrom,
+    dateto,
+    filetypes,
+    include_transcript,
+):
+    entry = SearchLog(
+        timestamp=datetime.now(timezone.utc).astimezone(),
+        query=query_text,
+        category=category,
+        folder=searchfolder,
+        datefrom=datefrom,
+        dateto=dateto,
+        filetypes=json.dumps(filetypes, ensure_ascii=False),
+        include_transcript=include_transcript,
+        status="submitted",
+        device_id=session.get("device_id", ""),
+        user_agent=request.headers.get("User-Agent", ""),
+    )
+    db_session = db.SessionFactory()
+    try:
+        db_session.add(entry)
+        db_session.commit()
+        return entry
+    except Exception as exc:
+        db_session.rollback()
+        current_app.logger.warning("Search DB logging failed: %s", exc)
+        return None
+
+
+def _update_search_log(entry, *, status, result_count=None, error=None):
+    if entry is None:
+        return
+    db_session = db.SessionFactory()
+    try:
+        entry.status = status
+        entry.result_count = result_count
+        entry.error = error
+        db_session.add(entry)
+        db_session.commit()
+    except Exception as exc:
+        db_session.rollback()
+        current_app.logger.warning("Search DB log update failed: %s", exc)
+
+
+def _search_validation_error(entry, message):
+    _update_search_log(entry, status="rejected", error=message)
+    return jsonify(error=message), 400
 
 
 def _escape_like(value: str) -> str:
@@ -76,26 +129,68 @@ def searchcommand():
     searchfolder = request.form.get("folder", "").strip()
     datefrom     = request.form.get("datefrom", "").strip()
     dateto       = request.form.get("dateto", "").strip()
-
-    if len(query_text) > MAX_QUERY_LENGTH:
-        return jsonify(error=f"Query too long (max {MAX_QUERY_LENGTH} characters)"), 400
-    if len(category) > MAX_CATEGORY_LENGTH:
-        return jsonify(error=f"Category too long (max {MAX_CATEGORY_LENGTH} characters)"), 400
-    if datefrom and not _is_valid_iso_date(datefrom):
-        return jsonify(error="Invalid datefrom format (expected YYYY-MM-DD)"), 400
-    if dateto and not _is_valid_iso_date(dateto):
-        return jsonify(error="Invalid dateto format (expected YYYY-MM-DD)"), 400
-    if datefrom and dateto and datefrom > dateto:
-        return jsonify(error="datefrom must be <= dateto"), 400
-
     filetypes = [ft.strip().lower() for ft in request.form.getlist("filetype") if ft.strip()]
+    include_transcript = request.form.get("includeTranscript") in ["true", "on"]
     if not filetypes:
         filetypes = ["audio"]
 
-    include_transcript = request.form.get("includeTranscript") in ["true", "on"]
+    current_app.logger.info(
+        "Search submitted: %s",
+        json.dumps(
+            {
+                "query": query_text,
+                "category": category,
+                "folder": searchfolder,
+                "datefrom": datefrom,
+                "dateto": dateto,
+                "filetypes": filetypes,
+                "include_transcript": include_transcript,
+                "device_id": session.get("device_id", ""),
+                "user_agent": request.headers.get("User-Agent", ""),
+            },
+            ensure_ascii=False,
+        ),
+    )
+
+    search_log = _create_search_log(
+        query_text,
+        category,
+        searchfolder,
+        datefrom,
+        dateto,
+        filetypes,
+        include_transcript,
+    )
+
+    if len(query_text) > MAX_QUERY_LENGTH:
+        return _search_validation_error(
+            search_log,
+            f"Query too long (max {MAX_QUERY_LENGTH} characters)",
+        )
+    if len(category) > MAX_CATEGORY_LENGTH:
+        return _search_validation_error(
+            search_log,
+            f"Category too long (max {MAX_CATEGORY_LENGTH} characters)",
+        )
+    if datefrom and not _is_valid_iso_date(datefrom):
+        return _search_validation_error(
+            search_log,
+            "Invalid datefrom format (expected YYYY-MM-DD)",
+        )
+    if dateto and not _is_valid_iso_date(dateto):
+        return _search_validation_error(
+            search_log,
+            "Invalid dateto format (expected YYYY-MM-DD)",
+        )
+    if datefrom and dateto and datefrom > dateto:
+        return _search_validation_error(search_log, "datefrom must be <= dateto")
+
     words = [w for w in query_text.split() if w]
     if len(words) > MAX_WORDS:
-        return jsonify(error=f"Too many search words (max {MAX_WORDS})"), 400
+        return _search_validation_error(
+            search_log,
+            f"Too many search words (max {MAX_WORDS})",
+        )
 
     db_session = db.SessionFactory()
     FIE = FileIndexEntry
@@ -161,6 +256,7 @@ def searchcommand():
     if where_clause is not None:
         count_stmt = count_stmt.where(where_clause)
     total_results = db_session.execute(count_stmt).scalar_one()
+    _update_search_log(search_log, status="ok", result_count=total_results)
 
     if include_transcript:
         transcript_hit_expr = _transcript_hit_expr(words).label("transcript_hits")

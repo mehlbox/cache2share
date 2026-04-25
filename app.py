@@ -33,6 +33,7 @@ import helperfunctions as hf
 import fileindex_analyzer as fia
 import fileindex_browser as fib
 import fileaccesslog_browser as falb
+import searchlog_browser as slb
 import db
 import fnmatch
 import textwrap
@@ -278,6 +279,9 @@ app.add_url_rule('/admin/fileindex_browser/data', view_func=auth.require_admin(f
 
 app.add_url_rule('/admin/fileaccesslog_browser', view_func=auth.require_admin(falb.fileaccesslog_browser))
 app.add_url_rule('/admin/fileaccesslog_browser/data', view_func=auth.require_admin(falb.fileaccesslog_browser_data))
+
+app.add_url_rule('/admin/searchlog_browser', view_func=auth.require_admin(slb.searchlog_browser))
+app.add_url_rule('/admin/searchlog_browser/data', view_func=auth.require_admin(slb.searchlog_browser_data))
 
 @app.route('/admin/cache_stats')
 @auth.require_admin

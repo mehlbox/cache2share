@@ -44,3 +44,23 @@ class FileAccessLog(Base):
     cached     = Column(Boolean, nullable=True)
     latitude   = Column(Float, nullable=True)
     longitude  = Column(Float, nullable=True)
+
+
+class SearchLog(Base):
+    """Search submissions for admin review (table: search_log)."""
+    __tablename__ = "search_log"
+
+    id                 = Column(Integer, primary_key=True, autoincrement=True)
+    timestamp          = Column(DateTime(timezone=True), nullable=False)
+    query              = Column(Text, nullable=True)
+    category           = Column(Text, nullable=True)
+    folder             = Column(Text, nullable=True)
+    datefrom           = Column(Text, nullable=True)
+    dateto             = Column(Text, nullable=True)
+    filetypes          = Column(Text, nullable=True)
+    include_transcript = Column(Boolean, nullable=False, default=False)
+    result_count       = Column(Integer, nullable=True)
+    status             = Column(Text, nullable=True)
+    error              = Column(Text, nullable=True)
+    device_id          = Column(Text, nullable=True)
+    user_agent         = Column(Text, nullable=True)

@@ -37,7 +37,26 @@ def _setup_search_indexes(engine) -> None:
         conn.commit()
 
 
+def _setup_search_log_schema(engine) -> None:
+    """Keep search-log schema compatible when the app starts after small changes."""
+    ddl = [
+        "ALTER TABLE search_log ADD COLUMN IF NOT EXISTS device_id TEXT",
+    ]
+    with engine.connect() as conn:
+        for stmt in ddl:
+            conn.execute(text(stmt))
+        conn.commit()
+
+
 engine = _build_engine()
+try:
+    from models import Base
+    Base.metadata.create_all(engine)
+    _setup_search_log_schema(engine)
+except Exception:
+    # Non-fatal during startup/migration if the database is not ready yet.
+    pass
+
 SessionFactory = scoped_session(sessionmaker(bind=engine))
 
 try:

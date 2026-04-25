@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+
+{% block title %}Suchprotokoll{% endblock %}
+{% block page_id %}searchlog_browser{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Suchprotokoll</h2>
+    <span class="text-muted" id="slb-total-label"></span>
+  </div>
+
+  <div class="d-flex align-items-center gap-3 mb-3">
+    <div>
+      <label class="form-label mb-0 me-1 small">Zeilen pro Seite</label>
+      <select id="slb-per-page" class="form-select form-select-sm d-inline-block w-auto">
+        <option value="50">50</option>
+        <option value="100" selected>100</option>
+        <option value="250">250</option>
+        <option value="500">500</option>
+      </select>
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" id="slb-reset-filters">Filter zurücksetzen</button>
+  </div>
+
+  <div class="table-responsive" style="overflow: auto; max-height: calc(100vh - 260px); -webkit-overflow-scrolling: touch;">
+    <table class="table table-sm table-striped table-bordered align-middle" id="slb-table" style="min-width: max-content;">
+      <thead class="table-dark" style="position: sticky; top: 0; z-index: 2;">
+        <tr id="slb-header-row">
+          {% for key, label in columns %}
+          <th class="text-nowrap">{{ label }}</th>
+          {% endfor %}
+        </tr>
+        <tr id="slb-filter-row">
+          {% for key, label in columns %}
+          <th>
+            <input
+              type="text"
+              class="form-control form-control-sm slb-filter-input"
+              data-col="{{ key }}"
+              placeholder="{{ label }}"
+              autocomplete="off"
+              style="min-width: 80px;"
+            >
+          </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody id="slb-tbody">
+        <tr><td colspan="{{ columns|length }}" class="text-center text-muted py-4">Wird geladen...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <nav aria-label="Seitennavigation">
+    <div class="d-flex align-items-center gap-3 flex-wrap">
+      <ul class="pagination pagination-sm mb-0" id="slb-pagination"></ul>
+      <span class="text-muted small" id="slb-page-info"></span>
+    </div>
+  </nav>
+</div>
+
+<script type="application/json" id="slb-config">
+  {{ {
+    'data_url': url_for('searchlog_browser_data'),
+    'columns': columns
+  } | tojson }}
+</script>
+{% endblock %}
+
+{% block scripts %}{% endblock %}
