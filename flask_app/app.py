@@ -246,6 +246,7 @@ def api_recent_connections():
             'mime_typ': row[3],
             'location': row[4],
             'user_agent': row[5],
+            'device_id': row[6],
             'cached': row[7],
             'city': row[8],
             'country': row[9],

@@ -13,7 +13,6 @@
   let map = null;
   let activeDots = null;
   let animateInterval = null;
-  let statsInterval = null;
   let refreshMapSize = null;
   let restPollInterval = null;
   const TABLE_LIMIT = 20;
@@ -58,26 +57,6 @@
       dot.marker.bindPopup(content);
     }
 
-    function getTimeAgo(timestamp) {
-      const seconds = Math.floor((Date.now() - timestamp) / 1000);
-      if (seconds < 60) return `${seconds}s ago`;
-      const minutes = Math.floor(seconds / 60);
-      if (minutes < 60) return `${minutes}m ago`;
-      const hours = Math.floor(minutes / 60);
-      return `${hours}h ago`;
-    }
-
-    function updateMapStats() {
-      let mostRecent = null;
-      activeDots.forEach(dot => {
-        if (!mostRecent || dot.lastUpdate > mostRecent) mostRecent = dot.lastUpdate;
-      });
-      if (mostRecent) {
-        const lastConnection = document.getElementById('last-connection');
-        if (lastConnection) lastConnection.textContent = getTimeAgo(mostRecent);
-      }
-    }
-
     function addOrUpdateDot(lat, lon, city, country, timestamp) {
       const key = `${lat},${lon}`;
       const now = Date.now();
@@ -95,7 +74,6 @@
         activeDots.set(key, dot);
         updatePopup(dot);
       }
-      updateMapStats();
     }
 
     function formatBytes(bytes) {
@@ -130,17 +108,20 @@
           dot.marker.setStyle({ fillOpacity: opacity * 0.8, opacity });
         }
       });
-      updateMapStats();
     }
 
     animateInterval = setInterval(animateDots, 100);
-    statsInterval = setInterval(() => { if (activeDots.size > 0) updateMapStats(); }, 1000);
 
     function updateStats(data) {
       const headerCount = document.getElementById('connectionsTotalHeader');
       if (headerCount) headerCount.textContent = `${data.length} Verbindungen`;
       const totalConnections = document.getElementById('totalConnections');
       if (totalConnections) totalConnections.textContent = data.length;
+      const individualUsers = document.getElementById('individualUsers');
+      if (individualUsers) {
+        const userCount = new Set(data.map(rec => rec.device_id).filter(Boolean)).size;
+        individualUsers.textContent = userCount;
+      }
       const totalBytes = data.reduce((sum, rec) => { const val = parseFloat(rec.filesize); return sum + (isNaN(val) ? 0 : val); }, 0);
       const totalSize = document.getElementById('totalSize');
       if (totalSize) totalSize.textContent = formatBytes(totalBytes);
@@ -213,7 +194,6 @@
 
   function destroyConnectionsPage() {
     if (animateInterval) { clearInterval(animateInterval); animateInterval = null; }
-    if (statsInterval) { clearInterval(statsInterval); statsInterval = null; }
     if (restPollInterval) { clearInterval(restPollInterval); restPollInterval = null; }
     if (refreshMapSize) {
       window.removeEventListener('resize', refreshMapSize);
