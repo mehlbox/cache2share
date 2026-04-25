@@ -47,27 +47,34 @@
   <search style="display: none;">
     <button type="button" id="backBtn" class="btn-close search-close-btn" aria-label="beenden"></button>
     <div class="container">
-      <form id="searchForm" method="post" class="mb-4">
+      <form id="searchForm" method="post">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
-        <!-- Suchwörter -->
-        <div class="mb-3 search-query-wrap">
-          <label for="query" class="h5 form-label">Suchwörter:</label>
-          <div class="input-group">
-            <input type="text" id="query" name="query" class="form-control" required>
-            <button type="button" id="clearBtn" class="btn btn-outline-secondary input-clear-btn" aria-label="zurücksetzen">
-              <span aria-hidden="true">&times;</span>
+
+        <!-- Suchleiste -->
+        <div class="search-input-row">
+          <div class="search-input-wrap">
+            <i class="bi bi-search search-input-icon"></i>
+            <input type="text" id="query" name="query" class="search-main-input" placeholder="Suchen…" required autocomplete="off">
+            <button type="button" id="clearBtn" class="search-clear-btn" aria-label="zurücksetzen">
+              <i class="bi bi-x-lg"></i>
             </button>
           </div>
-          <!-- Transkript durchsuchen -->
-          <div class="form-check mb-3">
-            <input type="checkbox" class="form-check-input" id="includeTranscript" name="includeTranscript">
-            <label class="form-check-label" for="includeTranscript">Im Volltext suchen</label>
-          </div>
+          <button type="submit" class="btn btn-primary search-submit-btn">
+            <i class="bi bi-search me-1"></i>Suchen
+          </button>
+        </div>
+
+        <!-- Volltext -->
+        <div class="search-fulltext-row">
+          <label class="search-toggle-check">
+            <input type="checkbox" id="includeTranscript" name="includeTranscript">
+            <span>Im Volltext suchen</span>
+          </label>
         </div>
 
         <!-- Toggle für Suchoptionen -->
-        <div class="d-flex align-items-center mb-2">
-          <h2 class="h5 mb-0">Suchoptionen</h2>
+        <div class="d-flex align-items-center mb-2 mt-3">
+          <span class="search-options-label">Suchoptionen</span>
           <button class="btn btn-sm search-options-toggle ms-2" 
                   type="button" 
                   data-bs-toggle="collapse" 
@@ -83,97 +90,62 @@
         <div id="searchOptions" class="collapse search-options-box mb-3">
 
           <!-- In Ordner suchen -->
-          <div class="mb-3">
-            <label for="folder" class="form-label">In Ordner suchen:</label>
-            <select id="folder" name="folder" class="form-select">
-              <option value="">Alle</option>
+          <div class="search-opt-group">
+            <label class="search-opt-label" for="folder">Ordner</label>
+            <select id="folder" name="folder" class="form-select form-select-sm">
+              <option value="">Alle Ordner</option>
               {% for folder in search_folders %}
                 <option value="{{ folder }}">{{ folder }}</option>
               {% endfor %}
             </select>
           </div>
 
-          <hr>
+          <div class="search-opt-divider"></div>
 
           <!-- Kategorie -->
-          <div class="mb-3">
-            <label class="form-label">Kategorie:</label>
-            <div>
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="category" id="none" value="" checked>
-                <label class="form-check-label" for="none">Alles</label>
-              </div>
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="category" id="lied" value="Lied">
-                <label class="form-check-label" for="lied">Lied</label>
-              </div>
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="category" id="gedicht" value="Gedicht">
-                <label class="form-check-label" for="gedicht">Gedicht</label>
-              </div>
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="category" id="predigt" value="Predigt">
-                <label class="form-check-label" for="predigt">Predigt</label>
-              </div>
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="category" id="chor" value="chor">
-                <label class="form-check-label" for="chor">Chor</label>
-              </div>
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="category" id="orchester" value="orchester">
-                <label class="form-check-label" for="orchester">Orchester</label>
-              </div>
+          <div class="search-opt-group">
+            <label class="search-opt-label">Kategorie</label>
+            <div class="search-chip-group">
+              <label class="search-chip"><input type="radio" name="category" value="" checked><span>Alles</span></label>
+              <label class="search-chip"><input type="radio" name="category" value="Lied"><span>Lied</span></label>
+              <label class="search-chip"><input type="radio" name="category" value="Gedicht"><span>Gedicht</span></label>
+              <label class="search-chip"><input type="radio" name="category" value="Predigt"><span>Predigt</span></label>
+              <label class="search-chip"><input type="radio" name="category" value="chor"><span>Chor</span></label>
+              <label class="search-chip"><input type="radio" name="category" value="orchester"><span>Orchester</span></label>
             </div>
           </div>
 
-          <hr>
+          <div class="search-opt-divider"></div>
 
           <!-- Dateityp -->
-          <div class="mb-3">
-            <label class="form-label">Dateityp:</label>
-            <div class="d-flex flex-wrap gap-3">
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="filetype" id="filetype-audio" value="audio" checked>
-                <label class="form-check-label" for="filetype-audio">Audio</label>
-              </div>
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="filetype" id="filetype-video" value="video">
-                <label class="form-check-label" for="filetype-video">Video</label>
-              </div>
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="filetype" id="filetype-image" value="image">
-                <label class="form-check-label" for="filetype-image">Bild</label>
-              </div>
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="filetype" id="filetype-liedtext" value="liedtext">
-                <label class="form-check-label" for="filetype-liedtext">Liedtext</label>
-              </div>
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="filetype" id="filetype-other" value="other">
-                <label class="form-check-label" for="filetype-other">Sonstige</label>
-              </div>
+          <div class="search-opt-group">
+            <label class="search-opt-label">Dateityp</label>
+            <div class="search-chip-group">
+              <label class="search-chip"><input type="checkbox" name="filetype" id="filetype-audio" value="audio" checked><span>Audio</span></label>
+              <label class="search-chip"><input type="checkbox" name="filetype" id="filetype-video" value="video"><span>Video</span></label>
+              <label class="search-chip"><input type="checkbox" name="filetype" id="filetype-image" value="image"><span>Bild</span></label>
+              <label class="search-chip"><input type="checkbox" name="filetype" id="filetype-liedtext" value="liedtext"><span>Liedtext</span></label>
+              <label class="search-chip"><input type="checkbox" name="filetype" id="filetype-other" value="other"><span>Sonstige</span></label>
             </div>
-            <small class="text-muted">Mehrfachauswahl möglich!</small>
           </div>
 
-          <hr>
+          <div class="search-opt-divider"></div>
 
           <!-- Zeitraum -->
-          <div class="row g-2 mb-3">
-            <div class="col-12 col-md-6">
-              <label for="datefrom" class="form-label">Datum von:</label>
-              <input type="date" id="datefrom" name="datefrom" class="form-control">
-            </div>
-            <div class="col-12 col-md-6">
-              <label for="dateto" class="form-label">Datum bis:</label>
-              <input type="date" id="dateto" name="dateto" class="form-control">
+          <div class="search-opt-group">
+            <label class="search-opt-label">Zeitraum</label>
+            <div class="search-date-row">
+              <div class="search-date-field">
+                <label for="datefrom" class="search-date-label">Von</label>
+                <input type="date" id="datefrom" name="datefrom" class="form-control form-control-sm">
+              </div>
+              <div class="search-date-field">
+                <label for="dateto" class="search-date-label">Bis</label>
+                <input type="date" id="dateto" name="dateto" class="form-control form-control-sm">
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Buttons -->
-        <div class="mb-3">
-          <button type="submit" class="btn btn-primary">Suchen</button>
         </div>
       </form>
 

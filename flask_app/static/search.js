@@ -25,13 +25,19 @@ function initSearch() {
         const total = Number.isFinite(data.total) ? data.total : results.length;
         const shown = results.length;
         const remaining = Math.max(0, total - shown);
-        resultsDiv.innerHTML = `<h5>${total} Treffer</h5>`;
+
+        const badge = total > 0
+          ? `<span class="results-count-badge">${total} Treffer</span>`
+          : `<span class="results-count-badge zero">0 Treffer</span>`;
+        resultsDiv.innerHTML = `<div class="results-header">${badge}</div>`;
 
         const audioExts = ['.mp3', '.wav', '.ogg', '.m4a', '.flac'];
 
+        // Build a playlist from all audio results for sequential playback
+        const searchPlaylist = [];
+
         if (results.length > 0) {
-            results.forEach(file => {
-                const card = document.createElement('div');
+            results.forEach((file, resultIndex) => {
                 const relativePath = String(file.relative_path || '');
                 const filename = String(file.filename || '');
                 const filenameWithoutExtension = filename.split('.').slice(0, -1).join('.');
@@ -42,19 +48,28 @@ function initSearch() {
                 const encodedRelPath = encodePath(relativePath);
                 const fulltextType = file.fulltext_type || 'transcript';
                 const fulltextUrl = file.fulltext_url || transcriptURL;
-                const fulltextLabel = 'Treffer im Volltext';
                 const fulltextAction = fulltextType === 'sng'
-                  ? `<a href="#" class="open-sng-link" data-path="${esc(relativePath)}" title="Liedtext öffnen"><i class="bi bi-journal-text"></i></a>`
-                  : `<a href="#" class="show-transcript" data-url="${esc(fulltextUrl)}" data-audio-url="${esc(relativePath)}" highlight="${esc(file.query || '')}"><i class="bi bi-journal-text"></i></a>`;
+                  ? `<a href="#" class="open-sng-link result-fulltext-btn" data-path="${esc(relativePath)}" title="Liedtext öffnen"><i class="bi bi-journal-text me-1"></i>Liedtext</a>`
+                  : `<a href="#" class="show-transcript result-fulltext-btn" data-url="${esc(fulltextUrl)}" data-audio-url="${esc(relativePath)}" highlight="${esc(file.query || '')}"><i class="bi bi-journal-text me-1"></i>Volltext</a>`;
 
-                card.className = 'card';
-                let fileAction = '';
+                let fileIcon = 'bi-file-earmark';
+                if (isSng) fileIcon = 'bi-music-note-list';
+                else if (isAudio) fileIcon = 'bi-volume-up';
+                else fileIcon = 'bi-download';
+
+                // Audio gets a playlist index for sequential playback
+                const playlistIndex = isAudio ? searchPlaylist.length : -1;
+                if (isAudio) {
+                    searchPlaylist.push({ path: relativePath, index: playlistIndex, title: filenameWithoutExtension });
+                }
+
+                let mainAction = '';
                 if (isSng) {
-                  fileAction = `<button class="btn btn-light open-sng-btn" data-path="${esc(relativePath)}" style="width:100%;"><i class="bi bi-music-note-list"></i> ${esc(filenameWithoutExtension)}</button>`;
+                  mainAction = `<button class="result-main-btn open-sng-btn" data-path="${esc(relativePath)}"><i class="bi ${fileIcon} me-2"></i>${esc(filenameWithoutExtension)}</button>`;
                 } else if (isAudio) {
-                  fileAction = `<button class="btn btn-light play-audio-btn" data-path="${esc(relativePath)}" style="width:100%;"><i class="bi bi-volume-up"></i> ${esc(filenameWithoutExtension)}</button>`;
+                  mainAction = `<button class="result-main-btn play-audio-btn" data-path="${esc(relativePath)}" data-index="${playlistIndex}"><i class="bi ${fileIcon} me-2"></i>${esc(filenameWithoutExtension)}</button>`;
                 } else {
-                  fileAction = `<a class="btn btn-light download-btn" href="/media/${encodedRelPath}" download style="width:100%;"><i class="bi bi-download"></i> ${esc(filename)}</a>`;
+                  mainAction = `<a class="result-main-btn download-btn" href="/media/${encodedRelPath}" download><i class="bi ${fileIcon} me-2"></i>${esc(filename)}</a>`;
                 }
 
                 const hitcount = Number(file.hitcount);
@@ -62,20 +77,40 @@ function initSearch() {
                 const transcriptHits = Number(file.transcript_hits);
                 const safeTranscriptHits = Number.isFinite(transcriptHits) ? transcriptHits : 0;
                 const perfDate = (file.performance_date !== undefined && file.performance_date !== null)
-                  ? String(file.performance_date).trim()
-                  : '';
+                  ? String(file.performance_date).trim() : '';
 
+                const card = document.createElement('div');
+                card.className = 'result-card' + (isAudio ? ' result-card--audio' : '');
+                if (isAudio) {
+                    card.dataset.playPath = relativePath;
+                    card.dataset.playIndex = String(playlistIndex);
+                }
                 card.innerHTML = `
-                    <div class="card-body">
-                        <p>${fileAction}</p>
-                        <p><button class="btn btn-light btn-sm folder-open-btn" data-folder="${esc(parentFolder)}" data-file="${esc(relativePath)}" style="width:100%;"><i class="bi bi-folder"></i> ${esc(parentFolder || 'Ordner')}</button></p>
-                        <p class="card-text">Anzahl Downloads: ${safeHitcount}</p>
-                        ${ perfDate !== '' ? `<p class="card-text">Datum: ${esc(perfDate)}</p>` : ``}
-                        ${ file.transcript_hits !== undefined ? `<p class="card-text">${fulltextLabel}: ${safeTranscriptHits} ${fulltextAction}</p>` : ``}
+                  <div class="result-card-main">
+                    ${mainAction}
+                  </div>
+                  <div class="result-card-meta">
+                    <button class="result-folder-btn folder-open-btn btn btn-sm"
+                            data-folder="${esc(parentFolder)}"
+                            data-file="${esc(relativePath)}">
+                      <i class="bi bi-folder2 me-1"></i>${esc(parentFolder || 'Ordner')}
+                    </button>
+                    <div class="result-meta-pills">
+                      ${perfDate ? `<span class="result-meta-pill"><i class="bi bi-calendar3 me-1"></i>${esc(perfDate)}</span>` : ''}
+                      <span class="result-meta-pill"><i class="bi bi-arrow-down-circle me-1"></i>${safeHitcount}×</span>
+                      ${file.transcript_hits !== undefined ? `<span class="result-meta-pill fulltext">${fulltextAction} (${safeTranscriptHits})</span>` : ''}
                     </div>
+                  </div>
                 `;
                 resultsDiv.appendChild(card);
             });
+
+            // Register search results as the active playlist
+            if (typeof currentMusicFiles !== 'undefined') {
+                currentMusicFiles = searchPlaylist;
+                currentMusicIndex = -1;
+            }
+
             if (remaining > 0) {
                 const more = document.createElement('p');
                 more.className = 'text-muted';
@@ -285,14 +320,49 @@ function attachSearchFolderButtons() {
     });
 }
 
-function attachSearchAudioButtons() {
-    document.querySelectorAll('.play-audio-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const path = btn.dataset.path;
-            if (typeof player !== 'undefined' && player && typeof player.loadTrack === 'function') {
-                player.loadTrack(path);
+function _playSearchTrack(path, index, card) {
+    if (typeof player === 'undefined' || !player || typeof player.loadTrack !== 'function') return;
+
+    // Same-track guard
+    if (player.currentRelUrl === path) {
+        if (player.audio.ended || (player.audio.duration > 0 && player.audio.currentTime >= player.audio.duration - 0.25)) {
+            player.audio.currentTime = 0;
+            player.audio.play().catch(() => player._updatePlayState());
+        } else if (player.audio.paused) {
+            player.audio.play().catch(() => player._updatePlayState());
+        } else {
+            const c = player.container;
+            if (c) {
+                c.classList.remove('pop');
+                void c.offsetWidth;
+                c.classList.add('pop');
+                c.addEventListener('animationend', () => c.classList.remove('pop'), { once: true });
             }
+        }
+        return;
+    }
+
+    document.querySelectorAll('.result-card').forEach(c => c.classList.remove('currently-playing'));
+    card?.classList.add('currently-playing');
+
+    if (typeof currentMusicIndex !== 'undefined') currentMusicIndex = index;
+    if (typeof currentTrackPath !== 'undefined') currentTrackPath = path;
+
+    const isCollapsed = player.container && player.container.classList.contains('collapsed');
+    const reqId = crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2));
+    player.loadTrack(path, reqId, { expandPlayer: !isCollapsed });
+    setTimeout(preload_audio, 1000);
+}
+
+function attachSearchAudioButtons() {
+    document.querySelectorAll('.result-card--audio').forEach(card => {
+        card.addEventListener('click', (e) => {
+            // Ignore clicks on the folder button or fulltext links
+            if (e.target.closest('.folder-open-btn, .result-fulltext-btn, .show-transcript, .open-sng-link')) return;
+            e.preventDefault();
+            const path = card.dataset.playPath;
+            const index = parseInt(card.dataset.playIndex ?? '-1', 10);
+            _playSearchTrack(path, index, card);
         });
     });
 }

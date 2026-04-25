@@ -1017,6 +1017,29 @@ if (!window.__appAudioEndedBound) {
   const globalAudio = document.getElementById('globalAudio');
   if (globalAudio) {
     globalAudio.addEventListener('ended', () => {
+      const searchEl = document.querySelector('search');
+      const inSearchMode = searchEl && searchEl.style.display !== 'none';
+
+      if (inSearchMode) {
+        // In search mode: play next from search playlist directly
+        if (currentMusicIndex >= 0 && currentMusicIndex < currentMusicFiles.length - 1) {
+          currentMusicIndex++;
+          const nextFile = currentMusicFiles[currentMusicIndex];
+          currentTrackPath = nextFile.path;
+          // Mark the card as playing
+          document.querySelectorAll('.result-card').forEach(card => card.classList.remove('currently-playing'));
+          const nextCard = document.querySelector(`.result-card--audio[data-play-index="${currentMusicIndex}"]`);
+          if (nextCard) {
+            nextCard.classList.add('currently-playing');
+            nextCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+          const reqId = crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2));
+          player.loadTrack(nextFile.path, reqId, { expandPlayer: false });
+          setTimeout(preload_audio, 1000);
+        }
+        return;
+      }
+
       reloadDirectory().then(() => {
         // If we had a track playing, try to find it in the updated list.
         if (currentTrackPath) {
