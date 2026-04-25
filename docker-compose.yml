@@ -40,9 +40,12 @@ services:
       - ADMIN_KEY=${ADMIN_KEY}
       - SALT=${SALT}
       - DATABASE_URL=${DATABASE_URL}
-      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-4}
-      - GUNICORN_THREADS=${GUNICORN_THREADS:-8}
-      - GUNICORN_TIMEOUT=${GUNICORN_TIMEOUT:-300}
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
+      - GUNICORN_THREADS=${GUNICORN_THREADS:-2}
+      - GUNICORN_TIMEOUT=${GUNICORN_TIMEOUT:-30}
+      - GUNICORN_MAX_REQUESTS=${GUNICORN_MAX_REQUESTS:-300}
+      - GUNICORN_MAX_REQUESTS_JITTER=${GUNICORN_MAX_REQUESTS_JITTER:-50}
+      - MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-2}
     networks:
       - traefik
     labels:
@@ -70,7 +73,13 @@ services:
               flask run --host=0.0.0.0 --port=5000 --reload;
             else
               export FLASK_ENV=production FLASK_DEBUG=0 &&
-              gunicorn --workers \"$GUNICORN_WORKERS\" --worker-class gthread --threads \"$GUNICORN_THREADS\" --timeout \"$GUNICORN_TIMEOUT\" -b 0.0.0.0:5000 flask_app.app:app;
+              gunicorn --workers \"$GUNICORN_WORKERS\" \
+                       --worker-class gthread \
+                       --threads \"$GUNICORN_THREADS\" \
+                       --timeout \"$GUNICORN_TIMEOUT\" \
+                       --max-requests \"$GUNICORN_MAX_REQUESTS\" \
+                       --max-requests-jitter \"$GUNICORN_MAX_REQUESTS_JITTER\" \
+                       -b 0.0.0.0:5000 flask_app.app:app;
             fi"
 
 
