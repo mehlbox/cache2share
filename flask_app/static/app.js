@@ -257,7 +257,7 @@ function renderContent(data) {
     let share_link = '';
     // Render directories normally
     if (data.directories.length > 0) {
-      const areAllShort = data.directories.every(dir => dir.name.length <= 12);
+      const areAllShort = data.directories.every(dir => dir.name.length <= 8);
       if (areAllShort && data.breadcrumbs.length !== 1) {
         contentHTML += '<div class="directories-grid">';
         data.directories.forEach(dir => {

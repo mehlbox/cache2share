@@ -204,14 +204,14 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
 def return_folder_today():
     """Folders whose path contains today's date, accessed since midnight."""
     valid_keys = set(session.get("folders", {}).keys())
-    today_str = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d")
-    midnight = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    now = datetime.now(timezone.utc).astimezone()
+    today_str = now.strftime("%Y-%m-%d")
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     db_session = db.SessionFactory()
     rows = db_session.execute(
         select(FileAccessLog.rel_path)
         .where(
             FileAccessLog.timestamp >= midnight,
-            FileAccessLog.rel_path.like(f"%{today_str}%"),
         )
         .distinct()
     ).scalars().all()
@@ -229,8 +229,9 @@ def return_folder_today():
 def return_folder_yesterday():
     """Folders whose path contains yesterday's date, accessed since yesterday midnight."""
     valid_keys = set(session.get("folders", {}).keys())
-    yesterday_str = (datetime.now(timezone.utc).astimezone() - timedelta(days=1)).strftime("%Y-%m-%d")
-    midnight = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    now = datetime.now(timezone.utc).astimezone()
+    yesterday_str = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     yesterday_midnight = midnight - timedelta(days=1)
     db_session = db.SessionFactory()
     rows = db_session.execute(
@@ -238,7 +239,6 @@ def return_folder_yesterday():
         .where(
             FileAccessLog.timestamp >= yesterday_midnight,
             FileAccessLog.timestamp < midnight,
-            FileAccessLog.rel_path.like(f"%{yesterday_str}%"),
         )
         .distinct()
     ).scalars().all()

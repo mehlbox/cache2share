@@ -568,12 +568,9 @@ def api_browse(subpath):
 
     if subpath == 'heute' or subpath == 'gestern':
         foldernames = []
-        if len(a.return_folder_today()) > 0:
-            for item in a.return_folder_today():
-                foldernames.append({'name': item['rel_path'], 'path': item['rel_path']})
-        elif len(a.return_folder_yesterday()) > 0:
-            for item in a.return_folder_yesterday():
-                foldernames.append({'name': item['rel_path'], 'path': item['rel_path']})
+        folders = a.return_folder_today() if subpath == 'heute' else a.return_folder_yesterday()
+        for item in folders:
+            foldernames.append({'name': item['rel_path'], 'path': item['rel_path']})
 
         return jsonify({
             'breadcrumbs': generate_breadcrumbs(subpath),
