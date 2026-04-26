@@ -10,7 +10,9 @@ services:
     volumes:
       - ./pgdata:/var/lib/postgresql/data
     networks:
-      - traefik
+      app-internal:
+        aliases:
+          - ${DATABASE_HOST:-db}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
@@ -39,7 +41,8 @@ services:
       - SECRET_KEY=${SECRET_KEY}
       - ADMIN_KEY=${ADMIN_KEY}
       - SALT=${SALT}
-      - DATABASE_URL=${DATABASE_URL}
+      - DATABASE_HOST=${DATABASE_HOST:-db}
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DATABASE_HOST:-db}:5432/${POSTGRES_DB}
       - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
       - GUNICORN_THREADS=${GUNICORN_THREADS:-2}
       - GUNICORN_TIMEOUT=${GUNICORN_TIMEOUT:-30}
@@ -48,6 +51,7 @@ services:
       - MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-2}
     networks:
       - traefik
+      - app-internal
     labels:
       - "traefik.enable=true"
 
@@ -84,5 +88,7 @@ services:
 
 
 networks:
+  app-internal:
+    name: ${CONTAINER_NAME}-internal
   traefik:
     external: true

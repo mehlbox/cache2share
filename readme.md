@@ -63,7 +63,7 @@ cd webshare-app
 ### 2. Copy the example configuration
 
 ```bash
-cp example_config_files/.env .
+cp .env.example .env
 cp example_config_files/app_config.json .
 cp example_config_files/folder_mount_config.json .
 cp example_config_files/folder_secret_config.json .
@@ -74,7 +74,9 @@ cp example_config_files/transcription_config.yml .
 
 #### `.env`
 
-Controls the container name, host rule, and runtime mode used by Docker Compose.
+Controls the container name, host rule, runtime mode, and PostgreSQL connection used by Docker Compose.
+
+Set `DATABASE_HOST` to a stack-specific value such as `webshare-app-db` or `test-webshare-app-db`. Docker Compose builds the container `DATABASE_URL` from `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and `DATABASE_HOST`; the `DATABASE_URL` entry in `.env` is only for scripts run outside Docker Compose.
 
 #### `app_config.json`
 
