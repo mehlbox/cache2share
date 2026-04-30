@@ -71,20 +71,25 @@ services:
       - "traefik.http.services.${CONTAINER_NAME}.loadbalancer.server.port=5000"
 
     entrypoint: ["sh", "-c", "pip install -r requirements.txt -q && exec \"$@\"", "--"]
-    command: >
-      sh -c "if [ \"$APP_ENV\" = \"development\" ]; then
-              export FLASK_ENV=development FLASK_DEBUG=1 &&
-              flask run --host=0.0.0.0 --port=5000 --reload;
-            else
-              export FLASK_ENV=production FLASK_DEBUG=0 &&
-              gunicorn --workers \"$GUNICORN_WORKERS\" \
-                       --worker-class gthread \
-                       --threads \"$GUNICORN_THREADS\" \
-                       --timeout \"$GUNICORN_TIMEOUT\" \
-                       --max-requests \"$GUNICORN_MAX_REQUESTS\" \
-                       --max-requests-jitter \"$GUNICORN_MAX_REQUESTS_JITTER\" \
-                       -b 0.0.0.0:5000 flask_app.app:app;
-            fi"
+    command:
+      - sh
+      - -c
+      - |
+          if [ "$APP_ENV" = "development" ]; then
+            export FLASK_ENV=development FLASK_DEBUG=1
+            exec flask run --host=0.0.0.0 --port=5000 --reload
+          else
+            export FLASK_ENV=production FLASK_DEBUG=0
+            exec gunicorn \
+              --workers "$GUNICORN_WORKERS" \
+              --worker-class gthread \
+              --threads "$GUNICORN_THREADS" \
+              --timeout "$GUNICORN_TIMEOUT" \
+              --max-requests "$GUNICORN_MAX_REQUESTS" \
+              --max-requests-jitter "$GUNICORN_MAX_REQUESTS_JITTER" \
+              -b 0.0.0.0:5000 \
+              flask_app.app:app
+          fi
 
 
 networks:
