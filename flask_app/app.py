@@ -43,6 +43,8 @@ from . import searchlog_browser as slb
 app_config = auth.return_app_config()
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
+LOCAL_THEME_PATH = PROJECT_ROOT / 'flask_app' / 'static' / 'theme.local.css'
+LOCAL_BRAND_LOGO_PATH = PROJECT_ROOT / 'flask_app' / 'custom_logo' / 'logoLocal.png'
 
 # Keep eviction aligned with the explicit cache.touch() calls in serve_file().
 # We want frequently accessed media to remain in cache, so recency must be based
@@ -188,7 +190,12 @@ def security_guard():
 @app.context_processor
 def inject_csrf_token():
     expired = auth.get_expired_folders() if auth.is_admin() else []
-    return {'csrf_token': _ensure_csrf_token(), 'expired_folders': expired}
+    return {
+        'csrf_token': _ensure_csrf_token(),
+        'expired_folders': expired,
+        'local_theme_available': LOCAL_THEME_PATH.is_file(),
+        'local_brand_logo_available': LOCAL_BRAND_LOGO_PATH.is_file(),
+    }
 
 @app.route('/admin', methods=['GET'])
 def admin_login_page():
