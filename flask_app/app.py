@@ -552,13 +552,31 @@ def custom_logo(filename):
 def serve_sw():
     return send_from_directory(os.path.join(app.root_path, 'static'), 'sw.js', mimetype='application/javascript')
 
+@app.errorhandler(404)
+@app.errorhandler(500)
+def api_json_error(e):
+    """Return JSON instead of HTML for errors on /api/ routes."""
+    if request.path.startswith('/api/'):
+        code = e.code if hasattr(e, 'code') else 500
+        return jsonify({'error': str(e)}), code
+    return e
+
+
 # API endpoint for AJAX: returns JSON for a given directory.
 @app.route('/api/path/', defaults={'subpath': ''})
 @app.route('/api/path/<path:subpath>')
 @auth.require_secret
 def api_browse(subpath):
+    try:
+        return _api_browse_inner(subpath)
+    except Exception as e:
+        app.logger.exception("Unexpected error in api_browse for subpath=%r", subpath)
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+def _api_browse_inner(subpath):
     toplist_categories = app_config.get('toplist_categories', None)
-    
+
     if subpath == '': # root directory
         foldernames = []
         for foldername, _ in session['folders'].items():
@@ -650,6 +668,7 @@ def api_browse(subpath):
         response['playfile'] = os.path.join(subpath, playfile).replace(os.sep, '/')
 
     return jsonify(response)
+
 
 @app.route("/media/<path:subpath>")
 @auth.require_secret
