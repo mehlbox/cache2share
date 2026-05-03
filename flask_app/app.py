@@ -680,7 +680,9 @@ def serve_file(subpath):
     if not os.path.isfile(full_path):
         app.logger.error(f"File not found: {full_path}")
         return "File not found", 404
-    
+
+    # Canonical cache key: absolute filesystem path, share-name-independent.
+    fp_str = str(full_path)
     filesize = os.path.getsize(full_path)
     filename = os.path.basename(full_path)
 
@@ -753,8 +755,8 @@ def serve_file(subpath):
     if mime.startswith('image/'):
         small    = request.args.get('thumbnail') == 'true'
         download = request.args.get('download')  == 'true'
-        name, ext = os.path.splitext(subpath)
-        orig_key  = subpath
+        name, ext = os.path.splitext(fp_str)
+        orig_key  = fp_str
         small_key = f"{name}_small{ext}"
 
         # --- Download path: always serve original full-size file from cache_image_full ---
@@ -786,7 +788,7 @@ def serve_file(subpath):
             if do_log:
                 if not _is_duplicate_request(req_id):
                     a.log_file_access(
-                        orig_key,
+                        subpath,
                         os.path.getsize(full_file_path),
                         mime,
                         ip_address,
@@ -868,7 +870,7 @@ def serve_file(subpath):
         if do_log and not small:
             if not _is_duplicate_request(req_id):
                 a.log_file_access(
-                    cache_key,
+                    subpath,
                     os.path.getsize(file_path),
                     mime,
                     ip_address,
@@ -882,18 +884,18 @@ def serve_file(subpath):
 
     # 5) Non-image branch: check if cached; if not, fill cache synchronously and then serve from cache
     try:
-        with cache.read(subpath) as reader:
+        with cache.read(fp_str) as reader:
             file_path = reader.name
             cached_hit = True
         # Audio/video/other hits must refresh recency so active files are not culled.
-        cache.touch(subpath)
+        cache.touch(fp_str)
     except KeyError:
         cached_hit = False
         try:
             # Copy full file into diskcache (blocks the request; avoids serving partial content)
             with open(full_path, 'rb') as source:
-                cache.set(subpath, source, read=True)
-            with cache.read(subpath) as reader:
+                cache.set(fp_str, source, read=True)
+            with cache.read(fp_str) as reader:
                 file_path = reader.name
             app.logger.info(f"Cached {subpath}")
         except Exception as e:
