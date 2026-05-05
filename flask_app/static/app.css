@@ -821,9 +821,9 @@ a.show-transcript:hover {
 }
 
 .highlight {
-  background-color: #fffbcc;
-  padding: 2px 4px;
-  border-radius: 4px;
+  background-color: #fffac0;
+  padding: 1px 0;
+  border-radius: 2px;
 }
 
 #transcriptContent code.timecode-link {

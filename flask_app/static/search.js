@@ -179,6 +179,11 @@ function initSearch() {
     form.addEventListener('submit', function(e) {
         e.preventDefault();
         const query = document.getElementById('query').value.trim();
+        if (query.length < 3) {
+            const resultsDiv = document.getElementById('results');
+            if (resultsDiv) resultsDiv.innerHTML = '<div class="alert alert-warning">Bitte mindestens 3 Zeichen eingeben.</div>';
+            return;
+        }
         const includeTranscript = document.getElementById('includeTranscript').checked;
         const spinnerTimer = setTimeout(() => {
             if (typeof showSpinner === 'function') showSpinner();
@@ -240,7 +245,8 @@ function initSearch() {
                 data = {};
             }
             if (!response.ok) {
-                const message = (data && data.error) ? data.error : `Search failed (${response.status})`;
+                let message = (data && data.error) ? data.error : `Search failed (${response.status})`;
+                if (response.status === 429) message = 'Zu viele Anfragen – bitte kurz warten und erneut versuchen.';
                 throw new Error(message);
             }
             return data;
