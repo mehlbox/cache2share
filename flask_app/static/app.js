@@ -263,6 +263,10 @@ function renderContent(data) {
         data.directories.forEach(dir => {
           const dirPath = String(dir.path || '');
           const dirName = String(dir.name || '');
+          if (dir.broken) {
+            contentHTML += `<div class="directory-item"><a href="#" class="directory-link broken-mount" data-path="${esc(dirPath)}" data-folder-name="${esc(dirName)}" title="Netzlaufwerk nicht erreichbar"><i class="bi bi-exclamation-triangle-fill text-warning"></i> ${esc(dirName)}</a></div>`;
+            return;
+          }
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
             share_link = `<a href="#" class="create-share" data-url="${esc(dirPath)}"><i class="bi bi-gear"></i></a>`;
           } else {
@@ -287,6 +291,10 @@ function renderContent(data) {
         data.directories.forEach(dir => {
           const dirPath = String(dir.path || '');
           const dirName = String(dir.name || '');
+          if (dir.broken) {
+            contentHTML += `<li class="directory-item"><a href="#" class="directory-link broken-mount" data-path="${esc(dirPath)}" data-folder-name="${esc(dirName)}" title="Netzlaufwerk nicht erreichbar"><i class="bi bi-exclamation-triangle-fill text-warning"></i> ${esc(dirName)}</a></li>`;
+            return;
+          }
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
             share_link = `<a href="#" class="create-share" data-url="${esc(dirPath)}"><i class="bi bi-gear"></i></a>`;
           } else {
@@ -370,6 +378,9 @@ function renderContent(data) {
   }
 
   // Insert generated content
+  if (!contentHTML && data.breadcrumbs && data.breadcrumbs.length > 0) {
+    contentHTML = `<p class="text-muted text-center">Dieser Ordner ist leer.</p>`;
+  }
   document.getElementById('content').innerHTML = contentHTML;
 
   // Attach event listeners for directories
@@ -556,8 +567,23 @@ async function openTokenModal(relPath) {
 
 // Attach event listeners for directory, breadcrumb, file, and transcript links.
 function attachEventListeners() {
+  // Broken mount clicks — show info modal instead of navigating.
+  document.querySelectorAll('.broken-mount').forEach(link => {
+    link.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      const folderName = this.getAttribute('data-folder-name') || this.getAttribute('data-path') || '';
+      const nameEl = document.getElementById('brokenMountName');
+      if (nameEl) nameEl.textContent = folderName;
+      const modalEl = document.getElementById('brokenMountModal');
+      if (modalEl && window.bootstrap) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+      }
+    });
+  });
+
   // Directory link clicks.
-  document.querySelectorAll('.directory-link').forEach(link => {
+  document.querySelectorAll('.directory-link:not(.broken-mount)').forEach(link => {
     link.addEventListener('click', function (event) {
       event.preventDefault();
       const newPath = this.getAttribute('data-path');

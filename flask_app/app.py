@@ -554,8 +554,14 @@ def api_browse(subpath):
     
     if subpath == '': # root directory
         foldernames = []
-        for foldername, _ in session['folders'].items():
-            foldernames.append({'name': foldername, 'path': foldername})
+        for foldername, folderpath in session['folders'].items():
+            entry = {'name': foldername, 'path': foldername}
+            try:
+                if not any(True for _ in os.scandir(folderpath)):
+                    entry['broken'] = True
+            except OSError:
+                entry['broken'] = True
+            foldernames.append(entry)
 
         return jsonify({
             'breadcrumbs': generate_breadcrumbs(),
