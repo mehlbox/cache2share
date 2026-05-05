@@ -1,3 +1,4 @@
+import hashlib
 import os
 import secrets
 import time
@@ -69,6 +70,9 @@ cache_image      = _create_media_cache(CACHE_DIRS['image'],      app_config['fil
 cache_image_full = _create_media_cache(CACHE_DIRS['image_full'], app_config.get('filecache_size_limit_image_full', app_config['filecache_size_limit_image']) * 1024**3)
 cache_video      = _create_media_cache(CACHE_DIRS['video'],      app_config['filecache_size_limit_video']  * 1024**3)
 cache_other      = _create_media_cache(CACHE_DIRS['other'],      app_config['filecache_size_limit_other']  * 1024**3)
+
+# Directory listing cache — persists folder structure for offline fallback.
+cache_dirlist    = diskcache.Cache(str(PROJECT_ROOT / 'filecache'), size_limit=50 * 1024**2)
 
 _logged_request_ids = OrderedDict()
 _logged_request_ids_lock = threading.Lock()
@@ -504,6 +508,178 @@ def generate_breadcrumbs(subpath=None):
     return breadcrumbs
 
 
+# ---------------------------------------------------------------------------
+# Directory listing cache helpers (offline fallback)
+# ---------------------------------------------------------------------------
+
+def _dir_cache_key(base_path: str, subpath: str) -> str:
+    """Stable SHA-256 key for a directory listing entry."""
+    return hashlib.sha256(f"{base_path}::{subpath}".encode()).hexdigest()
+
+
+def _save_dir_listing(base_path: str, subpath: str, data: dict):
+    """Persist a successful directory listing to the dirlist cache."""
+    try:
+        cache_dirlist.set(_dir_cache_key(base_path, subpath), data)
+    except Exception as e:
+        app.logger.warning("Failed to cache dir listing for %s: %s", subpath, e)
+
+
+def _load_dir_listing(base_path: str, subpath: str):
+    """Return a previously cached directory listing, or None if not cached."""
+    try:
+        return cache_dirlist.get(_dir_cache_key(base_path, subpath))
+    except Exception:
+        return None
+
+
+def _build_dir_listing_from_cache(directory: str, subpath: str):
+    """
+    Reconstruct a virtual directory listing by scanning the keys stored
+    in all media caches whose absolute path starts with `directory`.
+    Returns (directories, files) or None when nothing matches.
+    Only subdirectories that have at least one cached file beneath them
+    (at any depth) are included, so dead folders are not shown.
+    """
+    music_exts = ('.mp3',)
+    image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
+
+    prefix = directory.rstrip('/') + '/'
+    # Maps subdir name -> True when at least one real file exists under it
+    dirs_found: dict[str, bool] = {}
+    files_found = []
+    seen_files = set()
+
+    for cache_obj in (cache_audio, cache_image, cache_image_full, cache_video, cache_other):
+        try:
+            for key in cache_obj:
+                if not isinstance(key, str) or not key.startswith(prefix):
+                    continue
+                # Path relative to this directory
+                rel = key[len(prefix):].replace('\\', '/')
+                parts = [p for p in rel.split('/') if p]
+                if not parts:
+                    continue
+                if len(parts) == 1:
+                    fname = parts[0]
+                    base_name, _ = os.path.splitext(fname)
+                    if base_name.endswith('_small'):
+                        continue  # skip thumbnail variants stored in cache_image
+                    if fname in seen_files:
+                        continue
+                    seen_files.add(fname)
+                    lower = fname.lower()
+                    if lower.endswith(music_exts):
+                        file_type = 'music'
+                    elif lower.endswith(image_exts):
+                        file_type = 'image'
+                    else:
+                        file_type = 'other'
+                    rel_path = ((subpath + '/' + fname) if subpath else fname).replace(os.sep, '/')
+                    files_found.append({
+                        'name': fname,
+                        'path': rel_path,
+                        'file_type': file_type,
+                        'has_transcript': False,
+                    })
+                else:
+                    # parts[0] is a subdir; mark it as having cached content
+                    dirs_found[parts[0]] = True
+        except Exception:
+            pass
+
+    if not dirs_found and not files_found:
+        return None
+
+    directories = sorted(
+        [
+            {
+                'name': dname,
+                'path': ((subpath + '/' + dname) if subpath else dname).replace(os.sep, '/'),
+                'share': False,
+            }
+            for dname, has_content in dirs_found.items()
+            if has_content
+        ],
+        key=lambda d: d['name'],
+    )
+    files_found.sort(key=lambda f: f['name'])
+    return directories, files_found
+
+
+def _file_in_media_cache(abs_path: str) -> bool:
+    """Return True if abs_path (or its display variant) is present in any media cache."""
+    name, ext = os.path.splitext(abs_path)
+    small_key = f"{name}_small{ext}"
+    for cache_obj in (cache_audio, cache_image, cache_image_full, cache_video, cache_other):
+        try:
+            if abs_path in cache_obj or small_key in cache_obj:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _cached_dir_fallback(base_path: str, subpath: str, playfile, directory: str = ''):
+    """Return a JSONified cached directory listing marked as offline, or None.
+
+    Tries in order:
+    1. Previously persisted directory listing (fast, exact).
+    2. Listing reconstructed from media cache keys (works even for
+       directories that were never browsed while online).
+    """
+    def _make_response(dirs, files):
+        data = {
+            'breadcrumbs': generate_breadcrumbs(subpath),
+            'directories': dirs,
+            'files': files,
+            'folder_today': a.return_folder_today(),
+            'folder_yesterday': a.return_folder_yesterday(),
+            'source_offline': True,
+        }
+        if playfile:
+            data['playfile'] = os.path.join(subpath, playfile).replace(os.sep, '/')
+        return jsonify(data)
+
+    def _mark_uncached_files(files):
+        """Set broken=True on file entries whose content is not in any media cache."""
+        for f in files:
+            abs_path = os.path.join(base_path, *f['path'].split('/')[1:]) if base_path else ''
+            if abs_path and not _file_in_media_cache(abs_path):
+                f['broken'] = True
+
+    # 1. Persisted listing
+    cached = _load_dir_listing(base_path, subpath)
+    if cached is not None:
+        cached = dict(cached)
+        cached['source_offline'] = True
+        cached['folder_today'] = a.return_folder_today()
+        cached['folder_yesterday'] = a.return_folder_yesterday()
+        if playfile:
+            cached['playfile'] = os.path.join(subpath, playfile).replace(os.sep, '/')
+        # Mark subdirs that have no cached content as broken (gray, unclickable).
+        if directory:
+            result = _build_dir_listing_from_cache(directory, subpath)
+            cached_dir_names = {d['name'] for d in result[0]} if result else set()
+            for d in cached.get('directories', []):
+                if d.get('name') not in cached_dir_names:
+                    d['broken'] = True
+        _mark_uncached_files(cached.get('files', []))
+        return jsonify(cached)
+
+    # 2. Reconstruct from media cache keys
+    if directory:
+        result = _build_dir_listing_from_cache(directory, subpath)
+        if result is not None:
+            dirs, files = result
+            # Files from _build_dir_listing_from_cache are already guaranteed to
+            # be in cache (they were found by iterating cache keys), so no extra
+            # marking needed here.
+            return _make_response(dirs, files)
+
+    return None
+
+
 def human_readable_size(num_bytes):
     """
     Convert a byte count into a human-readable string (e.g., 1.2 MB).
@@ -579,8 +755,21 @@ def _api_browse_inner(subpath):
 
     if subpath == '': # root directory
         foldernames = []
-        for foldername, _ in session['folders'].items():
-            foldernames.append({'name': foldername, 'path': foldername})
+        for foldername, folderpath in session['folders'].items():
+            entry = {'name': foldername, 'path': foldername}
+            is_broken = False
+            try:
+                if not any(True for _ in os.scandir(folderpath)):
+                    is_broken = True
+            except OSError:
+                is_broken = True
+            if is_broken:
+                has_cache = _build_dir_listing_from_cache(folderpath, foldername) is not None
+                if has_cache:
+                    entry['offline'] = True  # navigable, served from cache
+                else:
+                    entry['broken'] = True   # unreachable, no cache — show grayed out
+            foldernames.append(entry)
 
         return jsonify({
             'breadcrumbs': generate_breadcrumbs(),
@@ -632,27 +821,67 @@ def _api_browse_inner(subpath):
         app.logger.warning(f"Requested root '{root}' not found in session folders")
         return jsonify({'error': 'Directory not found'}), 404
     directory = os.path.join(base_path, *relative_parts)
-    
+
     playfile = None
-    
+
     try:
         directory = check_path(directory)
     except (ValueError, PermissionError) as e:
         return jsonify({'error': str(e)}), 403
+    except OSError:
+        # Source filesystem unreachable — serve from cache.
+        directory_norm = os.path.normpath(os.path.join(base_path, *relative_parts))
+        fb = _cached_dir_fallback(base_path, subpath, None, directory=directory_norm)
+        if fb:
+            return fb
+        return jsonify({'error': 'Directory not found'}), 404
 
     # Check if the constructed directory exists.
     if not os.path.isdir(directory):
+        if not os.path.isfile(directory):
+            # Neither dir nor file — source is offline (mount gone).
+            fb = _cached_dir_fallback(base_path, subpath, None, directory=str(directory))
+            if fb:
+                return fb
         # Assume the last segment is a filename; remove it.
         if relative_parts:
             playfile = relative_parts.pop()  # Get the filename.
             directory = os.path.join(base_path, *relative_parts)
             # Rebuild subpath to reflect the directory (without the file).
             subpath = '/'.join([root] + relative_parts)
-        # If the parent directory still doesn't exist, return error.
+        # If the parent directory still doesn't exist, try cache then error.
         if not os.path.isdir(directory):
+            fb = _cached_dir_fallback(base_path, subpath, playfile, directory=str(directory))
+            if fb:
+                return fb
             return jsonify({'error': 'Directory not found'}), 404
 
-    directories, files = list_directory_contents(directory, subpath)
+    try:
+        directories, files = list_directory_contents(directory, subpath)
+    except OSError:
+        # Source went offline between the isdir check and the scandir call.
+        fb = _cached_dir_fallback(base_path, subpath, playfile, directory=str(directory))
+        if fb:
+            return fb
+        return jsonify({'error': 'Directory not available'}), 503
+
+    # If the scan returned nothing, check whether the mount point itself is
+    # accessible. An empty-but-reachable directory is just empty — don't fall
+    # back to cache. Only fall back if the parent mount root is inaccessible
+    # (scandir raises OSError or the root itself is unreadable).
+    if not directories and not files:
+        try:
+            os.stat(directory)
+            mount_root = os.path.join(base_path)
+            os.stat(mount_root)
+            root_accessible = any(True for _ in os.scandir(mount_root))
+        except OSError:
+            root_accessible = False
+        if not root_accessible:
+            fb = _cached_dir_fallback(base_path, subpath, playfile, directory=str(directory))
+            if fb:
+                return fb
+
     breadcrumbs = generate_breadcrumbs(subpath)
     
     response = {
@@ -666,6 +895,10 @@ def _api_browse_inner(subpath):
     # If a filename was selected include it.
     if playfile:
         response['playfile'] = os.path.join(subpath, playfile).replace(os.sep, '/')
+
+    # Persist successful listing for offline fallback (only when non-empty).
+    if directories or files:
+        _save_dir_listing(base_path, subpath, response)
 
     return jsonify(response)
 
@@ -696,12 +929,38 @@ def serve_file(subpath):
     except (ValueError, PermissionError) as e:
         return jsonify({'Unauthorized': str(e)}), 403
 
+    # Canonical cache key: absolute filesystem path, share-name-independent.
+    fp_str = str(full_path)
+
     if not os.path.isfile(full_path):
+        # Source may be offline — attempt to serve from existing media cache.
+        _mime_fb, _ = mimetypes.guess_type(fp_str)
+        _mime_fb = _mime_fb or 'application/octet-stream'
+        if _mime_fb.startswith('audio/'):
+            _fb_cache = cache_audio
+        elif _mime_fb.startswith('image/'):
+            _fb_cache = cache_image
+        elif _mime_fb.startswith('video/'):
+            _fb_cache = cache_video
+        else:
+            _fb_cache = cache_other
+        try:
+            with _fb_cache.read(fp_str) as reader:
+                _fb_path = reader.name
+            app.logger.info("Serving %s from cache (source offline)", subpath)
+            _fb_resp = send_file(
+                _fb_path, mimetype=_mime_fb, conditional=True,
+                as_attachment=as_attachment,
+                download_name=os.path.basename(fp_str) if as_attachment else None,
+            )
+            _fb_resp.headers['Content-Disposition'] = 'attachment' if as_attachment else 'inline'
+            _fb_resp.headers['Cache-Control'] = 'public, max-age=86400'
+            return _fb_resp
+        except KeyError:
+            pass
         app.logger.error(f"File not found: {full_path}")
         return "File not found", 404
 
-    # Canonical cache key: absolute filesystem path, share-name-independent.
-    fp_str = str(full_path)
     filesize = os.path.getsize(full_path)
     filename = os.path.basename(full_path)
 

@@ -202,6 +202,12 @@ function paintFile() {
 function renderContent(data) {
   const esc = safeHtml;
 
+  // Show offline warning when directory listing is served from cache.
+  const offlineAlert = document.getElementById('offline-alert');
+  if (offlineAlert) {
+    offlineAlert.classList.toggle('d-none', !data.source_offline);
+  }
+
   // Render breadcrumbs
   let breadcrumbHTML = '';
   data.breadcrumbs.forEach((crumb, index) => {
@@ -263,6 +269,16 @@ function renderContent(data) {
         data.directories.forEach(dir => {
           const dirPath = String(dir.path || '');
           const dirName = String(dir.name || '');
+          if (dir.broken) {
+            const icon = data.breadcrumbs.length === 1 ? '<i class="bi bi-exclamation-triangle-fill text-warning"></i>' : '<i class="bi bi-folder"></i>';
+            contentHTML += `<div class="directory-item"><span class="directory-no-cache">${icon} ${esc(dirName)}</span></div>`;
+            return;
+          }
+          if (dir.offline) {
+            const icon = data.breadcrumbs.length === 1 ? '<i class="bi bi-exclamation-triangle-fill text-warning"></i>' : '<i class="bi bi-folder"></i>';
+            contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}">${icon} ${esc(dirName)}</a></div>`;
+            return;
+          }
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
             share_link = `<a href="#" class="create-share" data-url="${esc(dirPath)}"><i class="bi bi-gear"></i></a>`;
           } else {
@@ -287,6 +303,16 @@ function renderContent(data) {
         data.directories.forEach(dir => {
           const dirPath = String(dir.path || '');
           const dirName = String(dir.name || '');
+          if (dir.broken) {
+            const icon = data.breadcrumbs.length === 1 ? '<i class="bi bi-exclamation-triangle-fill text-warning"></i>' : '<i class="bi bi-folder"></i>';
+            contentHTML += `<li class="directory-item"><span class="directory-no-cache">${icon} ${esc(dirName)}</span></li>`;
+            return;
+          }
+          if (dir.offline) {
+            const icon = data.breadcrumbs.length === 1 ? '<i class="bi bi-exclamation-triangle-fill text-warning"></i>' : '<i class="bi bi-folder"></i>';
+            contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}">${icon} ${esc(dirName)}</a></li>`;
+            return;
+          }
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
             share_link = `<a href="#" class="create-share" data-url="${esc(dirPath)}"><i class="bi bi-gear"></i></a>`;
           } else {
@@ -317,6 +343,11 @@ function renderContent(data) {
         const fileType = String(file.file_type || '');
         const fileName = String(file.name || '');
         const displayName = fileName.replace('.mp3', '');
+        if (file.broken) {
+          let brokenSymbol = fileType === 'music' ? '<i class="bi bi-volume-up text-secondary"></i>' : '<i class="bi bi-file-earmark text-secondary"></i>';
+          contentHTML += `<li class="file-item"><span class="directory-no-cache">${brokenSymbol} <span class="text-secondary">${esc(displayName)}</span></span></li>`;
+          return;
+        }
         let symbol = '<i class="bi bi-file-earmark"></i>';
         if (fileType === 'music') {
           symbol = '<i class="bi bi-volume-up"></i>';
@@ -344,6 +375,16 @@ function renderContent(data) {
         const filePath = String(file.path || '');
         const fileName = String(file.name || '');
         const fileType = String(file.file_type || '');
+        if (file.broken) {
+          contentHTML += `
+            <div class="image-item">
+              <span class="directory-no-cache">
+                <i class="bi bi-image text-secondary" style="font-size:2rem"></i>
+                <span class="file-name text-secondary">${esc(fileName)}</span>
+              </span>
+            </div>`;
+          return;
+        }
         const encodedPath = encodeSubpath(filePath);
         const thumbUrl = `${encodedPath}?thumbnail=true`;
         contentHTML += `
@@ -370,6 +411,9 @@ function renderContent(data) {
   }
 
   // Insert generated content
+  if (!contentHTML && data.breadcrumbs && data.breadcrumbs.length > 0) {
+    contentHTML = `<p class="text-muted text-center">Dieser Ordner ist leer.</p>`;
+  }
   document.getElementById('content').innerHTML = contentHTML;
 
   // Attach event listeners for directories
@@ -556,8 +600,23 @@ async function openTokenModal(relPath) {
 
 // Attach event listeners for directory, breadcrumb, file, and transcript links.
 function attachEventListeners() {
+  // Broken mount clicks — show info modal instead of navigating.
+  document.querySelectorAll('.broken-mount').forEach(link => {
+    link.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      const folderName = this.getAttribute('data-folder-name') || this.getAttribute('data-path') || '';
+      const nameEl = document.getElementById('brokenMountName');
+      if (nameEl) nameEl.textContent = folderName;
+      const modalEl = document.getElementById('brokenMountModal');
+      if (modalEl && window.bootstrap) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+      }
+    });
+  });
+
   // Directory link clicks.
-  document.querySelectorAll('.directory-link').forEach(link => {
+  document.querySelectorAll('.directory-link:not(.broken-mount)').forEach(link => {
     link.addEventListener('click', function (event) {
       event.preventDefault();
       const newPath = this.getAttribute('data-path');

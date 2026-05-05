@@ -762,6 +762,12 @@ div.directory-item a, li.directory-item a, li.file-item a, li.link-item a {
   cursor: pointer;
 }
 
+.directory-no-cache {
+  cursor: default;
+  opacity: 0.45;
+  user-select: none;
+}
+
 /* Directory Items (in a list) */
 .directory-item, .link-item, .directory-item, .file-item {
   margin-bottom: 10px;
@@ -833,9 +839,9 @@ a.show-transcript:hover {
 }
 
 .highlight {
-  background-color: rgba(246, 195, 68, 0.25);
-  padding: 2px 4px;
-  border-radius: 4px;
+  background-color: #fffac0;
+  padding: 1px 0;
+  border-radius: 2px;
 }
 
 #transcriptContent code.timecode-link {

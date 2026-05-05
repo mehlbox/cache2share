@@ -23,8 +23,11 @@ ALL_GROUP_KEYS = set(FILETYPE_GROUPS.keys())
 
 MAX_QUERY_LENGTH = 200
 MAX_CATEGORY_LENGTH = 80
-MAX_WORDS = 8
+MAX_FOLDER_LENGTH = 120
+MAX_WORDS = 12
+MAX_FILETYPES = 10
 MAX_DISPLAY_RESULTS = 20
+ALLOWED_FILETYPES = ALL_GROUP_KEYS | {"other"}
 
 
 def _create_search_log(
@@ -130,6 +133,10 @@ def searchcommand():
     datefrom     = request.form.get("datefrom", "").strip()
     dateto       = request.form.get("dateto", "").strip()
     filetypes = [ft.strip().lower() for ft in request.form.getlist("filetype") if ft.strip()]
+    # Clamp list size before any further processing
+    filetypes = filetypes[:MAX_FILETYPES]
+    # Drop unknown values — only accept defined groups + "other"
+    filetypes = [ft for ft in filetypes if ft in ALLOWED_FILETYPES]
     include_transcript = request.form.get("includeTranscript") in ["true", "on"]
     if not filetypes:
         filetypes = ["audio"]
@@ -165,31 +172,41 @@ def searchcommand():
     if len(query_text) > MAX_QUERY_LENGTH:
         return _search_validation_error(
             search_log,
-            f"Query too long (max {MAX_QUERY_LENGTH} characters)",
+            f"Suchanfrage zu lang (max. {MAX_QUERY_LENGTH} Zeichen)",
+        )
+    if len(query_text) < 3:
+        return _search_validation_error(
+            search_log,
+            "Suchanfrage zu kurz (mind. 3 Zeichen)",
         )
     if len(category) > MAX_CATEGORY_LENGTH:
         return _search_validation_error(
             search_log,
-            f"Category too long (max {MAX_CATEGORY_LENGTH} characters)",
+            f"Kategorie zu lang (max. {MAX_CATEGORY_LENGTH} Zeichen)",
+        )
+    if len(searchfolder) > MAX_FOLDER_LENGTH:
+        return _search_validation_error(
+            search_log,
+            f"Ordnername zu lang (max. {MAX_FOLDER_LENGTH} Zeichen)",
         )
     if datefrom and not _is_valid_iso_date(datefrom):
         return _search_validation_error(
             search_log,
-            "Invalid datefrom format (expected YYYY-MM-DD)",
+            "Ungültiges Datumsformat für 'Von' (erwartet: JJJJ-MM-TT)",
         )
     if dateto and not _is_valid_iso_date(dateto):
         return _search_validation_error(
             search_log,
-            "Invalid dateto format (expected YYYY-MM-DD)",
+            "Ungültiges Datumsformat für 'Bis' (erwartet: JJJJ-MM-TT)",
         )
     if datefrom and dateto and datefrom > dateto:
-        return _search_validation_error(search_log, "datefrom must be <= dateto")
+        return _search_validation_error(search_log, "'Von'-Datum darf nicht nach 'Bis'-Datum liegen")
 
     words = [w for w in query_text.split() if w]
     if len(words) > MAX_WORDS:
         return _search_validation_error(
             search_log,
-            f"Too many search words (max {MAX_WORDS})",
+            f"Zu viele Suchbegriffe (max. {MAX_WORDS})",
         )
 
     db_session = db.SessionFactory()
@@ -252,26 +269,25 @@ def searchcommand():
 
     where_clause = and_(*conditions) if conditions else None
 
-    count_stmt = select(func.count()).select_from(FIE)
-    if where_clause is not None:
-        count_stmt = count_stmt.where(where_clause)
-    total_results = db_session.execute(count_stmt).scalar_one()
-    _update_search_log(search_log, status="ok", result_count=total_results)
+    total_count_expr = func.count().over().label("_total")
 
     if include_transcript:
         transcript_hit_expr = _transcript_hit_expr(words).label("transcript_hits")
-        main_stmt = select(FIE, transcript_hit_expr).order_by(
+        main_stmt = select(FIE, transcript_hit_expr, total_count_expr).order_by(
             transcript_hit_expr.desc(),
             FIE.hitcount.desc(),
             FIE.id.asc(),
         )
     else:
-        main_stmt = select(FIE).order_by(FIE.hitcount.desc(), FIE.id.asc())
+        main_stmt = select(FIE, total_count_expr).order_by(FIE.hitcount.desc(), FIE.id.asc())
 
     if where_clause is not None:
         main_stmt = main_stmt.where(where_clause)
     main_stmt = main_stmt.limit(MAX_DISPLAY_RESULTS)
     raw_results = db_session.execute(main_stmt).all()
+
+    total_results = int(raw_results[0]._total) if raw_results else 0
+    _update_search_log(search_log, status="ok", result_count=total_results)
 
     results = []
     for row in raw_results:
