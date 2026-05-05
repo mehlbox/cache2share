@@ -202,6 +202,12 @@ function paintFile() {
 function renderContent(data) {
   const esc = safeHtml;
 
+  // Show offline warning when directory listing is served from cache.
+  const offlineAlert = document.getElementById('offline-alert');
+  if (offlineAlert) {
+    offlineAlert.classList.toggle('d-none', !data.source_offline);
+  }
+
   // Render breadcrumbs
   let breadcrumbHTML = '';
   data.breadcrumbs.forEach((crumb, index) => {
@@ -264,7 +270,11 @@ function renderContent(data) {
           const dirPath = String(dir.path || '');
           const dirName = String(dir.name || '');
           if (dir.broken) {
-            contentHTML += `<div class="directory-item"><a href="#" class="directory-link broken-mount" data-path="${esc(dirPath)}" data-folder-name="${esc(dirName)}" title="Netzlaufwerk nicht erreichbar"><i class="bi bi-exclamation-triangle-fill text-warning"></i> ${esc(dirName)}</a></div>`;
+            contentHTML += `<div class="directory-item"><span class="directory-no-cache"><i class="bi bi-folder text-secondary"></i> <span class="text-secondary">${esc(dirName)}</span></span></div>`;
+            return;
+          }
+          if (dir.offline) {
+            contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}"><i class="bi bi-exclamation-triangle-fill text-warning"></i> ${esc(dirName)}</a></div>`;
             return;
           }
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
@@ -292,7 +302,11 @@ function renderContent(data) {
           const dirPath = String(dir.path || '');
           const dirName = String(dir.name || '');
           if (dir.broken) {
-            contentHTML += `<li class="directory-item"><a href="#" class="directory-link broken-mount" data-path="${esc(dirPath)}" data-folder-name="${esc(dirName)}" title="Netzlaufwerk nicht erreichbar"><i class="bi bi-exclamation-triangle-fill text-warning"></i> ${esc(dirName)}</a></li>`;
+            contentHTML += `<li class="directory-item"><span class="directory-no-cache"><i class="bi bi-folder text-secondary"></i> <span class="text-secondary">${esc(dirName)}</span></span></li>`;
+            return;
+          }
+          if (dir.offline) {
+            contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}"><i class="bi bi-exclamation-triangle-fill text-warning"></i> ${esc(dirName)}</a></li>`;
             return;
           }
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
@@ -325,6 +339,11 @@ function renderContent(data) {
         const fileType = String(file.file_type || '');
         const fileName = String(file.name || '');
         const displayName = fileName.replace('.mp3', '');
+        if (file.broken) {
+          let brokenSymbol = fileType === 'music' ? '<i class="bi bi-volume-up text-secondary"></i>' : '<i class="bi bi-file-earmark text-secondary"></i>';
+          contentHTML += `<li class="file-item"><span class="directory-no-cache">${brokenSymbol} <span class="text-secondary">${esc(displayName)}</span></span></li>`;
+          return;
+        }
         let symbol = '<i class="bi bi-file-earmark"></i>';
         if (fileType === 'music') {
           symbol = '<i class="bi bi-volume-up"></i>';
@@ -352,6 +371,16 @@ function renderContent(data) {
         const filePath = String(file.path || '');
         const fileName = String(file.name || '');
         const fileType = String(file.file_type || '');
+        if (file.broken) {
+          contentHTML += `
+            <div class="image-item">
+              <span class="directory-no-cache">
+                <i class="bi bi-image text-secondary" style="font-size:2rem"></i>
+                <span class="file-name text-secondary">${esc(fileName)}</span>
+              </span>
+            </div>`;
+          return;
+        }
         const encodedPath = encodeSubpath(filePath);
         const thumbUrl = `${encodedPath}?thumbnail=true`;
         contentHTML += `
