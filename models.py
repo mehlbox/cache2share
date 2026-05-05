@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, Text, Boolean, Float, Date, DateTime, UniqueConstraint
+from sqlalchemy import Column, Integer, Text, Boolean, Float, Date, DateTime, Index, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase
 
 
@@ -25,6 +25,7 @@ class FileIndexEntry(Base):
 
     __table_args__ = (
         UniqueConstraint("relative_path", "filename", name="uq_rel_path_filename"),
+        Index("idx_files_hitcount", "hitcount"),
     )
 
 

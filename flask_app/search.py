@@ -269,26 +269,25 @@ def searchcommand():
 
     where_clause = and_(*conditions) if conditions else None
 
-    count_stmt = select(func.count()).select_from(FIE)
-    if where_clause is not None:
-        count_stmt = count_stmt.where(where_clause)
-    total_results = db_session.execute(count_stmt).scalar_one()
-    _update_search_log(search_log, status="ok", result_count=total_results)
+    total_count_expr = func.count().over().label("_total")
 
     if include_transcript:
         transcript_hit_expr = _transcript_hit_expr(words).label("transcript_hits")
-        main_stmt = select(FIE, transcript_hit_expr).order_by(
+        main_stmt = select(FIE, transcript_hit_expr, total_count_expr).order_by(
             transcript_hit_expr.desc(),
             FIE.hitcount.desc(),
             FIE.id.asc(),
         )
     else:
-        main_stmt = select(FIE).order_by(FIE.hitcount.desc(), FIE.id.asc())
+        main_stmt = select(FIE, total_count_expr).order_by(FIE.hitcount.desc(), FIE.id.asc())
 
     if where_clause is not None:
         main_stmt = main_stmt.where(where_clause)
     main_stmt = main_stmt.limit(MAX_DISPLAY_RESULTS)
     raw_results = db_session.execute(main_stmt).all()
+
+    total_results = int(raw_results[0]._total) if raw_results else 0
+    _update_search_log(search_log, status="ok", result_count=total_results)
 
     results = []
     for row in raw_results:
