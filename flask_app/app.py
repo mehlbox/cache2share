@@ -739,11 +739,11 @@ def api_browse(subpath):
             except OSError:
                 is_broken = True
             if is_broken:
-                # Only show the folder if there is cached content behind it.
                 has_cache = _build_dir_listing_from_cache(folderpath, foldername) is not None
-                if not has_cache:
-                    continue  # skip — nothing to serve offline
-                entry['offline'] = True  # navigable but source unavailable
+                if has_cache:
+                    entry['offline'] = True  # navigable, served from cache
+                else:
+                    entry['broken'] = True   # unreachable, no cache — show grayed out
             foldernames.append(entry)
 
         return jsonify({

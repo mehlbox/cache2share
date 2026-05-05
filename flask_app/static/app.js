@@ -270,11 +270,13 @@ function renderContent(data) {
           const dirPath = String(dir.path || '');
           const dirName = String(dir.name || '');
           if (dir.broken) {
-            contentHTML += `<div class="directory-item"><span class="directory-no-cache"><i class="bi bi-folder text-secondary"></i> <span class="text-secondary">${esc(dirName)}</span></span></div>`;
+            const icon = data.breadcrumbs.length === 1 ? '<i class="bi bi-exclamation-triangle-fill text-warning"></i>' : '<i class="bi bi-folder"></i>';
+            contentHTML += `<div class="directory-item"><span class="directory-no-cache">${icon} ${esc(dirName)}</span></div>`;
             return;
           }
           if (dir.offline) {
-            contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}"><i class="bi bi-exclamation-triangle-fill text-warning"></i> ${esc(dirName)}</a></div>`;
+            const icon = data.breadcrumbs.length === 1 ? '<i class="bi bi-exclamation-triangle-fill text-warning"></i>' : '<i class="bi bi-folder"></i>';
+            contentHTML += `<div class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}">${icon} ${esc(dirName)}</a></div>`;
             return;
           }
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
@@ -302,11 +304,13 @@ function renderContent(data) {
           const dirPath = String(dir.path || '');
           const dirName = String(dir.name || '');
           if (dir.broken) {
-            contentHTML += `<li class="directory-item"><span class="directory-no-cache"><i class="bi bi-folder text-secondary"></i> <span class="text-secondary">${esc(dirName)}</span></span></li>`;
+            const icon = data.breadcrumbs.length === 1 ? '<i class="bi bi-exclamation-triangle-fill text-warning"></i>' : '<i class="bi bi-folder"></i>';
+            contentHTML += `<li class="directory-item"><span class="directory-no-cache">${icon} ${esc(dirName)}</span></li>`;
             return;
           }
           if (dir.offline) {
-            contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}"><i class="bi bi-exclamation-triangle-fill text-warning"></i> ${esc(dirName)}</a></li>`;
+            const icon = data.breadcrumbs.length === 1 ? '<i class="bi bi-exclamation-triangle-fill text-warning"></i>' : '<i class="bi bi-folder"></i>';
+            contentHTML += `<li class="directory-item"><a href="#" class="directory-link" data-path="${esc(dirPath)}">${icon} ${esc(dirName)}</a></li>`;
             return;
           }
           if (admin_enabled && data.breadcrumbs.length != 1 && dir.share) {
