@@ -119,6 +119,8 @@ for server in "${SERVERS[@]}"; do
             echo "[INFO] SSH Tunnel on port ${LOCAL_PORT} is down. Attempting to reconnect..."
             ssh -f -N -L "${LOCAL_PORT}:localhost:${REMOTE_NFS_PORT}" \
                 -o ExitOnForwardFailure=yes \
+                -o ServerAliveInterval=10 \
+                -o ServerAliveCountMax=3 \
                 -p "${SSH_SERVER_PORT}" \
                 "${SSH_USER}@${SSH_SERVER}"
 

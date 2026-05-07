@@ -1,3 +1,4 @@
+import concurrent.futures
 import hashlib
 import os
 import secrets
@@ -77,6 +78,47 @@ cache_dirlist    = diskcache.Cache(str(PROJECT_ROOT / 'filecache'), size_limit=5
 _logged_request_ids = OrderedDict()
 _logged_request_ids_lock = threading.Lock()
 _LOGGED_REQUEST_IDS_MAX = 2048
+
+# ---------------------------------------------------------------------------
+# NFS-safe filesystem calls
+# ---------------------------------------------------------------------------
+# NFS over TCP ignores soft/timeo/retrans when the TCP connection is
+# "established" but dead (tunnel died without a proper FIN/RST). Any
+# syscall on such a path blocks the calling thread in uninterruptible
+# kernel D-state, freezing the Gunicorn worker permanently.
+#
+# The fix has two layers:
+#   1. SSH keepalives in mount_folder.sh detect dead tunnels in ~30 s
+#      and terminate SSH, which sends RST to the NFS client so NFS
+#      returns EIO and unblocks quickly.
+#   2. _nfs_call() below runs every NFS filesystem call in a thread
+#      with a hard timeout. During the ~30 s window before SSH notices,
+#      workers still return promptly (503 / cached fallback) instead of
+#      hanging forever.
+_FS_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
+    max_workers=8, thread_name_prefix='nfs_io'
+)
+_FS_TIMEOUT = 8  # seconds
+
+
+def _nfs_call(fn, *args):
+    """Run fn(*args) in a thread with a hard timeout.
+
+    Raises OSError on timeout so callers can fall back to cache.
+    The background thread may remain blocked in D-state until the kernel
+    TCP stack gives up on the dead connection, but the calling Gunicorn
+    thread returns promptly, keeping the server responsive.
+    """
+    future = _FS_EXECUTOR.submit(fn, *args)
+    try:
+        return future.result(timeout=_FS_TIMEOUT)
+    except concurrent.futures.TimeoutError:
+        raise OSError(f"NFS operation timed out after {_FS_TIMEOUT}s: {fn.__name__}({args[0] if args else ''})")
+
+
+def _has_any_entries(path):
+    """Return True if the directory at path contains at least one entry."""
+    return any(True for _ in os.scandir(path))
 
 _csrf_exempt_paths = (
     '/socket.io/',
@@ -759,7 +801,7 @@ def _api_browse_inner(subpath):
             entry = {'name': foldername, 'path': foldername}
             is_broken = False
             try:
-                if not any(True for _ in os.scandir(folderpath)):
+                if not _nfs_call(_has_any_entries, folderpath):
                     is_broken = True
             except OSError:
                 is_broken = True
@@ -811,7 +853,7 @@ def _api_browse_inner(subpath):
         return jsonify({
             'breadcrumbs': generate_breadcrumbs(subpath),
             'directories': foldernames,
-            'files': files
+            'files': files,
         })
         
 
@@ -825,7 +867,7 @@ def _api_browse_inner(subpath):
     playfile = None
 
     try:
-        directory = check_path(directory)
+        directory = _nfs_call(check_path, directory)
     except (ValueError, PermissionError) as e:
         return jsonify({'error': str(e)}), 403
     except OSError:
@@ -837,8 +879,8 @@ def _api_browse_inner(subpath):
         return jsonify({'error': 'Directory not found'}), 404
 
     # Check if the constructed directory exists.
-    if not os.path.isdir(directory):
-        if not os.path.isfile(directory):
+    if not _nfs_call(os.path.isdir, directory):
+        if not _nfs_call(os.path.isfile, directory):
             # Neither dir nor file — source is offline (mount gone).
             fb = _cached_dir_fallback(base_path, subpath, None, directory=str(directory))
             if fb:
@@ -850,14 +892,14 @@ def _api_browse_inner(subpath):
             # Rebuild subpath to reflect the directory (without the file).
             subpath = '/'.join([root] + relative_parts)
         # If the parent directory still doesn't exist, try cache then error.
-        if not os.path.isdir(directory):
+        if not _nfs_call(os.path.isdir, directory):
             fb = _cached_dir_fallback(base_path, subpath, playfile, directory=str(directory))
             if fb:
                 return fb
             return jsonify({'error': 'Directory not found'}), 404
 
     try:
-        directories, files = list_directory_contents(directory, subpath)
+        directories, files = _nfs_call(list_directory_contents, directory, subpath)
     except OSError:
         # Source went offline between the isdir check and the scandir call.
         fb = _cached_dir_fallback(base_path, subpath, playfile, directory=str(directory))
@@ -871,10 +913,10 @@ def _api_browse_inner(subpath):
     # (scandir raises OSError or the root itself is unreadable).
     if not directories and not files:
         try:
-            os.stat(directory)
+            _nfs_call(os.stat, directory)
             mount_root = os.path.join(base_path)
-            os.stat(mount_root)
-            root_accessible = any(True for _ in os.scandir(mount_root))
+            _nfs_call(os.stat, mount_root)
+            root_accessible = _nfs_call(_has_any_entries, mount_root)
         except OSError:
             root_accessible = False
         if not root_accessible:
