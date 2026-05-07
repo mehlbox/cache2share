@@ -1,4 +1,5 @@
 import os
+import shutil
 import threading
 from datetime import datetime, timedelta, timezone, date
 from collections import OrderedDict, defaultdict
@@ -42,7 +43,11 @@ _geo_reader_unavailable = False
 def _ensure_geolite_db() -> bool:
     if GEOLITE_DB_PATH.is_file() and GEOLITE_DB_PATH.stat().st_size > 0:
         return True
-    tmp_path = GEOLITE_DB_PATH.with_suffix(f"{GEOLITE_DB_PATH.suffix}.tmp")
+    if GEOLITE_DB_PATH.exists() and GEOLITE_DB_PATH.is_dir():
+        print(f"GeoLite database path is a directory, skipping download: {GEOLITE_DB_PATH}")
+        return False
+
+    tmp_path = GEOLITE_DB_PATH.with_name(f"{GEOLITE_DB_PATH.name}.{os.getpid()}.tmp")
     try:
         req = Request(GEOLITE_DB_URL, headers={"User-Agent": "webshare-app/1.0"})
         with urlopen(req, timeout=30) as response, open(tmp_path, "wb") as out:
@@ -53,12 +58,20 @@ def _ensure_geolite_db() -> bool:
                 out.write(chunk)
         if tmp_path.stat().st_size == 0:
             raise RuntimeError("Downloaded empty GeoLite database")
+        if GEOLITE_DB_PATH.is_file() and GEOLITE_DB_PATH.stat().st_size > 0:
+            tmp_path.unlink(missing_ok=True)
+            return True
         tmp_path.replace(GEOLITE_DB_PATH)
         print(f"Downloaded GeoLite database to {GEOLITE_DB_PATH}")
         return True
     except Exception as exc:
         if tmp_path.exists():
-            tmp_path.unlink()
+            if tmp_path.is_dir():
+                shutil.rmtree(tmp_path, ignore_errors=True)
+            else:
+                tmp_path.unlink(missing_ok=True)
+        if GEOLITE_DB_PATH.is_file() and GEOLITE_DB_PATH.stat().st_size > 0:
+            return True
         print(f"GeoLite database download failed: {exc}")
         return False
 

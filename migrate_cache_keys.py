@@ -167,7 +167,15 @@ def migrate_cache(
                 if old_key.startswith("/"):
                     counts["already_absolute"] += 1
                 else:
-                    print(f"  WARN  unknown share in key: {old_key!r}")
+                    print(f"  DEL   unknown share in key: {old_key!r}")
+                    if not dry_run:
+                        conn.execute("DELETE FROM Cache WHERE rowid = ?", (rowid,))
+                        if filename:
+                            file_to_delete = cache_dir / filename
+                            try:
+                                file_to_delete.unlink(missing_ok=True)
+                            except OSError as exc:
+                                print(f"  WARN  could not delete {file_to_delete}: {exc}")
                     counts["unknown_share"] += 1
                 continue
 

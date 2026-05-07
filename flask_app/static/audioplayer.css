@@ -24,7 +24,7 @@
   padding: 24px 12px 12px;
   width: min(600px, 100%);
   display: none;
-  color: #1f2937;
+  color: var(--player-text-color);
   margin-left: 8px;
   margin-right: 8px;
   overflow: hidden; /* keep the glass blur clean at the edges */
@@ -35,7 +35,7 @@
 .now-playing-info {
   margin-top: 5px;
   font-size: 15px;
-  color: #1f2937;
+  color: var(--player-text-color);
   text-align: center;
 }
 
@@ -49,7 +49,7 @@
   align-items: center;
   width: 100%;
   gap: var(--space); /* ensures spacing between controls */
-  color: #1f2937;
+  color: var(--player-text-color);
 }
 
 /* Make the slider container fill the available space and stack its children vertically */
@@ -67,9 +67,9 @@
   background-color: rgba(255, 255, 255, 0.12);
   border-radius: 5px;
   background-size: 0% 100%;
-  background-image: linear-gradient(90deg, rgba(11, 18, 32, 0.9), rgba(15, 23, 42, 0.9));
+  background-image: linear-gradient(90deg, var(--brand-sky), var(--brand-aqua));
   background-repeat: no-repeat;
-  border: 1px solid rgba(15, 23, 42, 0.2);
+  border: 1px solid var(--accent-soft-border);
   background-clip: padding-box; /* keep gradient clean inside the border */
   appearance: none;
   outline: none;
@@ -82,9 +82,9 @@
   width: 1em;
   height: 1em;
   border-radius: 50%;
-  background-color: #0f172a;
+  background-color: var(--brand-navy);
   cursor: pointer;
-  border: 2px solid #0b1220;
+  border: 2px solid var(--dark-background);
   outline: none;
 }
 
@@ -93,9 +93,9 @@
   width: 1em;
   height: 1em;
   border-radius: 50%;
-  background-color: #0f172a;
+  background-color: var(--brand-navy);
   cursor: pointer;
-  border: 2px solid #0b1220;
+  border: 2px solid var(--dark-background);
   outline: none;
 }
 
@@ -104,9 +104,9 @@
   width: 1em;
   height: 1em;
   border-radius: 50%;
-  background-color: #0f172a;
+  background-color: var(--brand-navy);
   cursor: pointer;
-  border: 2px solid #0b1220;
+  border: 2px solid var(--dark-background);
   outline: none;
 }
 
@@ -148,19 +148,19 @@
 
 .player-button:hover,
 .sound-button:hover {
-  background: rgba(15, 23, 42, 0.08);
+  background: var(--accent-soft-bg);
   transform: translateY(-1px);
 }
 
 .player-button:active,
 .sound-button:active {
   transform: translateY(0);
-  background: rgba(15, 23, 42, 0.12);
+  background: var(--accent-soft-hover);
 }
 
 .player-button:focus-visible,
 .sound-button:focus-visible {
-  outline: 2px solid rgba(20, 33, 61, 0.85);
+  outline: 2px solid var(--brand-navy);
   outline-offset: 2px;
 }
 
