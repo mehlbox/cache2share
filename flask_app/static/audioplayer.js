@@ -187,6 +187,15 @@ class SimpleAudioPlayer {
       this.updateTimeline();
       this.isSeeking = false;
     });
+
+    // Re-check marquee scrolling on resize / orientation change
+    let resizeTimer = null;
+    const onResize = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => this._applyMarquees(), 200);
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
   }
 
   togglePlay() {
