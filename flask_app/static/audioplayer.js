@@ -18,6 +18,8 @@ class SimpleAudioPlayer {
     this.timeline  = document.querySelector(timelineSelector);
     this.timeInfo  = document.querySelector(infoSelector);
     this.nowInfo   = document.querySelector(nowPlayingSelector);
+    this.nowPath   = document.querySelector('#nowPlayingPath');
+    this.nowFile   = document.querySelector('#nowPlayingFile');
     this.container = document.querySelector(containerSelector);
     this.footer    = document.querySelector(footerSelector);
     this.minBtn    = document.querySelector(minimizeBtnSelector);
@@ -270,7 +272,8 @@ class SimpleAudioPlayer {
     this._resetUi();
     this._setCollapsed(false);
     if (this.container) this.container.style.display = 'none';
-    if (this.nowInfo) this.nowInfo.textContent = 'keine Datei ausgewählt...';
+    if (this.nowPath) this.nowPath.querySelector('span').textContent = 'keine Datei ausgewählt...';
+    if (this.nowFile) this.nowFile.querySelector('span').textContent = '';
     if ('mediaSession' in navigator) {
       try {
         navigator.mediaSession.playbackState = 'paused';
@@ -398,7 +401,8 @@ class SimpleAudioPlayer {
     }
 
     this._showPlayer({ expand: expandPlayer });
-    this.nowInfo.textContent = 'Loading…';
+    if (this.nowPath) this.nowPath.querySelector('span').textContent = 'Loading…';
+    if (this.nowFile) this.nowFile.querySelector('span').textContent = '';
 
     this.abortCtrl?.abort();
     this.abortCtrl = new AbortController();
@@ -446,8 +450,14 @@ class SimpleAudioPlayer {
       const parts      = relUrl.split('/');
       const file       = parts.pop();
       const folderPath = parts.join(' › ').replace('Gottesdienste S','S'); // Special case
-      this.nowInfo.innerHTML =
-        `${folderPath}<br><strong>${file.replace(/\.[^/.]+$/, '')}</strong>`;
+      if (this.nowPath) {
+        this.nowPath.querySelector('span').textContent = folderPath;
+      }
+      if (this.nowFile) {
+        this.nowFile.querySelector('span').textContent = file.replace(/\.[^/.]+$/, '');
+      }
+      // Defer marquee measurement to ensure layout is complete
+      requestAnimationFrame(() => requestAnimationFrame(() => this._applyMarquees()));
 
       if ('mediaSession' in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -459,10 +469,59 @@ class SimpleAudioPlayer {
       this._saveState();
     } catch (err) {
       if (err.name !== 'AbortError') {
-        this.nowInfo.textContent = 'Error loading track';
+        if (this.nowPath) this.nowPath.querySelector('span').textContent = 'Error loading track';
+        if (this.nowFile) this.nowFile.querySelector('span').textContent = '';
         console.error(err);
       }
     }
+  }
+
+  _applyMarquees() {
+    // Wait for fonts to be fully loaded before measuring
+    const run = () => {
+      const lines = [this.nowPath, this.nowFile].filter(Boolean);
+      if (!lines.length) return;
+
+      // Reset all
+      for (const el of lines) {
+        const span = el.querySelector('span');
+        span.classList.remove('marquee-scroll');
+        span.style.removeProperty('animation');
+        el.style.textAlign = '';
+      }
+      // Force reflow
+      void document.body.offsetWidth;
+      // Measure overflow for each line (with text-align left for accurate measurement)
+      let maxDuration = 0;
+      const overflows = lines.map(el => {
+        const span = el.querySelector('span');
+        // Temporarily align left to measure true overflow
+        el.style.textAlign = 'left';
+        void span.offsetWidth;
+        const overflow = span.scrollWidth - el.clientWidth;
+        if (overflow <= 0) {
+          el.style.textAlign = '';
+        }
+        if (overflow > 0) {
+          const dur = Math.max(overflow / 10, 15); // 10px/s or at least 15s
+          if (dur > maxDuration) maxDuration = dur;
+        }
+        return overflow;
+      });
+      // Apply with shared duration so both lines stay in sync
+      if (maxDuration === 0) return;
+      lines.forEach((el, i) => {
+        if (overflows[i] > 0) {
+          const span = el.querySelector('span');
+          span.style.setProperty('--marquee-duration', maxDuration + 's');
+          span.style.setProperty('--marquee-offset', -(overflows[i]) + 'px');
+          void span.offsetWidth;
+          span.classList.add('marquee-scroll');
+        }
+      });
+    };
+
+    document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(run)));
   }
 
   _initMediaSession() {

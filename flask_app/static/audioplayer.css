@@ -39,6 +39,36 @@
   text-align: center;
 }
 
+/* Marquee single-line scrolling */
+.marquee-line {
+  overflow: hidden;
+  white-space: nowrap;
+  position: relative;
+  width: 100%;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.marquee-line span {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+#nowPlayingFile span {
+  font-weight: bold;
+}
+
+@keyframes marquee-scroll {
+  0%   { transform: translateX(0); }
+  12%  { transform: translateX(0); }
+  55%  { transform: translateX(var(--marquee-offset)); }
+  100% { transform: translateX(var(--marquee-offset)); }
+}
+
+.marquee-scroll {
+  animation: marquee-scroll var(--marquee-duration, 10s) linear infinite;
+}
+
 .audio-player {
   --control-size: 3.4em;
   --space: 0.5em;
