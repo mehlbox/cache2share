@@ -159,6 +159,15 @@ def generate_top_list(category):
     # Filter by requested category and limit
     records = [r for r in records if r['category'] == category][:20]
 
+    # Pre-check which root folders are reachable. An unmounted CIFS/NFS share still
+    # exists as an empty directory — treat "appears empty" as offline, same as app.py.
+    folder_reachable = {}
+    for root_name, root_path in session.get('folders', {}).items():
+        try:
+            folder_reachable[root_name] = any(True for _ in os.scandir(root_path))
+        except OSError:
+            folder_reachable[root_name] = False
+
     # Build file list and check existence
     filelist = []
     for record in records:
@@ -169,11 +178,22 @@ def generate_top_list(category):
         base_path = session['folders'].get(root)
         full_path = os.path.join(base_path or '', *relative_parts)
 
-        if os.path.exists(os.path.join(BASE_DIR, full_path)):  # ensure file exists on disk // slow operation. maybe improve later
+        reachable = folder_reachable.get(root, False)
+        if reachable:
+            if not os.path.exists(os.path.join(BASE_DIR, full_path)):
+                continue
             filelist.append({
                 'name': os.path.basename(rel_path),
                 'path': rel_path,
                 'file_type': 'music'
+            })
+        else:
+            # Mount is offline — include the entry from DB history and mark as offline.
+            filelist.append({
+                'name': os.path.basename(rel_path),
+                'path': rel_path,
+                'file_type': 'music',
+                'offline': True,
             })
 
     _TOPLIST_CACHE[cache_key] = {"ts": now_ts, "data": list(filelist)}
