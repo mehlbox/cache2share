@@ -96,7 +96,15 @@ function attachTranscriptTimecodes(audioPath) {
 
     codeEl.classList.add('timecode-link');
     codeEl.title = `Zu ${label} springen`;
+    codeEl.setAttribute('role', 'button');
+    codeEl.setAttribute('tabindex', '0');
     codeEl.addEventListener('click', () => jumpToTimecode(seconds, targetAudio));
+    codeEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        jumpToTimecode(seconds, targetAudio);
+      }
+    });
   });
 }
 
