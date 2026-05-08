@@ -260,6 +260,17 @@ class SimpleAudioPlayer {
     this.timeline.style.backgroundSize = '0% 100%';
     this.timeInfo.textContent = '00:00 / --:--';
     this.playBtn.innerHTML = this.icons.play;
+    // Stop any running marquee animation
+    for (const el of [this.nowPath, this.nowFile]) {
+      if (!el) continue;
+      const span = el.querySelector('span');
+      if (!span) continue;
+      span.classList.remove('marquee-scroll');
+      span.style.removeProperty('--marquee-duration');
+      span.style.removeProperty('--marquee-offset');
+      span.style.removeProperty('animation');
+      el.style.textAlign = '';
+    }
   }
 
   closePlayer() {
@@ -389,7 +400,11 @@ class SimpleAudioPlayer {
     this.currentRelUrl = relUrl;
     const requestId = reqId || (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2)));
     this._currentRequestId = requestId;
-    const urlWithReq = `/media/${relUrl}${relUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(requestId)}`;
+    const encodedRelUrl = relUrl
+      .split('/')
+      .map(segment => encodeURIComponent(decodeURIComponent(segment)))
+      .join('/');
+    const urlWithReq = `/media/${encodedRelUrl}${encodedRelUrl.includes('?') ? '&' : '?'}req=${encodeURIComponent(requestId)}`;
 
     // Reset any residual state from the previous track before we fetch the new one
     this.audio.pause();

@@ -47,6 +47,8 @@
   width: 100%;
   text-align: center;
   line-height: 1.4;
+  isolation: isolate;
+  contain: layout;
 }
 
 .marquee-line span {
@@ -60,13 +62,15 @@
 
 @keyframes marquee-scroll {
   0%   { transform: translateX(0); }
-  12%  { transform: translateX(0); }
-  55%  { transform: translateX(var(--marquee-offset)); }
+  15%  { transform: translateX(0); animation-timing-function: ease-in; }
+  75%  { transform: translateX(var(--marquee-offset)); }
   100% { transform: translateX(var(--marquee-offset)); }
 }
 
 .marquee-scroll {
   animation: marquee-scroll var(--marquee-duration, 10s) linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .audio-player {
