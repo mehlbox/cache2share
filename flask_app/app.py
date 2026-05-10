@@ -525,7 +525,7 @@ def list_directory_contents(directory, subpath):
                         if os.path.isfile(transcript_path):
                             file_entry['has_transcript'] = True
                             transcript_rel_path = os.path.join(subpath, "Transkription", transcript_filename) if subpath else os.path.join("Transkription", transcript_filename)
-                            file_entry['transcript_url'] = url_for('get_transcript', subpath=transcript_rel_path.replace(os.sep, '/'))
+                            file_entry['transcript_url'] = '/transcript/' + transcript_rel_path.replace(os.sep, '/')
                         else:
                             file_entry['has_transcript'] = False
                     else:
