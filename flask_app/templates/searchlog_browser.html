@@ -27,20 +27,20 @@
     <table class="table table-sm table-striped table-bordered align-middle" id="slb-table" style="min-width: max-content;">
       <thead class="table-header-brand" style="position: sticky; top: 0; z-index: 2;">
         <tr id="slb-header-row">
-          {% for key, label in columns %}
-          <th class="text-nowrap">{{ label }}</th>
+          {% for key, label, maxw in columns %}
+          <th class="text-nowrap" style="max-width: {{ maxw }}px; min-width: {{ [maxw, 50]|min }}px;">{{ label }}</th>
           {% endfor %}
         </tr>
         <tr id="slb-filter-row">
-          {% for key, label in columns %}
-          <th>
+          {% for key, label, maxw in columns %}
+          <th style="max-width: {{ maxw }}px;">
             <input
               type="text"
               class="form-control form-control-sm slb-filter-input"
               data-col="{{ key }}"
               placeholder="{{ label }}"
               autocomplete="off"
-              style="min-width: 80px;"
+              style="min-width: 40px;"
             >
           </th>
           {% endfor %}

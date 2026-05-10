@@ -41,6 +41,7 @@ def _setup_search_log_schema(engine) -> None:
     """Keep search-log schema compatible when the app starts after small changes."""
     ddl = [
         "ALTER TABLE search_log ADD COLUMN IF NOT EXISTS device_id TEXT",
+        "ALTER TABLE search_log ADD COLUMN IF NOT EXISTS daterange TEXT",
     ]
     with engine.connect() as conn:
         for stmt in ddl:

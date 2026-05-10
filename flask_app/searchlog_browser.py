@@ -8,21 +8,18 @@ from . import auth
 
 APP_CONFIG = auth.return_app_config()
 
+# (key, label, max_width_px)
 COLUMNS = [
-    ("id",                 "ID"),
-    ("timestamp",          "Zeitstempel"),
-    ("query",              "Suchtext"),
-    ("result_count",       "Treffer"),
-    ("status",             "Status"),
-    ("error",              "Fehler"),
-    ("folder",             "Ordner"),
-    ("category",           "Kategorie"),
-    ("datefrom",           "Datum von"),
-    ("dateto",             "Datum bis"),
-    ("filetypes",          "Dateitypen"),
-    ("include_transcript", "Volltext"),
-    ("device_id",          "Gerät"),
-    ("user_agent",         "User-Agent"),
+    ("id",                 "ID",          50),
+    ("timestamp",          "Zeitstempel", 155),
+    ("query",              "Suchtext",    260),
+    ("result_count",       "Treffer",      60),
+    ("folder",             "Ordner",      150),
+    ("category",           "Kategorie",   130),
+    ("daterange",          "Zeitraum",    160),
+    ("filetypes",          "Dateitypen",  110),
+    ("include_transcript", "Volltext",     70),
+    ("device_id",          "Gerät",       130),
 ]
 
 PAGE_SIZE = 100
@@ -57,16 +54,12 @@ def searchlog_browser_data():
         "timestamp":          SL.timestamp,
         "query":              SL.query,
         "result_count":       SL.result_count,
-        "status":             SL.status,
-        "error":              SL.error,
         "folder":             SL.folder,
         "category":           SL.category,
-        "datefrom":           SL.datefrom,
-        "dateto":             SL.dateto,
+        "daterange":          SL.daterange,
         "filetypes":          SL.filetypes,
         "include_transcript": SL.include_transcript,
         "device_id":          SL.device_id,
-        "user_agent":         SL.user_agent,
     }
 
     for col_key, col_attr in filter_map.items():
@@ -117,16 +110,12 @@ def searchlog_browser_data():
             "timestamp":          r.timestamp.isoformat() if r.timestamp else "",
             "query":              r.query or "",
             "result_count":       r.result_count if r.result_count is not None else "",
-            "status":             r.status or "",
-            "error":              r.error or "",
             "folder":             r.folder or "",
             "category":           r.category or "",
-            "datefrom":           r.datefrom or "",
-            "dateto":             r.dateto or "",
+            "daterange":          r.daterange or "",
             "filetypes":          r.filetypes or "",
             "include_transcript": "Ja" if r.include_transcript else "Nein",
             "device_id":          r.device_id or "",
-            "user_agent":         r.user_agent or "",
         }
         for r in rows
     ]

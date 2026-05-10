@@ -64,9 +64,9 @@
         const frag = document.createDocumentFragment();
         result.data.forEach(row => {
           const tr = document.createElement('tr');
-          tr.innerHTML = columns.map(([key]) => {
+          tr.innerHTML = columns.map(([key, , maxw]) => {
             const val = row[key] ?? '';
-            return `<td class="text-nowrap" style="max-width:320px;overflow:hidden;text-overflow:ellipsis;" title="${esc(String(val))}">${esc(String(val))}</td>`;
+            return `<td class="text-nowrap" style="max-width:${maxw}px;overflow:hidden;text-overflow:ellipsis;" title="${esc(String(val))}">${esc(String(val))}</td>`;
           }).join('');
           frag.appendChild(tr);
         });
