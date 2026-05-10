@@ -462,16 +462,15 @@ def list_directory_contents(directory, subpath):
         for folder in item['folders']:
             direct_directories.append(folder['foldername'])
 
-    # Define allowed file extensions.
-    music_exts = ('.mp3',)
-    image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
-    
-    blocked_filenames = [
-        'Thumbs.db',
-        '*.mrk', '*.md',
-        '*.arw', '*.cr2', '*.lrf',
+    # Load file type config from app_config.
+    _cfg = auth.return_app_config()
+    _ft = _cfg.get('file_types', {})
+    music_exts = tuple(_ft.get('music', ['.mp3']))
+    image_exts = tuple(_ft.get('image', ['.jpg', '.jpeg', '.png', '.gif', '.bmp']))
+    blocked_filenames = _cfg.get('blocked_filenames', [
+        'Thumbs.db', '*.mrk', '*.md', '*.arw', '*.cr2', '*.lrf',
         '*.mov', '*.mp4', '*.avi', '*.mkv'
-    ]
+    ])
 
 
     try:
@@ -483,7 +482,7 @@ def list_directory_contents(directory, subpath):
                     continue
                 
                 # Skip blocked_filenames using fnmatch for wildcards
-                if any(fnmatch.fnmatch(entry.name, pattern) for pattern in blocked_filenames):
+                if any(fnmatch.fnmatch(entry.name.lower(), pattern.lower()) for pattern in blocked_filenames):
                     continue
 
                 if entry.is_dir(follow_symlinks=False):
@@ -583,8 +582,9 @@ def _build_dir_listing_from_cache(directory: str, subpath: str):
     Only subdirectories that have at least one cached file beneath them
     (at any depth) are included, so dead folders are not shown.
     """
-    music_exts = ('.mp3',)
-    image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.bmp')
+    _ft = auth.return_app_config().get('file_types', {})
+    music_exts = tuple(_ft.get('music', ['.mp3']))
+    image_exts = tuple(_ft.get('image', ['.jpg', '.jpeg', '.png', '.gif', '.bmp']))
 
     prefix = directory.rstrip('/') + '/'
     # Maps subdir name -> True when at least one real file exists under it

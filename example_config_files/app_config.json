@@ -9,5 +9,15 @@
     "filecache_size_limit_image_full": 16,
     "filecache_size_limit_video": 16,
     "filecache_size_limit_other": 16,
-    "access_burst_dedup_seconds": 30
+    "access_burst_dedup_seconds": 30,
+    "file_types": {
+        "music": [".mp3"],
+        "image": [".jpg", ".jpeg", ".png", ".gif", ".bmp"]
+    },
+    "blocked_filenames": [
+        "Thumbs.db",
+        "*.mrk", "*.md",
+        "*.arw", "*.cr2", "*.lrf",
+        "*.mov", "*.mp4", "*.avi", "*.mkv"
+    ]
 }
