@@ -120,6 +120,121 @@ def _has_any_entries(path):
     """Return True if the directory at path contains at least one entry."""
     return any(True for _ in os.scandir(path))
 
+
+# ---------------------------------------------------------------------------
+# Background mount-health cache
+# ---------------------------------------------------------------------------
+# Instead of probing NFS on every request (blocking up to _FS_TIMEOUT per
+# call when mounts are offline), a background thread checks all mount points
+# every _MOUNT_CHECK_INTERVAL seconds.  Request handlers always get an
+# instant answer from the cached status — they never block on NFS probes.
+#
+# On the very first request (before any probe has run) mounts are treated
+# as online (optimistic) so normal _nfs_call() logic kicks in.  After the
+# first background probe completes, subsequent requests use the cached
+# status and skip NFS calls entirely for offline mounts.
+_MOUNT_CHECK_INTERVAL = 30   # seconds between background health-check rounds
+
+# {mount_path: bool}  — True = online, False = offline
+_mount_health: dict = {}
+_mount_health_lock = threading.Lock()
+_mount_check_running = False   # prevents overlapping checks
+_mount_health_last_check = 0.0  # monotonic timestamp of last completed check
+
+
+def _probe_mount(path: str) -> bool:
+    """Return True if *path* is reachable via NFS within the timeout."""
+    try:
+        _nfs_call(_has_any_entries, path)
+        return True
+    except OSError:
+        return False
+
+
+def _do_mount_health_check():
+    """Probe all mount points (runs in background thread)."""
+    global _mount_check_running, _mount_health_last_check
+    import logging
+    log = logging.getLogger(__name__)
+    try:
+        paths = set()
+        for config_item in auth.return_folder_config():
+            for folder_info in config_item.get('folders', []):
+                fp = folder_info.get('folderpath')
+                if fp:
+                    paths.add(fp)
+
+        results = {}
+        for p in paths:
+            results[p] = _probe_mount(p)
+
+        with _mount_health_lock:
+            for p, online in results.items():
+                prev = _mount_health.get(p)
+                _mount_health[p] = online
+                if prev is None:
+                    log.info("Mount %s initial status: %s", p,
+                             'ONLINE' if online else 'OFFLINE')
+                elif prev != online:
+                    log.info("Mount %s is now %s", p,
+                             'ONLINE' if online else 'OFFLINE')
+            _mount_health_last_check = time.monotonic()
+    except Exception:
+        log.exception("Error in mount health check")
+    finally:
+        with _mount_health_lock:
+            _mount_check_running = False
+
+
+def _maybe_start_health_check():
+    """Kick off a background health check if the cached status is stale.
+
+    Called on incoming requests.  Never blocks — returns immediately.
+    If a check is already running, does nothing (no duplicate probes).
+    """
+    global _mount_check_running
+    now = time.monotonic()
+
+    # Fast path — cache is fresh or check already in progress.
+    if now - _mount_health_last_check < _MOUNT_CHECK_INTERVAL:
+        return
+    with _mount_health_lock:
+        if _mount_check_running:
+            return
+        if now - _mount_health_last_check < _MOUNT_CHECK_INTERVAL:
+            return
+        _mount_check_running = True
+
+    t = threading.Thread(target=_do_mount_health_check,
+                         daemon=True, name='mount-health-check')
+    t.start()
+
+
+# Run the first check immediately at startup so results are ready
+# before the first user request arrives.
+_maybe_start_health_check()
+
+
+def _is_mount_online(path: str) -> bool:
+    """Check cached health status for the mount containing *path*.
+
+    Triggers a background refresh when the cache is stale (non-blocking).
+    Returns False (pessimistic) when the mount has never been probed yet,
+    so requests before the initial check completes serve from cache
+    instead of blocking on dead NFS.
+    """
+    _maybe_start_health_check()
+    with _mount_health_lock:
+        # Exact match first.
+        if path in _mount_health:
+            return _mount_health[path]
+        # Prefix match (path is a subdirectory of a mount point).
+        for mount, online in _mount_health.items():
+            if path.startswith(mount + '/') or path == mount:
+                return online
+    return False  # unknown → pessimistic, serve from cache until proven online
+
+
 _csrf_exempt_paths = (
     '/socket.io/',
 )
@@ -800,11 +915,14 @@ def _api_browse_inner(subpath):
         for foldername, folderpath in session['folders'].items():
             entry = {'name': foldername, 'path': foldername}
             is_broken = False
-            try:
-                if not _nfs_call(_has_any_entries, folderpath):
-                    is_broken = True
-            except OSError:
+            if not _is_mount_online(folderpath):
                 is_broken = True
+            else:
+                try:
+                    if not _nfs_call(_has_any_entries, folderpath):
+                        is_broken = True
+                except OSError:
+                    is_broken = True
             if is_broken:
                 has_cache = _build_dir_listing_from_cache(folderpath, foldername) is not None
                 if has_cache:
@@ -865,6 +983,14 @@ def _api_browse_inner(subpath):
     directory = os.path.join(base_path, *relative_parts)
 
     playfile = None
+
+    # Fast path: mount is known-offline — skip all NFS calls.
+    if not _is_mount_online(base_path):
+        directory_norm = os.path.normpath(directory)
+        fb = _cached_dir_fallback(base_path, subpath, None, directory=directory_norm)
+        if fb:
+            return fb
+        return jsonify({'error': 'Directory not found'}), 404
 
     try:
         directory = _nfs_call(check_path, directory)
@@ -945,6 +1071,34 @@ def _api_browse_inner(subpath):
     return jsonify(response)
 
 
+def _serve_from_media_cache(fp_str, subpath, as_attachment):
+    """Try to serve a file from the media cache. Returns a Response or None."""
+    _mime_fb, _ = mimetypes.guess_type(fp_str)
+    _mime_fb = _mime_fb or 'application/octet-stream'
+    if _mime_fb.startswith('audio/'):
+        _fb_cache = cache_audio
+    elif _mime_fb.startswith('image/'):
+        _fb_cache = cache_image
+    elif _mime_fb.startswith('video/'):
+        _fb_cache = cache_video
+    else:
+        _fb_cache = cache_other
+    try:
+        with _fb_cache.read(fp_str) as reader:
+            _fb_path = reader.name
+        app.logger.info("Serving %s from cache (source offline)", subpath)
+        _fb_resp = send_file(
+            _fb_path, mimetype=_mime_fb, conditional=True,
+            as_attachment=as_attachment,
+            download_name=os.path.basename(fp_str) if as_attachment else None,
+        )
+        _fb_resp.headers['Content-Disposition'] = 'attachment' if as_attachment else 'inline'
+        _fb_resp.headers['Cache-Control'] = 'public, max-age=86400'
+        return _fb_resp
+    except KeyError:
+        return None
+
+
 @app.route("/media/<path:subpath>")
 @auth.require_secret
 def serve_file(subpath):
@@ -966,6 +1120,12 @@ def serve_file(subpath):
         base_path = session['folders'].get(root)
         full_path = os.path.join(base_path or '', *relative_parts)
 
+    # Fast path: mount is known-offline — skip filesystem calls, serve from cache.
+    _serve_base = base_path if not dltoken else os.path.dirname(full_path)
+    if not _is_mount_online(_serve_base or ''):
+        fp_str = os.path.normpath(full_path)
+        return _serve_from_media_cache(fp_str, subpath, as_attachment) or ("File not found", 404)
+
     try:
         full_path = check_path(full_path)
     except (ValueError, PermissionError) as e:
@@ -975,31 +1135,9 @@ def serve_file(subpath):
     fp_str = str(full_path)
 
     if not os.path.isfile(full_path):
-        # Source may be offline — attempt to serve from existing media cache.
-        _mime_fb, _ = mimetypes.guess_type(fp_str)
-        _mime_fb = _mime_fb or 'application/octet-stream'
-        if _mime_fb.startswith('audio/'):
-            _fb_cache = cache_audio
-        elif _mime_fb.startswith('image/'):
-            _fb_cache = cache_image
-        elif _mime_fb.startswith('video/'):
-            _fb_cache = cache_video
-        else:
-            _fb_cache = cache_other
-        try:
-            with _fb_cache.read(fp_str) as reader:
-                _fb_path = reader.name
-            app.logger.info("Serving %s from cache (source offline)", subpath)
-            _fb_resp = send_file(
-                _fb_path, mimetype=_mime_fb, conditional=True,
-                as_attachment=as_attachment,
-                download_name=os.path.basename(fp_str) if as_attachment else None,
-            )
-            _fb_resp.headers['Content-Disposition'] = 'attachment' if as_attachment else 'inline'
-            _fb_resp.headers['Cache-Control'] = 'public, max-age=86400'
-            return _fb_resp
-        except KeyError:
-            pass
+        resp = _serve_from_media_cache(fp_str, subpath, as_attachment)
+        if resp:
+            return resp
         app.logger.error(f"File not found: {full_path}")
         return "File not found", 404
 
