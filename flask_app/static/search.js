@@ -17,7 +17,6 @@ function initSearch() {
         if (typeof encodeSubpath === 'function') return encodeSubpath(raw);
         return encodeURI(raw);
     };
-
     // Function to render search results from a response object
     function renderResults(data) {
         const resultsDiv = document.getElementById('results');
@@ -125,6 +124,11 @@ function initSearch() {
         } else {
             resultsDiv.innerHTML = `<h5>${total} Treffer</h5><p>Keine Treffer gefunden.</p>`;
         }
+
+        const hint = document.createElement('p');
+        hint.className = 'text-muted small mt-3';
+        hint.textContent = 'Nicht fündig geworden? Bitte beachte: Die Suche umfasst nur Ordner, für die du eine Freigabe hast.';
+        resultsDiv.appendChild(hint);
     }
 
     // Restore previous search response if available from localStorage
