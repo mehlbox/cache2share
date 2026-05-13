@@ -117,7 +117,7 @@
     if (typeof Chart === 'undefined') return;
 
     const shiftedLabels = timeframeData.map((item) => {
-      if (timeframe === 'last24hours') {
+      if (timeframe === 'last6hours' || timeframe === 'last24hours') {
         const bucketDate = new Date(item.bucket);
         const now = new Date();
         const isCurrentHour =

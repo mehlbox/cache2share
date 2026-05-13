@@ -98,7 +98,8 @@
             <button class="btn btn-outline-secondary btn-sm dropdown-toggle"
                     type="button" id="timeframeDropdown" data-bs-toggle="dropdown" aria-expanded="false">
               <i class="bi bi-clock me-1"></i>
-              {% if session['timeframe'] == 'last24hours' %}Letzte 24 Std.
+              {% if session['timeframe'] == 'last6hours' %}Letzte 6 Std.
+              {% elif session['timeframe'] == 'last24hours' %}Letzte 24 Std.
               {% elif session['timeframe'] == '7days' %}Letzte 7 Tage
               {% elif session['timeframe'] == '14days' %}Letzte 14 Tage
               {% elif session['timeframe'] == '30days' %}Letzte 30 Tage
@@ -106,6 +107,7 @@
               {% else %}Zeitraum wählen{% endif %}
             </button>
             <ul class="dropdown-menu" aria-labelledby="timeframeDropdown">
+              <li><a class="dropdown-item {% if session['timeframe'] == 'last6hours' %}active{% endif %}" href="{{ url_for('dashboard', timeframe='last6hours') }}">Letzte 6 Std.</a></li>
               <li><a class="dropdown-item {% if session['timeframe'] == 'last24hours' %}active{% endif %}" href="{{ url_for('dashboard', timeframe='last24hours') }}">Letzte 24 Std.</a></li>
               <li><a class="dropdown-item {% if session['timeframe'] == '7days' %}active{% endif %}" href="{{ url_for('dashboard', timeframe='7days') }}">Letzte 7 Tage</a></li>
               <li><a class="dropdown-item {% if session['timeframe'] == '14days' %}active{% endif %}" href="{{ url_for('dashboard', timeframe='14days') }}">Letzte 14 Tage</a></li>

@@ -18,7 +18,9 @@
         <div class="dropdown">
           <button class="btn btn-secondary dropdown-toggle" 
                   type="button" id="timeframeDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-            {% if session['timeframe'] == 'last24hours' %}
+            {% if session['timeframe'] == 'last6hours' %}
+              Letzte 6 Stunden
+            {% elif session['timeframe'] == 'last24hours' %}
               Last 24 Hours
             {% elif session['timeframe'] == '7days' %}
               Last 7 Days
@@ -33,6 +35,12 @@
             {% endif %}
           </button>
           <ul class="dropdown-menu" aria-labelledby="timeframeDropdown">
+            <li>
+              <a class="dropdown-item {% if session['timeframe'] == 'last6hours' %}active{% endif %}" 
+                href="{{ url_for('file_access', timeframe='last6hours', category=selected_category) }}">
+                Letzte 6 Stunden
+              </a>
+            </li>
             <li>
               <a class="dropdown-item {% if session['timeframe'] == 'last24hours' %}active{% endif %}" 
                 href="{{ url_for('file_access', timeframe='last24hours', category=selected_category) }}">
@@ -97,6 +105,9 @@
               <thead>
                 <tr>
                   <th>Access Count</th>
+                  {% if selected_category == 'all' %}
+                  <th>Kategorie</th>
+                  {% endif %}
                   <th>File Path</th>
                   <th>Aktion</th>
                 </tr>
@@ -106,6 +117,9 @@
                 {% set parent_path = row.rel_path.rsplit('/', 1)[0] if '/' in row.rel_path else '' %}
                 <tr>
                   <td>{{ row.access_count }}</td>
+                  {% if selected_category == 'all' %}
+                  <td>{{ row.category or 'Keine Kategorie gefunden !' }}</td>
+                  {% endif %}
                   <td>{{ row.rel_path }}</td>
                   <td>
                     <div class="d-flex gap-2 file-access-actions">

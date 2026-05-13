@@ -334,7 +334,7 @@ def _build_log_condition(start_dt: datetime, filetype: str):
 def _bucket_expr(timeframe: str):
     """Return the SQLAlchemy bucket expression for a given timeframe."""
     FAL = FileAccessLog
-    if timeframe == "last24hours":
+    if timeframe in {"last6hours", "last24hours"}:
         return func.date_trunc("hour", FAL.timestamp).label("bucket")
     elif timeframe == "365days":
         return func.to_char(FAL.timestamp, "YYYY-MM").label("bucket")
@@ -346,7 +346,7 @@ def _fmt_bucket(bucket, timeframe: str) -> str:
     """Format a DB bucket value to a string for the frontend."""
     if isinstance(bucket, str):
         return bucket  # to_char already a string
-    if timeframe == "last24hours":
+    if timeframe in {"last6hours", "last24hours"}:
         return bucket.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:00:00Z")
     return bucket.strftime("%Y-%m-%d")
 
@@ -403,6 +403,7 @@ def dashboard():
     now = datetime.now(timezone.utc).astimezone()
     timeframe = session["timeframe"]
     offsets = {
+        "last6hours":  timedelta(hours=6),
         "last24hours": timedelta(hours=24),
         "7days":       timedelta(days=7),
         "14days":      timedelta(days=14),
@@ -535,10 +536,11 @@ def file_access():
         session["timeframe"] = "last24hours"
     session["timeframe"] = request.args.get("timeframe", session["timeframe"])
     if "file_access_category" not in session:
-        session["file_access_category"] = None
+        session["file_access_category"] = "all"
 
     now = datetime.now(timezone.utc).astimezone()
     offsets = {
+        "last6hours":  timedelta(hours=6),
         "last24hours": timedelta(hours=24),
         "7days":       timedelta(days=7),
         "14days":      timedelta(days=14),
@@ -568,16 +570,16 @@ def file_access():
         for row in db_rows
     ]
 
-    category_options = []
+    category_options = [{"value": "all", "label": "Alle Kategorien"}]
     if any(r["category"] is None for r in rows):
         category_options.append({"value": "uncategorized", "label": "Keine Kategorie gefunden !"})
     for cat in sorted({r["category"] for r in rows if r["category"] is not None}):
         category_options.append({"value": cat, "label": cat})
 
-    default_cat = category_options[0]["value"] if category_options else None
+    default_cat = category_options[0]["value"]
     requested_cat = request.args.get("category")
     stored_cat = session.get("file_access_category")
-    selected_category = requested_cat or stored_cat or default_cat
+    selected_category = requested_cat if requested_cat is not None else (stored_cat or default_cat)
 
     valid_values = {opt["value"] for opt in category_options}
     if selected_category not in valid_values:
@@ -585,11 +587,13 @@ def file_access():
     session["file_access_category"] = selected_category
 
     def matches_category(r):
+        if selected_category == "all":
+            return True
         if selected_category == "uncategorized":
             return r["category"] is None
         return r["category"] == selected_category
 
-    filtered_rows = [r for r in rows if matches_category(r)] if selected_category else []
+    filtered_rows = [r for r in rows if matches_category(r)]
     top20_files = filtered_rows[:20]
 
     selected_label = next(
