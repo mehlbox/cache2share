@@ -30,12 +30,31 @@ MAX_DISPLAY_RESULTS = 20
 ALLOWED_FILETYPES = ALL_GROUP_KEYS | {"other"}
 
 
+def _fmt_daterange(datefrom: str, dateto: str) -> str:
+    """Combine ISO date strings into a German-formatted range string."""
+    def fmt(iso: str):
+        if not iso:
+            return None
+        try:
+            return date.fromisoformat(iso).strftime("%d.%m.%Y")
+        except ValueError:
+            return iso
+    f = fmt(datefrom)
+    t = fmt(dateto)
+    if f and t:
+        return f"{f} – {t}"
+    if f:
+        return f"ab {f}"
+    if t:
+        return f"bis {t}"
+    return ""
+
+
 def _create_search_log(
     query_text,
     category,
     searchfolder,
-    datefrom,
-    dateto,
+    daterange,
     filetypes,
     include_transcript,
 ):
@@ -44,13 +63,10 @@ def _create_search_log(
         query=query_text,
         category=category,
         folder=searchfolder,
-        datefrom=datefrom,
-        dateto=dateto,
+        daterange=daterange,
         filetypes=json.dumps(filetypes, ensure_ascii=False),
         include_transcript=include_transcript,
-        status="submitted",
         device_id=session.get("device_id", ""),
-        user_agent=request.headers.get("User-Agent", ""),
     )
     db_session = db.SessionFactory()
     try:
@@ -63,14 +79,12 @@ def _create_search_log(
         return None
 
 
-def _update_search_log(entry, *, status, result_count=None, error=None):
+def _update_search_log(entry, *, result_count):
     if entry is None:
         return
     db_session = db.SessionFactory()
     try:
-        entry.status = status
         entry.result_count = result_count
-        entry.error = error
         db_session.add(entry)
         db_session.commit()
     except Exception as exc:
@@ -78,8 +92,7 @@ def _update_search_log(entry, *, status, result_count=None, error=None):
         current_app.logger.warning("Search DB log update failed: %s", exc)
 
 
-def _search_validation_error(entry, message):
-    _update_search_log(entry, status="rejected", error=message)
+def _search_validation_error(message):
     return jsonify(error=message), 400
 
 
@@ -159,55 +172,33 @@ def searchcommand():
         ),
     )
 
+    if len(query_text) > MAX_QUERY_LENGTH:
+        return _search_validation_error(f"Suchanfrage zu lang (max. {MAX_QUERY_LENGTH} Zeichen)")
+    if len(query_text) < 3:
+        return _search_validation_error("Suchanfrage zu kurz (mind. 3 Zeichen)")
+    if len(category) > MAX_CATEGORY_LENGTH:
+        return _search_validation_error(f"Kategorie zu lang (max. {MAX_CATEGORY_LENGTH} Zeichen)")
+    if len(searchfolder) > MAX_FOLDER_LENGTH:
+        return _search_validation_error(f"Ordnername zu lang (max. {MAX_FOLDER_LENGTH} Zeichen)")
+    if datefrom and not _is_valid_iso_date(datefrom):
+        return _search_validation_error("Ungültiges Datumsformat für 'Von' (erwartet: JJJJ-MM-TT)")
+    if dateto and not _is_valid_iso_date(dateto):
+        return _search_validation_error("Ungültiges Datumsformat für 'Bis' (erwartet: JJJJ-MM-TT)")
+    if datefrom and dateto and datefrom > dateto:
+        return _search_validation_error("'Von'-Datum darf nicht nach 'Bis'-Datum liegen")
+
+    words = [w for w in query_text.split() if w]
+    if len(words) > MAX_WORDS:
+        return _search_validation_error(f"Zu viele Suchbegriffe (max. {MAX_WORDS})")
+
     search_log = _create_search_log(
         query_text,
         category,
         searchfolder,
-        datefrom,
-        dateto,
+        _fmt_daterange(datefrom, dateto),
         filetypes,
         include_transcript,
     )
-
-    if len(query_text) > MAX_QUERY_LENGTH:
-        return _search_validation_error(
-            search_log,
-            f"Suchanfrage zu lang (max. {MAX_QUERY_LENGTH} Zeichen)",
-        )
-    if len(query_text) < 3:
-        return _search_validation_error(
-            search_log,
-            "Suchanfrage zu kurz (mind. 3 Zeichen)",
-        )
-    if len(category) > MAX_CATEGORY_LENGTH:
-        return _search_validation_error(
-            search_log,
-            f"Kategorie zu lang (max. {MAX_CATEGORY_LENGTH} Zeichen)",
-        )
-    if len(searchfolder) > MAX_FOLDER_LENGTH:
-        return _search_validation_error(
-            search_log,
-            f"Ordnername zu lang (max. {MAX_FOLDER_LENGTH} Zeichen)",
-        )
-    if datefrom and not _is_valid_iso_date(datefrom):
-        return _search_validation_error(
-            search_log,
-            "Ungültiges Datumsformat für 'Von' (erwartet: JJJJ-MM-TT)",
-        )
-    if dateto and not _is_valid_iso_date(dateto):
-        return _search_validation_error(
-            search_log,
-            "Ungültiges Datumsformat für 'Bis' (erwartet: JJJJ-MM-TT)",
-        )
-    if datefrom and dateto and datefrom > dateto:
-        return _search_validation_error(search_log, "'Von'-Datum darf nicht nach 'Bis'-Datum liegen")
-
-    words = [w for w in query_text.split() if w]
-    if len(words) > MAX_WORDS:
-        return _search_validation_error(
-            search_log,
-            f"Zu viele Suchbegriffe (max. {MAX_WORDS})",
-        )
 
     db_session = db.SessionFactory()
     FIE = FileIndexEntry
@@ -287,7 +278,7 @@ def searchcommand():
     raw_results = db_session.execute(main_stmt).all()
 
     total_results = int(raw_results[0]._total) if raw_results else 0
-    _update_search_log(search_log, status="ok", result_count=total_results)
+    _update_search_log(search_log, result_count=total_results)
 
     results = []
     for row in raw_results:

@@ -1,8 +1,8 @@
 import os
 import shutil
 import threading
-from datetime import datetime, timedelta, timezone, date
-from collections import OrderedDict, defaultdict
+from datetime import datetime, timedelta, timezone
+from collections import OrderedDict
 from pathlib import Path
 from typing import Optional, List, Tuple
 from urllib.request import Request, urlopen
@@ -369,73 +369,6 @@ def _exec_bucket_query(db_session, base_cond, timeframe: str, agg_expr) -> list:
 # View functions
 # ---------------------------------------------------------------------------
 
-def songs_dashboard():
-    if "songs_dashboard_timeframe" not in session:
-        session["songs_dashboard_timeframe"] = "30"
-    timeframe_param = request.args.get("timeframe", session["songs_dashboard_timeframe"])
-    session["songs_dashboard_timeframe"] = timeframe_param
-
-    if "songs_dashboard_category" not in session:
-        session["songs_dashboard_category"] = "Gemeinsamer Gesang"
-    category = request.args.get("category", session["songs_dashboard_category"])
-    session["songs_dashboard_category"] = category
-
-    if "songs_dashboard_site" not in session:
-        session["songs_dashboard_site"] = "Speyer"
-    site = request.args.get("site", session["songs_dashboard_site"])
-    session["songs_dashboard_site"] = site
-
-    db_session = db.SessionFactory()
-    FIE = FileIndexEntry
-    today_date = date.today()
-
-    conditions = [
-        FIE.category == category,
-        FIE.site == site,
-        FIE.performance_date.isnot(None),
-        FIE.performance_date <= today_date,
-    ]
-    if timeframe_param != "all":
-        cutoff_date = today_date - timedelta(days=int(timeframe_param))
-        conditions.append(FIE.performance_date >= cutoff_date)
-
-    rows = db_session.execute(
-        select(FIE.titel, FIE.performance_date).where(and_(*conditions))
-    ).all()
-
-    performance_counts: dict = defaultdict(int)
-    last_performed_dates: dict = {}
-
-    for row in rows:
-        titel = row.titel
-        perf_date = row.performance_date  # already a date object
-        if not titel or not perf_date:
-            continue
-        performance_counts[titel] += 1
-        prev = last_performed_dates.get(titel)
-        if prev is None or perf_date > prev:
-            last_performed_dates[titel] = perf_date
-
-    performance_data = [
-        {
-            "titel": titel,
-            "count": count,
-            "last_performed": last_performed_dates[titel].strftime("%d.%m.%Y"),
-        }
-        for titel, count in performance_counts.items()
-    ]
-    performance_data.sort(key=lambda x: x["count"], reverse=True)
-
-    return render_template(
-        "songs_dashboard.html",
-        timeframe=timeframe_param,
-        performance_data=performance_data,
-        site=site,
-        category=category,
-        admin_enabled=auth.is_admin(),
-        title_short=app_config.get("TITLE_SHORT", "Default Title"),
-        title_long=app_config.get("TITLE_LONG", "Default Title"),
-    )
 
 
 def connections():

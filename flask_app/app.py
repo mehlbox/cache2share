@@ -1,6 +1,7 @@
 import concurrent.futures
 import hashlib
 import os
+import pickle
 import secrets
 import time
 import traceback
@@ -74,6 +75,97 @@ cache_other      = _create_media_cache(CACHE_DIRS['other'],      app_config['fil
 
 # Directory listing cache — persists folder structure for offline fallback.
 cache_dirlist    = diskcache.Cache(str(PROJECT_ROOT / 'filecache'), size_limit=50 * 1024**2)
+
+# ---------------------------------------------------------------------------
+# Micro cache cleanup
+# ---------------------------------------------------------------------------
+# After every delivered response we opportunistically evict the oldest entries
+# from whichever media cache was used.  This keeps stale items from living
+# forever without ever scheduling a heavy full-scan.
+#
+# Design goals:
+#   • Non-blocking: runs in a background daemon thread.
+#   • Low overhead: at most one run per cache per _MICRO_CLEANUP_INTERVAL s.
+#   • Conservative: deletes at most _MICRO_CLEANUP_BATCH entries per run.
+#   • Based on access_time (last read/touch), not store_time — a file that is
+#     still actively used will never be evicted regardless of how old it is.
+
+_MICRO_CLEANUP_MAX_AGE    = 90 * 24 * 3600  # 3 months in seconds
+_MICRO_CLEANUP_BATCH      = 10              # entries inspected per run
+_MICRO_CLEANUP_INTERVAL   = 60             # minimum seconds between runs per cache
+
+_micro_cleanup_last_run: dict[int, float] = {}
+_micro_cleanup_lock = threading.Lock()
+
+
+def _micro_cleanup(cache_obj: diskcache.Cache) -> None:
+    """Delete up to _MICRO_CLEANUP_BATCH of the oldest entries that are older
+    than _MICRO_CLEANUP_MAX_AGE from *cache_obj*.
+
+    Called in a background daemon thread; all exceptions are swallowed so a
+    bug here can never affect a live request.
+    """
+    try:
+        cutoff = time.time() - _MICRO_CLEANUP_MAX_AGE
+        # diskcache stores entries in a SQLite table called 'Cache'.
+        # Columns relevant here:
+        #   key         BLOB  – UTF-8 bytes for str keys (raw=1), pickle for others
+        #   raw         INT   – 1 when key is stored as-is, 0 when pickled
+        #   access_time REAL  – UNIX timestamp of the last read/touch
+        rows = cache_obj._sql(
+            'SELECT key, raw, access_time FROM Cache'
+            ' ORDER BY access_time ASC LIMIT ?',
+            (_MICRO_CLEANUP_BATCH,),
+        ).fetchall()
+
+        deleted = 0
+        for db_key, is_raw, access_time in rows:
+            if access_time >= cutoff:
+                # Results are ordered oldest-first; once we hit a young entry
+                # nothing older can follow.
+                break
+            if is_raw:
+                key = db_key.decode('utf-8', errors='replace') if isinstance(db_key, (bytes, bytearray)) else db_key
+            else:
+                key = pickle.loads(db_key)
+            try:
+                cache_obj.delete(key)
+                deleted += 1
+            except Exception:
+                pass  # already evicted by LRU or another thread
+
+        if deleted:
+            import flask
+            flask.current_app.logger.info(
+                'micro_cleanup: evicted %d entr%s older than 3 months from %s',
+                deleted,
+                'y' if deleted == 1 else 'ies',
+                cache_obj.directory,
+            )
+    except Exception as exc:
+        try:
+            import flask
+            flask.current_app.logger.debug('micro_cleanup error: %s', exc)
+        except Exception:
+            pass
+
+
+def _trigger_micro_cleanup(cache_obj: diskcache.Cache) -> None:
+    """Rate-limited fire-and-forget wrapper around _micro_cleanup.
+
+    At most one cleanup per *cache_obj* per _MICRO_CLEANUP_INTERVAL seconds
+    is started; additional calls within that window are silently dropped.
+    """
+    cache_id = id(cache_obj)
+    now = time.time()
+    with _micro_cleanup_lock:
+        if now - _micro_cleanup_last_run.get(cache_id, 0) < _MICRO_CLEANUP_INTERVAL:
+            return
+        _micro_cleanup_last_run[cache_id] = now
+    threading.Thread(
+        target=_micro_cleanup, args=(cache_obj,), daemon=True, name='micro_cleanup'
+    ).start()
+
 
 _logged_request_ids = OrderedDict()
 _logged_request_ids_lock = threading.Lock()
@@ -399,7 +491,6 @@ app.add_url_rule('/dashboard', view_func=auth.require_admin(a.dashboard))
 app.add_url_rule('/file_access', view_func=auth.require_admin(a.file_access))
 app.add_url_rule('/connections', view_func=auth.require_admin(a.connections))
 app.add_url_rule('/mylinks', view_func=auth.require_secret(auth.mylinks))
-app.add_url_rule('/songs_dashboard', view_func=auth.require_admin(a.songs_dashboard))
 
 @app.route('/api/recent_connections', methods=['GET'])
 @auth.require_admin
@@ -1256,6 +1347,7 @@ def serve_file(subpath):
                         request.method
                     )
                     _mark_request_logged(req_id)
+            _trigger_micro_cleanup(cache_image_full)
             return response
 
         # --- Display path (view / thumbnail) ---
@@ -1338,6 +1430,7 @@ def serve_file(subpath):
                     request.method
                 )
                 _mark_request_logged(req_id)
+        _trigger_micro_cleanup(cache)
         return response
 
     # 5) Non-image branch: check if cached; if not, fill cache synchronously and then serve from cache
@@ -1403,6 +1496,7 @@ def serve_file(subpath):
                 request.method
             )
             _mark_request_logged(req_id)
+    _trigger_micro_cleanup(cache)
     return response
 
 
