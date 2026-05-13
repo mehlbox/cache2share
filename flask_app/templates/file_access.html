@@ -5,6 +5,10 @@
 {% block title %}Dateizugriffe{% endblock %}
 {% block page_id %}file_access{% endblock %}
 
+{% block head_extra %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js" data-page-head></script>
+{% endblock %}
+
 {# page content #}
 {% block content %}
 
@@ -101,7 +105,7 @@
         <div class="card-body">
           {% if top20_files %}
           <div class="table-responsive">
-            <table class="table table-striped" id="file-access-table">
+            <table class="table table-striped" id="file-access-table" data-timeframe="{{ timeframe }}">
               <thead>
                 <tr>
                   <th>Access Count</th>
@@ -126,6 +130,9 @@
                       <button class="btn btn-light btn-sm play-access-btn" data-path="{{ row.rel_path | e }}" title="Play" aria-label="Play">
                         <i class="bi bi-volume-up"></i>
                       </button>
+                      <button class="btn btn-light btn-sm timeline-access-btn" data-path="{{ row.rel_path | e }}" title="Zugriffe anzeigen" aria-label="Zugriffe anzeigen">
+                        <i class="bi bi-bar-chart-line"></i>
+                      </button>
                       <button class="btn btn-light btn-sm folder-open-btn" data-folder="{{ parent_path | e }}" data-file="{{ row.rel_path | e }}" title="Ordner öffnen" aria-label="Ordner öffnen">
                         <i class="bi bi-folder"></i>
                       </button>
@@ -139,6 +146,25 @@
           {% else %}
           <p class="mb-0">No data available for the selected timeframe and category.</p>
           {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="modal fade" id="fileAccessTimelineModal" tabindex="-1" aria-labelledby="fileAccessTimelineModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="fileAccessTimelineModalLabel">Zugriffsverlauf</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+          </div>
+          <div class="modal-body">
+            <div class="small text-muted mb-3" id="fileAccessTimelinePath"></div>
+            <div class="small text-muted mb-3 d-none" id="fileAccessTimelineStatus"></div>
+            <div class="alert alert-secondary d-none mb-0" id="fileAccessTimelineEmpty">Keine Zugriffe im gewählten Zeitraum gefunden.</div>
+            <div id="fileAccessTimelineChartWrap" style="min-height: 320px;">
+              <canvas id="fileAccessTimelineChart"></canvas>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -8,7 +8,7 @@ from typing import Optional, List, Tuple
 from urllib.request import Request, urlopen
 
 import pandas as pd
-from flask import render_template, request, session
+from flask import jsonify, render_template, request, session
 from sqlalchemy import select, func, and_, or_, not_, distinct, update as sa_update, cast, Float, case
 
 import db
@@ -612,6 +612,42 @@ def file_access():
         title_short=app_config.get("TITLE_SHORT", "Default Title"),
         title_long=app_config.get("TITLE_LONG", "Default Title"),
     )
+
+
+def file_access_timeline():
+    rel_path = (request.args.get("path") or "").strip()
+    if not rel_path:
+        return jsonify({"error": "Missing path"}), 400
+
+    timeframe = request.args.get("timeframe", session.get("timeframe", "last24hours"))
+    offsets = {
+        "last6hours":  timedelta(hours=6),
+        "last24hours": timedelta(hours=24),
+        "7days":       timedelta(days=7),
+        "14days":      timedelta(days=14),
+        "30days":      timedelta(days=30),
+        "365days":     timedelta(days=365),
+    }
+    if timeframe not in offsets:
+        timeframe = "last24hours"
+
+    now = datetime.now(timezone.utc).astimezone()
+    start_dt = now - offsets[timeframe]
+
+    db_session = db.SessionFactory()
+    FAL = FileAccessLog
+    base_cond = and_(
+        FAL.timestamp >= start_dt,
+        FAL.mime.like("audio/%"),
+        FAL.rel_path == rel_path,
+    )
+    timeline = _exec_bucket_query(db_session, base_cond, timeframe, func.count())
+
+    return jsonify({
+        "path": rel_path,
+        "timeframe": timeframe,
+        "timeline": timeline,
+    })
 
 
 def export_to_excel():

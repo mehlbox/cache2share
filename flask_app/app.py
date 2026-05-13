@@ -491,6 +491,7 @@ app.add_url_rule('/dashboard', view_func=auth.require_admin(a.dashboard))
 app.add_url_rule('/file_access', view_func=auth.require_admin(a.file_access))
 app.add_url_rule('/connections', view_func=auth.require_admin(a.connections))
 app.add_url_rule('/mylinks', view_func=auth.require_secret(auth.mylinks))
+app.add_url_rule('/api/file_access_timeline', view_func=auth.require_admin(a.file_access_timeline), methods=['GET'])
 
 @app.route('/api/recent_connections', methods=['GET'])
 @auth.require_admin
