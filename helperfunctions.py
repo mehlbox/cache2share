@@ -131,9 +131,15 @@ def generate_top_list(category):
 
     db_session = db.SessionFactory()
     FAL = FileAccessLog
+    conditions = [FAL.timestamp >= start_dt, FAL.mime.like('audio/%')]
+    if category == "uncategorized":
+        conditions.append(FAL.category.is_(None))
+    else:
+        conditions.append(FAL.category == category)
+
     db_rows = db_session.execute(
         select(FAL.rel_path, func.count().label('access_count'))
-        .where(FAL.timestamp >= start_dt, FAL.mime.like('audio/%'))
+        .where(*conditions)
         .group_by(FAL.rel_path)
         .order_by(func.count().desc())
         .limit(1000)
@@ -147,17 +153,15 @@ def generate_top_list(category):
         if any(rel_path.startswith(folder) for folder in allowed_basefolders)
     ]
 
-    # Convert rows to a list of dicts and add category
+    # Convert rows to a list of dicts
     records = [
         {
             'rel_path': rel_path,
             'access_count': access_count,
-            'category': extract_structure_from_string(rel_path)[0]
         }
         for rel_path, access_count in rows
     ]
-    # Filter by requested category and limit
-    records = [r for r in records if r['category'] == category][:20]
+    records = records[:20]
 
     # Pre-check which root folders are reachable using the cached mount
     # health status from app.py (background-probed, never blocks).
