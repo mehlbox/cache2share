@@ -186,11 +186,13 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
         return False
 
     city, country, lat, lon = lookup_location(ip_address)
+    category = hf.extract_structure_from_string(rel_path)[0] if rel_path else None
 
     try:
         entry = FileAccessLog(
             timestamp=now,
             rel_path=rel_path,
+            category=category,
             filesize=filesize,
             mime=mime,
             city=city,
@@ -454,6 +456,30 @@ def dashboard():
         key=lambda x: x["count"], reverse=True,
     )[:10]
 
+    # 5b. Category distribution
+    category_rows = db_session.execute(
+        select(FAL.category, func.count().label("count"))
+        .where(base_cond)
+        .group_by(FAL.category)
+        .order_by(func.count().desc())
+    ).all()
+    category_data = [
+        {"category": row.category or "Keine Kategorie", "count": row.count}
+        for row in category_rows[:10]
+    ]
+
+    # 5c. Country distribution
+    country_rows = db_session.execute(
+        select(FAL.country, func.count().label("count"))
+        .where(base_cond)
+        .group_by(FAL.country)
+        .order_by(func.count().desc())
+    ).all()
+    country_data = [
+        {"country": row.country or "Unbekannt", "count": row.count}
+        for row in country_rows[:10]
+    ]
+
     # 6. Locations
     loc_rows = db_session.execute(
         select(FAL.city, FAL.country, func.count().label("count"))
@@ -517,6 +543,8 @@ def dashboard():
         distinct_device_data=distinct_device_data,
         user_agent_data=user_agent_data,
         folder_data=folder_data,
+        category_data=category_data,
+        country_data=country_data,
         location_data=location_data,
         total_accesses=total_accesses,
         unique_files=unique_files,
@@ -551,28 +579,19 @@ def file_access():
     FAL = FileAccessLog
     base_cond = and_(FAL.timestamp >= start_dt, FAL.mime.like("audio/%"))
 
-    db_rows = db_session.execute(
-        select(FAL.rel_path, func.count().label("access_count"))
+    category_rows = db_session.execute(
+        select(FAL.category, func.count().label("access_count"))
         .where(base_cond)
-        .group_by(FAL.rel_path)
+        .group_by(FAL.category)
         .order_by(func.count().desc())
-        .limit(1000)
     ).all()
 
-    rows = [
-        {
-            "rel_path":     row.rel_path,
-            "access_count": row.access_count,
-            "category":     hf.extract_structure_from_string(row.rel_path)[0],
-        }
-        for row in db_rows
-    ]
-
     category_options = []
-    if any(r["category"] is None for r in rows):
-        category_options.append({"value": "uncategorized", "label": "Keine Kategorie gefunden !"})
-    for cat in sorted({r["category"] for r in rows if r["category"] is not None}):
-        category_options.append({"value": cat, "label": cat})
+    for row in category_rows:
+        if row.category is None:
+            category_options.append({"value": "uncategorized", "label": "Keine Kategorie gefunden !"})
+        else:
+            category_options.append({"value": row.category, "label": row.category})
 
     default_cat = category_options[0]["value"] if category_options else None
     requested_cat = request.args.get("category")
@@ -584,13 +603,28 @@ def file_access():
         selected_category = default_cat
     session["file_access_category"] = selected_category
 
-    def matches_category(r):
-        if selected_category == "uncategorized":
-            return r["category"] is None
-        return r["category"] == selected_category
-
-    filtered_rows = [r for r in rows if matches_category(r)] if selected_category else []
-    top20_files = filtered_rows[:20]
+    top20_files = []
+    if selected_category:
+        category_cond = (
+            FAL.category.is_(None)
+            if selected_category == "uncategorized"
+            else FAL.category == selected_category
+        )
+        db_rows = db_session.execute(
+            select(FAL.rel_path, func.count().label("access_count"))
+            .where(base_cond, category_cond)
+            .group_by(FAL.rel_path)
+            .order_by(func.count().desc())
+            .limit(20)
+        ).all()
+        top20_files = [
+            {
+                "rel_path": row.rel_path,
+                "access_count": row.access_count,
+                "category": None if selected_category == "uncategorized" else selected_category,
+            }
+            for row in db_rows
+        ]
 
     selected_label = next(
         (o["label"] for o in category_options if o["value"] == selected_category),

@@ -36,6 +36,7 @@ class FileAccessLog(Base):
     id         = Column(Integer, primary_key=True, autoincrement=True)
     timestamp  = Column(DateTime(timezone=True), nullable=False)
     rel_path   = Column(Text, nullable=True)
+    category   = Column(Text, nullable=True)
     filesize   = Column(Integer, nullable=True)
     mime       = Column(Text, nullable=True)
     city       = Column(Text, nullable=True)

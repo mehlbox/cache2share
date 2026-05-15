@@ -197,6 +197,22 @@
             </div>
           </div>
         </div>
+        <div class="col-md-6">
+          <div class="dash-card">
+            <div class="dash-card-header">Verteilung auf Kategorien</div>
+            <div class="dash-card-body">
+              <canvas id="categoryChart"></canvas>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="dash-card">
+            <div class="dash-card-header">Verteilung auf Länder</div>
+            <div class="dash-card-body">
+              <canvas id="countryChart"></canvas>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Map + Location Distribution -->
@@ -269,6 +285,8 @@
         'timeframe_data': timeframe_data,
         'user_agent_data': user_agent_data,
         'folder_data': folder_data,
+        'category_data': category_data,
+        'country_data': country_data,
         'timeframe': timeframe
       } | tojson }}
     </script>

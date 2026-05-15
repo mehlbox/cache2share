@@ -23,6 +23,7 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 import db
+import helperfunctions as hf
 from models import Base, FileIndexEntry, FileAccessLog
 
 APP_ENV = os.environ.get("APP_ENV", "production")
@@ -213,6 +214,7 @@ def migrate_accesslog(engine):
             {
                 "timestamp":  _parse_sqlite_timestamp(r["timestamp"]),
                 "rel_path":   r["rel_path"],
+                "category":   hf.extract_structure_from_string(r["rel_path"])[0] if r["rel_path"] else None,
                 "filesize":   r["filesize"],
                 "mime":       r["mime"],
                 "city":       r["city"],

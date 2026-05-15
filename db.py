@@ -49,11 +49,23 @@ def _setup_search_log_schema(engine) -> None:
         conn.commit()
 
 
+def _setup_file_access_log_schema(engine) -> None:
+    """Keep file-access-log schema compatible when the app starts after small changes."""
+    ddl = [
+        "ALTER TABLE file_access_log ADD COLUMN IF NOT EXISTS category TEXT",
+    ]
+    with engine.connect() as conn:
+        for stmt in ddl:
+            conn.execute(text(stmt))
+        conn.commit()
+
+
 engine = _build_engine()
 try:
     from models import Base
     Base.metadata.create_all(engine)
     _setup_search_log_schema(engine)
+    _setup_file_access_log_schema(engine)
 except Exception:
     # Non-fatal during startup/migration if the database is not ready yet.
     pass

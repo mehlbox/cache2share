@@ -79,6 +79,8 @@
     const timeframeData = Array.isArray(data.timeframe_data) ? data.timeframe_data : [];
     const userAgentData = Array.isArray(data.user_agent_data) ? data.user_agent_data : [];
     const folderData = Array.isArray(data.folder_data) ? data.folder_data : [];
+    const categoryData = Array.isArray(data.category_data) ? data.category_data : [];
+    const countryData = Array.isArray(data.country_data) ? data.country_data : [];
     const timeframe = data.timeframe || '';
 
     if (typeof L !== 'undefined') {
@@ -215,6 +217,34 @@
           labels: folderData.map(item => item.folder),
           datasets: [{
             data: folderData.map(item => item.count)
+          }]
+        },
+        options: { responsive: true }
+      }));
+    }
+
+    const ctxCategory = document.getElementById('categoryChart');
+    if (ctxCategory) {
+      charts.push(new Chart(ctxCategory.getContext('2d'), {
+        type: 'pie',
+        data: {
+          labels: categoryData.map(item => item.category),
+          datasets: [{
+            data: categoryData.map(item => item.count)
+          }]
+        },
+        options: { responsive: true }
+      }));
+    }
+
+    const ctxCountry = document.getElementById('countryChart');
+    if (ctxCountry) {
+      charts.push(new Chart(ctxCountry.getContext('2d'), {
+        type: 'pie',
+        data: {
+          labels: countryData.map(item => item.country),
+          datasets: [{
+            data: countryData.map(item => item.count)
           }]
         },
         options: { responsive: true }
