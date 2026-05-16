@@ -186,7 +186,7 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
         return False
 
     city, country, lat, lon = lookup_location(ip_address)
-    category = hf.extract_structure_from_string(rel_path)[0] if rel_path else None
+    category = hf.extract_category_from_rel_path(rel_path)
 
     try:
         entry = FileAccessLog(

@@ -1,9 +1,11 @@
 from flask import session
 import re
 import os
+import json
 from datetime import datetime, timedelta
 import time
 from typing import Optional
+from pathlib import PurePosixPath
 from sqlalchemy import select, func
 import db
 from models import FileAccessLog
@@ -34,6 +36,109 @@ def _try_parse(date_str: str, fmt: str) -> Optional[datetime]:
         return datetime.strptime(date_str, fmt)
     except ValueError:
         return None
+
+
+def load_category_keywords(config_path: str | None = None) -> dict:
+    if not config_path:
+        return dict(auth.return_app_config().get('CATEGORY_KEYWORDS', {}))
+
+    with open(config_path, 'r', encoding='utf-8') as file:
+        config = json.load(file)
+    return dict(config.get('CATEGORY_KEYWORDS', {}))
+
+
+def reload_category_keywords(config_path: str | None = None) -> dict:
+    global CATEGORY_KEYWORDS
+    CATEGORY_KEYWORDS = load_category_keywords(config_path)
+    app_config['CATEGORY_KEYWORDS'] = CATEGORY_KEYWORDS
+    return CATEGORY_KEYWORDS
+
+
+def find_non_lowercase_category_keywords(category_keywords: dict | None = None) -> list[tuple[str, str]]:
+    rows = []
+    keywords_map = category_keywords if category_keywords is not None else CATEGORY_KEYWORDS
+    for category, keywords in keywords_map.items():
+        for keyword in keywords:
+            if keyword != keyword.lower():
+                rows.append((category, keyword))
+    return rows
+
+
+def find_category_keyword_contradictions(category_keywords: dict | None = None) -> list[dict]:
+    keywords_map = category_keywords if category_keywords is not None else CATEGORY_KEYWORDS
+    category_order = {category: index for index, category in enumerate(keywords_map.keys())}
+    rows = []
+    seen = set()
+
+    normalized_keywords = []
+    for category, keywords in keywords_map.items():
+        for keyword in keywords:
+            normalized_keywords.append((category, keyword, keyword.lower()))
+
+    for index, (category_a, keyword_a, norm_a) in enumerate(normalized_keywords):
+        for category_b, keyword_b, norm_b in normalized_keywords[index + 1 :]:
+            if not norm_a or not norm_b:
+                continue
+
+            relation = None
+            if norm_a == norm_b:
+                relation = "duplicate"
+            elif norm_a in norm_b or norm_b in norm_a:
+                relation = "overlap"
+
+            if relation is None:
+                continue
+
+            winner = (
+                category_a
+                if category_order[category_a] <= category_order[category_b]
+                else category_b
+            )
+            key = tuple(sorted(((category_a, norm_a), (category_b, norm_b))))
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append(
+                {
+                    "type": relation,
+                    "category_a": category_a,
+                    "keyword_a": keyword_a,
+                    "category_b": category_b,
+                    "keyword_b": keyword_b,
+                    "winner": winner,
+                }
+            )
+
+    return rows
+
+
+def _match_category_in_text(text: str | None) -> str | None:
+    if not text:
+        return None
+
+    lowered = text.lower()
+    for category, keywords in CATEGORY_KEYWORDS.items():
+        if any(keyword in lowered for keyword in keywords):
+            return category
+    return None
+
+
+def _split_candidate_parts(candidate: str) -> tuple[str | None, str | None, str | None]:
+    left_side, right_side = candidate.split('-', 1) if '-' in candidate else (candidate, None)
+
+    try:
+        int(left_side.strip())
+        previous_right_side = right_side
+        left_side, right_side = (
+            previous_right_side.split('-', 1)
+            if previous_right_side and '-' in previous_right_side
+            else (previous_right_side, None)
+        )
+    except Exception:
+        pass
+
+    combined = " - ".join(part.strip() for part in (left_side, right_side) if part and part.strip()) or None
+    return left_side.strip() if left_side else None, right_side.strip() if right_side else None, combined
 
 
 def extract_date_from_string(text: str) -> Optional[str]:
@@ -112,6 +217,42 @@ def extract_structure_from_string(input_string):
         name = None
 
     return category, titel, name
+
+
+def extract_category_from_rel_path(rel_path: str | None) -> str | None:
+    """Multi-step category match from nearest file/folder name outward through the path."""
+    if not rel_path:
+        return None
+
+    path = PurePosixPath(rel_path)
+    candidates = [path.stem]
+    candidates.extend(parent for parent in reversed(path.parts[:-1]) if parent not in ("", "/"))
+
+    # Step 1: preserve the original rule exactly: only the left side before '-',
+    # with the leading numeric prefix removed when present.
+    for candidate in candidates:
+        left_side, _right_side, _combined = _split_candidate_parts(candidate)
+        category = _match_category_in_text(left_side)
+        if category:
+            return category
+
+    # Step 2: if step 1 failed, inspect the full nearest segment including text
+    # after the first '-' so names like "Sonntag - Thema Jerusalem" can match.
+    for candidate in candidates:
+        _left_side, _right_side, combined = _split_candidate_parts(candidate)
+        category = _match_category_in_text(combined)
+        if category:
+            return category
+
+    # Step 3: inspect growing path windows from the closest segment outward.
+    for size in range(2, len(candidates) + 1):
+        window_text = " / ".join(candidates[:size])
+        category = _match_category_in_text(window_text)
+        if category:
+            return category
+
+    # Step 4: final fallback over the full relative path.
+    return _match_category_in_text(rel_path)
 
 def generate_top_list(category):
     now_ts = time.time()
