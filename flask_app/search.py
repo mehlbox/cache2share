@@ -8,9 +8,9 @@ from sqlalchemy import select, and_, or_, not_, func, literal
 
 import db
 from models import FileIndexEntry, SearchLog
+from . import auth
 
-with open("app_config.json", "r") as _f:
-    app_config = json.load(_f)
+app_config = auth.return_app_config()
 
 FILETYPE_GROUPS = {
     "audio":    (".mp3", ".wav", ".ogg", ".m4a", ".flac"),

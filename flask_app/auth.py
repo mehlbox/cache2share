@@ -7,17 +7,78 @@ import json
 import qrcode
 import base64
 from typing import Dict, Any
+from pathlib import Path
 
 import zlib
 import hmac
 import hashlib
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FOLDER_CONFIG_FILENAME = 'folder_secret_config.json'
 APP_CONFIG_FILENAME = 'app_config.json'
+APP_CONFIG_DEFAULTS = {
+    'TITLE_SHORT': '',
+    'TITLE_LONG': '',
+    'LIVESTREAM_URL': '',
+    'LIVESTREAM_STATUS_URL': '',
+    'BASE_DIR': '/mnt',
+    'filecache_size_limit_audio': 8,
+    'filecache_size_limit_image': 8,
+    'filecache_size_limit_image_full': 8,
+    'filecache_size_limit_video': 8,
+    'filecache_size_limit_other': 8,
+    'access_burst_dedup_seconds': 30,
+    'file_types': {},
+    'blocked_filenames': [],
+    'CATEGORY_KEYWORDS': {},
+}
+
+
+def _resolve_config_path(env_var_name: str, filename: str) -> Path:
+    override = os.environ.get(env_var_name)
+    if override:
+        override_path = Path(override)
+        if not override_path.is_absolute():
+            override_path = PROJECT_ROOT / override_path
+        return override_path
+
+    return PROJECT_ROOT / filename
+
+
+def _ensure_json_config(path: Path, empty_value: dict | list) -> None:
+    if path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as file:
+        json.dump(empty_value, file, indent=4)
+        file.write('\n')
+
+
+def _load_app_config_file() -> dict:
+    _ensure_json_config(APP_CONFIG_PATH, {})
+    with open(APP_CONFIG_PATH, 'r', encoding='utf-8') as file:
+        loaded = json.load(file)
+    if not isinstance(loaded, dict):
+        raise RuntimeError(f"App config at '{APP_CONFIG_PATH}' must contain a JSON object.")
+    config = dict(APP_CONFIG_DEFAULTS)
+    config.update(loaded)
+    return config
+
+
+def _load_folder_config_file() -> list:
+    _ensure_json_config(FOLDER_CONFIG_PATH, [])
+    with open(FOLDER_CONFIG_PATH, 'r', encoding='utf-8') as file:
+        loaded = json.load(file)
+    if not isinstance(loaded, list):
+        raise RuntimeError(f"Folder config at '{FOLDER_CONFIG_PATH}' must contain a JSON array.")
+    return loaded
+
+
+APP_CONFIG_PATH = _resolve_config_path('APP_CONFIG_PATH', APP_CONFIG_FILENAME)
+FOLDER_CONFIG_PATH = _resolve_config_path('FOLDER_SECRET_CONFIG_PATH', FOLDER_CONFIG_FILENAME)
 
 # initial read of the config files
-with open(APP_CONFIG_FILENAME, 'r') as file:
-    app_config = json.load(file)
+app_config = _load_app_config_file()
 
 # Secrets must be supplied via environment variables.
 # They are never read from app_config.json.
@@ -32,20 +93,17 @@ for _secret_key in _REQUIRED_SECRETS:
     app_config.pop(_secret_key, None)  # strip any stale value from JSON
     app_config[_secret_key] = os.environ[_secret_key]
 
-with open(FOLDER_CONFIG_FILENAME) as file:
-    folder_config = json.load(file)
+folder_config = _load_folder_config_file()
 
 # functions to be used by other modules
 def load_folder_config():
     global folder_config
-    with open(FOLDER_CONFIG_FILENAME) as file:
-        folder_config = json.load(file)
+    folder_config = _load_folder_config_file()
     return folder_config
 
 def load_app_config():
     global app_config
-    with open(APP_CONFIG_FILENAME, 'r') as file:
-        app_config = json.load(file)
+    app_config = _load_app_config_file()
     _missing = [k for k in _REQUIRED_SECRETS if not os.environ.get(k)]
     if _missing:
         raise RuntimeError(

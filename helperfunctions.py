@@ -13,7 +13,7 @@ from flask_app import auth
 
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
-CATEGORY_KEYWORDS = app_config['CATEGORY_KEYWORDS']
+CATEGORY_KEYWORDS = dict(app_config.get('CATEGORY_KEYWORDS', {}))
 
 _TOPLIST_CACHE_TTL = 600
 _TOPLIST_CACHE = {}
