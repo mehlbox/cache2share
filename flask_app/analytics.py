@@ -13,7 +13,7 @@ from sqlalchemy import select, func, and_, or_, not_, distinct, update as sa_upd
 
 import db
 import helperfunctions as hf
-from models import FileAccessLog, FileIndexEntry
+from models import FileAccessLog, FileIndexEntry, FilePathFingerprint
 
 from . import auth
 
@@ -137,12 +137,17 @@ def get_device_type(user_agent):
 # File-access logging
 # ---------------------------------------------------------------------------
 
-def _is_burst_duplicate(db_session, rel_path, device_id, now):
+def _file_access_identity_expr():
+    return func.coalesce(FileAccessLog.fingerprint, FileAccessLog.rel_path)
+
+
+def _is_burst_duplicate(db_session, rel_path, fingerprint, device_id, now):
     """Return True when this visitor accessed the same file in the burst window."""
     if ACCESS_BURST_DEDUP_SECONDS <= 0 or not device_id:
         return False
 
-    cache_key = (device_id, rel_path or "")
+    identity_value = fingerprint or rel_path or ""
+    cache_key = (device_id, identity_value)
     now_ts = now.timestamp()
     cutoff_ts = now_ts - ACCESS_BURST_DEDUP_SECONDS
 
@@ -169,20 +174,20 @@ def _is_burst_duplicate(db_session, rel_path, device_id, now):
         select(FileAccessLog.id)
         .where(
             FileAccessLog.timestamp >= cutoff_dt,
-            FileAccessLog.rel_path == rel_path,
+            _file_access_identity_expr() == identity_value,
             FileAccessLog.device_id == device_id,
         )
         .limit(1)
     ).first() is not None
 
 
-def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached, method="GET"):
+def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached, method="GET", fingerprint=None):
     """Persist one access record to the database."""
     now = datetime.now(timezone.utc).astimezone()
 
     # Persist to PostgreSQL
     db_session = db.SessionFactory()
-    if _is_burst_duplicate(db_session, rel_path, device_id, now):
+    if _is_burst_duplicate(db_session, rel_path, fingerprint, device_id, now):
         return False
 
     city, country, lat, lon = lookup_location(ip_address)
@@ -191,6 +196,7 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
     try:
         entry = FileAccessLog(
             timestamp=now,
+            fingerprint=fingerprint,
             rel_path=rel_path,
             category=category,
             filesize=filesize,
@@ -504,7 +510,7 @@ def dashboard():
     ).scalar()
 
     unique_files = db_session.execute(
-        select(func.count(distinct(FAL.rel_path))).where(base_cond)
+        select(func.count(distinct(func.coalesce(FAL.fingerprint, FAL.rel_path)))).where(base_cond)
         .select_from(FAL)
     ).scalar()
 
@@ -609,12 +615,14 @@ def file_access():
     if selected_category:
         top20_query = (
             select(
-                FAL.rel_path,
-                FAL.category,
+                func.coalesce(FAL.fingerprint, FAL.rel_path).label("file_ref"),
+                func.min(FAL.rel_path).label("sample_rel_path"),
+                func.count(distinct(FAL.rel_path)).label("path_count"),
+                func.max(FAL.category).label("category"),
                 func.count().label("access_count"),
             )
             .where(base_cond)
-            .group_by(FAL.rel_path, FAL.category)
+            .group_by(func.coalesce(FAL.fingerprint, FAL.rel_path))
             .order_by(func.count().desc())
             .limit(20)
         )
@@ -626,7 +634,8 @@ def file_access():
         db_rows = db_session.execute(top20_query).all()
         top20_files = [
             {
-                "rel_path": row.rel_path,
+                "rel_path": row.sample_rel_path or row.file_ref,
+                "path_count": row.path_count or 0,
                 "access_count": row.access_count,
                 "category": row.category,
             }
@@ -673,15 +682,28 @@ def file_access_timeline():
 
     db_session = db.SessionFactory()
     FAL = FileAccessLog
+    fingerprint = db_session.execute(
+        select(FilePathFingerprint.fingerprint)
+        .where(FilePathFingerprint.relative_path == rel_path)
+        .limit(1)
+    ).scalar_one_or_none()
     base_cond = and_(
         FAL.timestamp >= start_dt,
         FAL.mime.like("audio/%"),
-        FAL.rel_path == rel_path,
+        (
+            _file_access_identity_expr() == (fingerprint or rel_path)
+        ),
     )
     timeline = _exec_bucket_query(db_session, base_cond, timeframe, func.count())
+    path_count = db_session.execute(
+        select(func.count(distinct(FAL.rel_path)))
+        .where(base_cond, FAL.rel_path.isnot(None))
+        .select_from(FAL)
+    ).scalar() or 0
 
     return jsonify({
         "path": rel_path,
+        "path_count": path_count,
         "timeframe": timeframe,
         "timeline": timeline,
     })

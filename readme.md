@@ -19,7 +19,7 @@ The project was originally tailored to church media archives, but the code is ge
 
 ## Stack
 
-- Backend: Flask, Flask-SocketIO, Gunicorn, Eventlet
+- Backend: Flask and Gunicorn with threaded workers
 - Frontend: server-rendered templates with JavaScript modules
 - Storage: mounted media folders under `/mnt`
 - Persistence: PostgreSQL for app data, diskcache SQLite files for media caches, and JSON config files
@@ -34,6 +34,7 @@ The project was originally tailored to church media archives, but the code is ge
 - [flask_app/search.py](/docker/webshare/flask_app/search.py): search endpoint logic
 - [update_fileindex.py](/docker/webshare/update_fileindex.py): filesystem and transcript indexer
 - [mount_folder.sh](/docker/webshare/mount_folder.sh): optional SSH tunnel + NFS mount helper
+- [cleanup_cache_orphans.py](/docker/webshare/cleanup_cache_orphans.py): cache disk-usage maintenance
 - [transcribe_all.py](/docker/webshare/transcribe_all.py): optional bulk transcription
 - [docker-compose.yml](/docker/webshare/docker-compose.yml): container runtime
 
@@ -43,7 +44,7 @@ The project was originally tailored to church media archives, but the code is ge
 - A reverse proxy or direct exposure strategy
 - An external Docker network named `traefik` if you use the provided compose file unchanged
 - Media folders available inside the container at `/mnt`
-- Python dependencies are installed automatically when the container starts
+- Python dependencies are installed into the application image during `docker compose build`
 
 Optional:
 
@@ -120,13 +121,13 @@ You can:
 ### 5. Start the application
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
-The container installs `requirements.txt` on startup and then runs:
+The built image contains the packages from `requirements.txt`. The container then runs:
 
 - `flask run` in development
-- `gunicorn -w 1 -k eventlet -b 0.0.0.0:5000 flask_app.app:app` in production
+- threaded Gunicorn workers in production, sized through the `GUNICORN_*` environment variables
 
 ### 6. Open the app
 
@@ -153,6 +154,19 @@ These files are created or updated by the app:
 - PostgreSQL `files`: indexed filesystem and transcript data
 - PostgreSQL `file_access_log`: anonymous access log and analytics source
 - `filecache_*` directories: on-disk caches for different file types
+
+Inspect stale payload files that are no longer tracked by diskcache:
+
+```bash
+docker compose exec flask-app python cleanup_cache_orphans.py
+```
+
+After reviewing the dry-run output, remove stale untracked files and bring tracked
+LRU caches back under their configured limits:
+
+```bash
+docker compose exec flask-app python cleanup_cache_orphans.py --delete --cull
+```
 
 ## Search and Transcript Workflow
 
@@ -197,6 +211,13 @@ Run it with:
 ./mount_folder.sh folder_mount_config.json
 ```
 
+For automatic recovery after a dead SSH tunnel, run the helper at least once per
+minute from cron:
+
+```cron
+* * * * * /path/to/app/mount_folder.sh /path/to/app/folder_mount_config.json
+```
+
 ## Admin Features
 
 After admin login, the app exposes tools for:
@@ -213,8 +234,17 @@ After admin login, the app exposes tools for:
 
 - The provided [docker-compose.yml](/docker/webshare/docker-compose.yml) assumes Traefik and an external Docker network named `traefik`.
 - The compose file bind-mounts `/mnt` from the host into the container.
-- In production mode, the app runs behind Gunicorn/Eventlet on port `5000`.
+- In production mode, the app runs behind threaded Gunicorn workers on port `5000`.
 - Geo-location lookup uses `GeoLite2-City.mmdb`. If the file is missing, the app attempts to download it automatically.
+
+When upgrading an existing installation to fingerprint-based media cache keys, run
+the one-time migration while the Flask service is stopped:
+
+```bash
+docker compose stop flask-app
+docker compose run --rm flask-app python migrate_to_fingerprint.py
+docker compose up -d flask-app
+```
 
 ## Development Notes
 

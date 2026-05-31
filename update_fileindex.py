@@ -30,12 +30,12 @@ def log(message: str):
     print(message, flush=True)
 
 
-def log_permission_error(path: str, stats: dict):
-    stats["perm_errors"] += 1
-    if stats["perm_errors"] <= MAX_ERROR_LOGS:
-        log(f"Permission denied: {path}")
-    elif stats["perm_errors"] == MAX_ERROR_LOGS + 1:
-        log("Further permission errors suppressed.")
+def log_scan_error(path: str, stats: dict):
+    stats["scan_errors"] += 1
+    if stats["scan_errors"] <= MAX_ERROR_LOGS:
+        log(f"Unable to read: {path}")
+    elif stats["scan_errors"] == MAX_ERROR_LOGS + 1:
+        log("Further scan errors suppressed.")
 
 
 def skip_dir(name: str) -> bool:
@@ -72,19 +72,27 @@ def scan_dir(directory: str, stats: dict):
                         elif entry.is_file(follow_symlinks=False):
                             yield entry
                     except PermissionError:
-                        log_permission_error(entry.path, stats)
+                        log_scan_error(entry.path, stats)
+                    except OSError:
+                        log_scan_error(entry.path, stats)
         except PermissionError:
-            log_permission_error(current, stats)
+            log_scan_error(current, stats)
+        except OSError:
+            log_scan_error(current, stats)
 
 
-def get_hit_counts_for_basefolder(db_session, basefolder: str) -> dict:
-    """Return a map of rel_path -> hit_count for all files under a basefolder."""
+def get_hit_counts_for_basefolder(db_session, basefolder: str) -> dict[str, int]:
+    """Return a map of relative path -> hit count under one basefolder."""
     stmt = (
         select(FileAccessLog.rel_path, func.count().label("hit_count"))
         .where(FileAccessLog.rel_path.like(f"{basefolder}/%"))
         .group_by(FileAccessLog.rel_path)
     )
-    return {row.rel_path: row.hit_count for row in db_session.execute(stmt).all()}
+    return {
+        row.rel_path: row.hit_count
+        for row in db_session.execute(stmt).all()
+        if row.rel_path
+    }
 
 
 def build_transcript_index(transcript_dir: str, stats: dict):
@@ -171,6 +179,9 @@ def updatefileindex():
             except PermissionError:
                 log(f"WARNING: Permission denied reading '{norm_folderpath}' — skipping '{foldername}'")
                 continue
+            except OSError:
+                log(f"WARNING: Error reading '{norm_folderpath}' — skipping '{foldername}'")
+                continue
 
             if not top_level_entries:
                 log(f"WARNING: Folder appears empty (possibly not mounted): '{norm_folderpath}' — skipping '{foldername}'")
@@ -181,11 +192,10 @@ def updatefileindex():
 
             base_prefix = norm_folderpath + os.sep
             base_len = len(base_prefix)
-            hitcount_map = get_hit_counts_for_basefolder(db_session, foldername)
-
+            hitcount_by_relpath = get_hit_counts_for_basefolder(db_session, foldername)
             scanned_files = []
             current_keys = set()
-            scan_stats = {"dirs": 0, "skipped_dirs": 0, "perm_errors": 0}
+            scan_stats = {"dirs": 0, "skipped_dirs": 0, "scan_errors": 0}
             transcript_cache = {}
             transcripts_read = 0
             transcript_errors = 0
@@ -219,8 +229,7 @@ def updatefileindex():
                 relative_path = f"{foldername}/{rel_part}"
                 name_root, name_ext = os.path.splitext(entry.name)
                 filetype = name_ext.lower()
-
-                hit_count = hitcount_map.get(relative_path, 0)
+                hit_count = hitcount_by_relpath.get(relative_path, 0)
 
                 parent_dir = os.path.dirname(entry_path)
                 transcript_index = transcript_cache.get(parent_dir)
@@ -291,8 +300,8 @@ def updatefileindex():
             )
             if scan_stats["skipped_dirs"]:
                 log(f"  skipped dirs: {scan_stats['skipped_dirs']}")
-            if scan_stats["perm_errors"]:
-                log(f"  permission errors: {scan_stats['perm_errors']}")
+            if scan_stats["scan_errors"]:
+                log(f"  scan errors: {scan_stats['scan_errors']}")
             if transcripts_read or transcript_errors:
                 log(f"  transcripts: {transcripts_read} read, {transcript_errors} errors")
             log("updating database...")
@@ -305,29 +314,49 @@ def updatefileindex():
                 db_session.commit()
                 continue
 
+            # Safety guard: if the scan hit any filesystem read/stat errors, assume
+            # the folder may have been only partially visible (e.g. offline NFS path)
+            # and refuse to delete rows from the existing index.
+            if scan_stats["scan_errors"]:
+                log(
+                    f"WARNING: Scan errors in '{foldername}' — skipping deletion to protect existing index entries."
+                )
+                allow_deletion = False
+            else:
+                allow_deletion = True
+
             # Remove DB entries for files under this basefolder that no longer exist on disk.
             pattern = foldername + "/%"
             existing_rows = db_session.execute(
                 select(FileIndexEntry.id, FileIndexEntry.relative_path, FileIndexEntry.filename)
                 .where(FileIndexEntry.relative_path.like(pattern))
             ).all()
-            keys_in_db = {(row.relative_path, row.filename): row.id for row in existing_rows}
-            keys_to_delete = set(keys_in_db.keys()) - current_keys
-            deleted_count = len(keys_to_delete)
+
+            keys_in_db = {
+                (row.relative_path, row.filename): row.id
+                for row in existing_rows
+            }
+            if allow_deletion:
+                ids_to_delete = [
+                    keys_in_db[key]
+                    for key in set(keys_in_db) - current_keys
+                ]
+            else:
+                ids_to_delete = []
+
+            deleted_count = len(ids_to_delete)
             totals["deleted"] += deleted_count
-            if keys_to_delete:
-                ids_to_delete = [keys_in_db[k] for k in keys_to_delete]
+            if ids_to_delete:
                 db_session.execute(
                     FileIndexEntry.__table__.delete().where(
                         FileIndexEntry.id.in_(ids_to_delete)
                     )
                 )
 
-            # Bulk upsert: INSERT ... ON CONFLICT DO UPDATE (PostgreSQL).
             if scanned_files:
-                BATCH = 500
-                for i in range(0, len(scanned_files), BATCH):
-                    batch = scanned_files[i : i + BATCH]
+                batch_size = 500
+                for i in range(0, len(scanned_files), batch_size):
+                    batch = scanned_files[i : i + batch_size]
                     stmt = pg_insert(FileIndexEntry).values(batch)
                     stmt = stmt.on_conflict_do_update(
                         constraint="uq_rel_path_filename",
