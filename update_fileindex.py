@@ -8,8 +8,7 @@ from datetime import date
 from time import monotonic
 from typing import Optional
 
-from sqlalchemy import select, func
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import bindparam, select, func, update as sa_update
 
 import db
 import helperfunctions as hf
@@ -73,18 +72,28 @@ def scan_dir(directory: str, stats: dict):
                             yield entry
                     except PermissionError:
                         log_permission_error(entry.path, stats)
+                    except OSError:
+                        log_permission_error(entry.path, stats)
         except PermissionError:
+            log_permission_error(current, stats)
+        except OSError:
             log_permission_error(current, stats)
 
 
-def get_hit_counts_for_basefolder(db_session, basefolder: str) -> dict:
-    """Return a map of rel_path -> hit_count for all files under a basefolder."""
-    stmt = (
+def get_hit_count_map(db_session) -> dict[str, int]:
+    """Return hit counts keyed by relative path."""
+    rel_path_stmt = (
         select(FileAccessLog.rel_path, func.count().label("hit_count"))
-        .where(FileAccessLog.rel_path.like(f"{basefolder}/%"))
+        .where(
+            FileAccessLog.rel_path.isnot(None),
+        )
         .group_by(FileAccessLog.rel_path)
     )
-    return {row.rel_path: row.hit_count for row in db_session.execute(stmt).all()}
+    return {
+        row.rel_path: row.hit_count
+        for row in db_session.execute(rel_path_stmt).all()
+        if row.rel_path
+    }
 
 
 def build_transcript_index(transcript_dir: str, stats: dict):
@@ -150,6 +159,7 @@ def updatefileindex():
     total_start = monotonic()
     db_session = db.SessionFactory()
     totals = {"folders": 0, "scanned": 0, "deleted": 0}
+    hitcount_by_relpath = get_hit_count_map(db_session)
 
     with open(FOLDER_CONFIG, "r", encoding="utf-8") as f:
         config_data = json.load(f)
@@ -171,6 +181,9 @@ def updatefileindex():
             except PermissionError:
                 log(f"WARNING: Permission denied reading '{norm_folderpath}' — skipping '{foldername}'")
                 continue
+            except OSError:
+                log(f"WARNING: Error reading '{norm_folderpath}' — skipping '{foldername}'")
+                continue
 
             if not top_level_entries:
                 log(f"WARNING: Folder appears empty (possibly not mounted): '{norm_folderpath}' — skipping '{foldername}'")
@@ -181,10 +194,7 @@ def updatefileindex():
 
             base_prefix = norm_folderpath + os.sep
             base_len = len(base_prefix)
-            hitcount_map = get_hit_counts_for_basefolder(db_session, foldername)
-
             scanned_files = []
-            current_keys = set()
             scan_stats = {"dirs": 0, "skipped_dirs": 0, "perm_errors": 0}
             transcript_cache = {}
             transcripts_read = 0
@@ -219,8 +229,7 @@ def updatefileindex():
                 relative_path = f"{foldername}/{rel_part}"
                 name_root, name_ext = os.path.splitext(entry.name)
                 filetype = name_ext.lower()
-
-                hit_count = hitcount_map.get(relative_path, 0)
+                hit_count = hitcount_by_relpath.get(relative_path, 0)
 
                 parent_dir = os.path.dirname(entry_path)
                 transcript_index = transcript_cache.get(parent_dir)
@@ -265,7 +274,6 @@ def updatefileindex():
                         "hitcount":         hit_count,
                     }
                 )
-                current_keys.add((relative_path, entry.name))
 
                 now = monotonic()
                 if scanned_count >= next_log_count or (now - last_log_time) >= PROGRESS_EVERY_SECS:
@@ -305,45 +313,76 @@ def updatefileindex():
                 db_session.commit()
                 continue
 
+            # Safety guard: if the scan hit any filesystem read/stat errors, assume
+            # the folder may have been only partially visible (e.g. offline NFS path)
+            # and refuse to delete rows from the existing index.
+            if scan_stats["perm_errors"]:
+                log(
+                    f"WARNING: Scan errors in '{foldername}' — skipping deletion to protect existing index entries."
+                )
+                ids_to_delete = []
+            else:
+                ids_to_delete = None
+
             # Remove DB entries for files under this basefolder that no longer exist on disk.
             pattern = foldername + "/%"
             existing_rows = db_session.execute(
-                select(FileIndexEntry.id, FileIndexEntry.relative_path, FileIndexEntry.filename)
+                select(FileIndexEntry.id, FileIndexEntry.relative_path)
                 .where(FileIndexEntry.relative_path.like(pattern))
             ).all()
-            keys_in_db = {(row.relative_path, row.filename): row.id for row in existing_rows}
-            keys_to_delete = set(keys_in_db.keys()) - current_keys
-            deleted_count = len(keys_to_delete)
+
+            existing_by_relpath = {
+                row.relative_path: row.id
+                for row in existing_rows
+                if row.relative_path
+            }
+            rows_to_update = []
+            rows_to_insert = []
+            claimed_ids = set()
+            for file_data in scanned_files:
+                target_id = existing_by_relpath.get(file_data["relative_path"])
+                if target_id is not None and target_id not in claimed_ids:
+                    rows_to_update.append({"pk_id": target_id, **file_data})
+                    claimed_ids.add(target_id)
+                else:
+                    rows_to_insert.append(file_data)
+
+            if ids_to_delete is None:
+                ids_to_delete = [
+                    row.id
+                    for row in existing_rows
+                    if row.id not in claimed_ids
+                ]
+
+            deleted_count = len(ids_to_delete)
             totals["deleted"] += deleted_count
-            if keys_to_delete:
-                ids_to_delete = [keys_in_db[k] for k in keys_to_delete]
+            if ids_to_delete:
                 db_session.execute(
                     FileIndexEntry.__table__.delete().where(
                         FileIndexEntry.id.in_(ids_to_delete)
                     )
                 )
 
-            # Bulk upsert: INSERT ... ON CONFLICT DO UPDATE (PostgreSQL).
-            if scanned_files:
-                BATCH = 500
-                for i in range(0, len(scanned_files), BATCH):
-                    batch = scanned_files[i : i + BATCH]
-                    stmt = pg_insert(FileIndexEntry).values(batch)
-                    stmt = stmt.on_conflict_do_update(
-                        constraint="uq_rel_path_filename",
-                        set_={
-                            "basefolder":       stmt.excluded.basefolder,
-                            "filetype":         stmt.excluded.filetype,
-                            "category":         stmt.excluded.category,
-                            "titel":            stmt.excluded.titel,
-                            "name":             stmt.excluded.name,
-                            "performance_date": stmt.excluded.performance_date,
-                            "site":             stmt.excluded.site,
-                            "transcript":       stmt.excluded.transcript,
-                            "hitcount":         stmt.excluded.hitcount,
-                        },
-                    )
-                    db_session.execute(stmt)
+            if rows_to_update:
+                stmt = sa_update(FileIndexEntry.__table__).where(
+                    FileIndexEntry.__table__.c.id == bindparam("pk_id")
+                ).values(
+                    relative_path=bindparam("relative_path"),
+                    basefolder=bindparam("basefolder"),
+                    filename=bindparam("filename"),
+                    filetype=bindparam("filetype"),
+                    category=bindparam("category"),
+                    titel=bindparam("titel"),
+                    name=bindparam("name"),
+                    performance_date=bindparam("performance_date"),
+                    site=bindparam("site"),
+                    transcript=bindparam("transcript"),
+                    hitcount=bindparam("hitcount"),
+                )
+                db_session.execute(stmt, rows_to_update)
+
+            if rows_to_insert:
+                db_session.execute(FileIndexEntry.__table__.insert(), rows_to_insert)
 
             db_session.commit()
             totals["scanned"] += scanned_count

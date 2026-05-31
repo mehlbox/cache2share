@@ -124,7 +124,12 @@
                   {% if selected_category == 'all' %}
                   <td>{{ row.category or 'Keine Kategorie gefunden !' }}</td>
                   {% endif %}
-                  <td>{{ row.rel_path }}</td>
+                  <td>
+                    <div>{{ row.rel_path }}</div>
+                    {% if (row.path_count or 0) > 1 %}
+                    <div class="small text-muted">+ {{ row.path_count - 1 }} weitere Pfade</div>
+                    {% endif %}
+                  </td>
                   <td>
                     <div class="d-flex gap-2 file-access-actions">
                       <button class="btn btn-light btn-sm play-access-btn" data-path="{{ row.rel_path | e }}" title="Play" aria-label="Play">

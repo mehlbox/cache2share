@@ -11,6 +11,7 @@ APP_CONFIG = auth.return_app_config()
 COLUMNS = [
     ("id",         "ID"),
     ("timestamp",  "Zeitstempel"),
+    ("fingerprint", "Fingerprint"),
     ("rel_path",   "Pfad"),
     ("category",   "Kategorie"),
     ("mime",       "MIME"),
@@ -54,6 +55,7 @@ def fileaccesslog_browser_data():
     filter_map = {
         "id":         FAL.id,
         "timestamp":  FAL.timestamp,
+        "fingerprint": FAL.fingerprint,
         "rel_path":   FAL.rel_path,
         "category":   FAL.category,
         "mime":       FAL.mime,
@@ -116,6 +118,7 @@ def fileaccesslog_browser_data():
         {
             "id":         r.id,
             "timestamp":  r.timestamp.isoformat() if r.timestamp else "",
+            "fingerprint": r.fingerprint or "",
             "rel_path":   r.rel_path or "",
             "category":   r.category or "",
             "mime":       r.mime or "",

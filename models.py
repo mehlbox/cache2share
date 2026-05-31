@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from sqlalchemy import Column, Integer, Text, Boolean, Float, Date, DateTime, Index, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase
 
@@ -29,12 +31,30 @@ class FileIndexEntry(Base):
     )
 
 
+class FilePathFingerprint(Base):
+    """Current path -> fingerprint lookup used for offline cache fallback and age tracking of fingerprints."""
+    __tablename__ = "file_path_fingerprints"
+
+    relative_path = Column(Text, primary_key=True)
+    fingerprint   = Column(Text, nullable=False)
+    updated_at    = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    __table_args__ = (
+        Index("idx_file_path_fingerprints_fingerprint", "fingerprint"),
+    )
+
+
 class FileAccessLog(Base):
     """Anonymous file-access log entry (table: file_access_log)."""
     __tablename__ = "file_access_log"
 
     id         = Column(Integer, primary_key=True, autoincrement=True)
     timestamp  = Column(DateTime(timezone=True), nullable=False)
+    fingerprint = Column(Text, nullable=True)
     rel_path   = Column(Text, nullable=True)
     category   = Column(Text, nullable=True)
     filesize   = Column(Integer, nullable=True)
@@ -46,6 +66,10 @@ class FileAccessLog(Base):
     cached     = Column(Boolean, nullable=True)
     latitude   = Column(Float, nullable=True)
     longitude  = Column(Float, nullable=True)
+
+    __table_args__ = (
+        Index("idx_file_access_log_fingerprint", "fingerprint"),
+    )
 
 
 class SearchLog(Base):
