@@ -306,7 +306,7 @@ def generate_top_list(category):
 
     # Pre-check which root folders are reachable using the cached mount
     # health status from app.py (background-probed, never blocks).
-    from flask_app.app import _is_mount_online
+    from flask_app.app import _is_mount_online, _mark_mount_offline, _nfs_call
     folder_reachable = {}
     for root_name, root_path in session.get('folders', {}).items():
         folder_reachable[root_name] = _is_mount_online(root_path)
@@ -323,8 +323,15 @@ def generate_top_list(category):
 
         reachable = folder_reachable.get(root, False)
         if reachable:
-            if not os.path.exists(os.path.join(BASE_DIR, full_path)):
+            try:
+                source_exists = _nfs_call(os.path.exists, os.path.join(BASE_DIR, full_path))
+            except OSError:
+                _mark_mount_offline(base_path)
+                source_exists = False
+                reachable = False
+            if reachable and not source_exists:
                 continue
+        if reachable:
             filelist.append({
                 'name': os.path.basename(rel_path),
                 'path': rel_path,

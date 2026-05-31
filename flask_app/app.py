@@ -87,11 +87,11 @@ cache_dirlist    = diskcache.Cache(str(PROJECT_ROOT / 'filecache'), size_limit=5
 #   • Non-blocking: runs in a background daemon thread.
 #   • Low overhead: at most one run per cache per _MICRO_CLEANUP_INTERVAL s.
 #   • Conservative: deletes at most _MICRO_CLEANUP_BATCH entries per run.
-#   • Based on access_time (last read/touch), not store_time — a file that is
-#     still actively used will never be evicted regardless of how old it is.
+#   • Based on access_time (last read/touch), not store_time.
+#   • Enforces size limits gradually even when the cache contains recent files.
 
 _MICRO_CLEANUP_MAX_AGE    = 90 * 24 * 3600  # 3 months in seconds
-_MICRO_CLEANUP_BATCH      = 10              # entries inspected per run
+_MICRO_CLEANUP_BATCH      = 100             # entries inspected per run
 _MICRO_CLEANUP_INTERVAL   = 60             # minimum seconds between runs per cache
 
 _micro_cleanup_last_run: dict[int, float] = {}
@@ -99,14 +99,14 @@ _micro_cleanup_lock = threading.Lock()
 
 
 def _micro_cleanup(cache_obj: diskcache.Cache) -> None:
-    """Delete up to _MICRO_CLEANUP_BATCH of the oldest entries that are older
-    than _MICRO_CLEANUP_MAX_AGE from *cache_obj*.
+    """Delete up to _MICRO_CLEANUP_BATCH oldest stale or over-limit entries.
 
     Called in a background daemon thread; all exceptions are swallowed so a
     bug here can never affect a live request.
     """
     try:
         cutoff = time.time() - _MICRO_CLEANUP_MAX_AGE
+        over_limit = cache_obj.volume() > cache_obj.size_limit
         # diskcache stores entries in a SQLite table called 'Cache'.
         # Columns relevant here:
         #   key         BLOB  – UTF-8 bytes for str keys (raw=1), pickle for others
@@ -120,7 +120,7 @@ def _micro_cleanup(cache_obj: diskcache.Cache) -> None:
 
         deleted = 0
         for db_key, is_raw, access_time in rows:
-            if access_time >= cutoff:
+            if access_time >= cutoff and not over_limit:
                 # Results are ordered oldest-first; once we hit a young entry
                 # nothing older can follow.
                 break
@@ -137,9 +137,10 @@ def _micro_cleanup(cache_obj: diskcache.Cache) -> None:
         if deleted:
             import flask
             flask.current_app.logger.info(
-                'micro_cleanup: evicted %d entr%s older than 3 months from %s',
+                'micro_cleanup: evicted %d entr%s (%s) from %s',
                 deleted,
                 'y' if deleted == 1 else 'ies',
+                'over size limit' if over_limit else 'older than 3 months',
                 cache_obj.directory,
             )
     except Exception as exc:
@@ -187,13 +188,24 @@ _LOGGED_REQUEST_IDS_MAX = 2048
 #      with a hard timeout. During the ~30 s window before SSH notices,
 #      workers still return promptly (503 / cached fallback) instead of
 #      hanging forever.
+_FS_EXECUTOR_MAX_WORKERS = 8
 _FS_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
-    max_workers=8, thread_name_prefix='nfs_io'
+    max_workers=_FS_EXECUTOR_MAX_WORKERS, thread_name_prefix='nfs_io'
 )
+_FS_EXECUTOR_SLOTS = threading.BoundedSemaphore(_FS_EXECUTOR_MAX_WORKERS)
 _FS_TIMEOUT = 8  # seconds
+_FS_CACHE_FILL_TIMEOUT = 30  # seconds
 
 
-def _nfs_call(fn, *args):
+def _run_nfs_task(fn, args):
+    """Run one executor task and release its bounded-capacity slot."""
+    try:
+        return fn(*args)
+    finally:
+        _FS_EXECUTOR_SLOTS.release()
+
+
+def _nfs_call(fn, *args, timeout=_FS_TIMEOUT):
     """Run fn(*args) in a thread with a hard timeout.
 
     Raises OSError on timeout so callers can fall back to cache.
@@ -201,11 +213,21 @@ def _nfs_call(fn, *args):
     TCP stack gives up on the dead connection, but the calling Gunicorn
     thread returns promptly, keeping the server responsive.
     """
-    future = _FS_EXECUTOR.submit(fn, *args)
+    if not _FS_EXECUTOR_SLOTS.acquire(blocking=False):
+        raise OSError("NFS executor is saturated")
     try:
-        return future.result(timeout=_FS_TIMEOUT)
+        future = _FS_EXECUTOR.submit(_run_nfs_task, fn, args)
+    except RuntimeError as exc:
+        _FS_EXECUTOR_SLOTS.release()
+        raise OSError("NFS executor is shutting down") from exc
+    try:
+        return future.result(timeout=timeout)
     except concurrent.futures.TimeoutError:
-        raise OSError(f"NFS operation timed out after {_FS_TIMEOUT}s: {fn.__name__}({args[0] if args else ''})")
+        # Release the slot ourselves only when cancellation succeeds before
+        # execution starts. Running tasks release their own slot in finally.
+        if future.cancel():
+            _FS_EXECUTOR_SLOTS.release()
+        raise OSError(f"NFS operation timed out after {timeout}s: {fn.__name__}({args[0] if args else ''})")
 
 
 def _has_any_entries(path):
@@ -221,10 +243,9 @@ def _has_any_entries(path):
 # every _MOUNT_CHECK_INTERVAL seconds.  Request handlers always get an
 # instant answer from the cached status — they never block on NFS probes.
 #
-# On the very first request (before any probe has run) mounts are treated
-# as online (optimistic) so normal _nfs_call() logic kicks in.  After the
-# first background probe completes, subsequent requests use the cached
-# status and skip NFS calls entirely for offline mounts.
+# Before the first probe completes, mounts are treated as offline so requests
+# avoid potentially blocking calls. Subsequent requests use the cached status
+# and skip NFS calls entirely for offline mounts.
 _MOUNT_CHECK_INTERVAL = 30   # seconds between background health-check rounds
 
 # {mount_path: bool}  — True = online, False = offline
@@ -325,6 +346,22 @@ def _is_mount_online(path: str) -> bool:
             if path.startswith(mount + '/') or path == mount:
                 return online
     return False  # unknown → pessimistic, serve from cache until proven online
+
+
+def _mark_mount_offline(path: str) -> None:
+    """Open the offline circuit for the configured mount containing path."""
+    if not path:
+        return
+    with _mount_health_lock:
+        matches = [
+            mount for mount in _mount_health
+            if path == mount or path.startswith(mount + '/')
+        ]
+        mount = max(matches, key=len) if matches else path
+        was_online = _mount_health.get(mount)
+        _mount_health[mount] = False
+    if was_online is not False:
+        app.logger.warning("Mount %s marked OFFLINE after filesystem error", mount)
 
 
 _csrf_exempt_paths = (
@@ -1006,15 +1043,7 @@ def _api_browse_inner(subpath):
         foldernames = []
         for foldername, folderpath in session['folders'].items():
             entry = {'name': foldername, 'path': foldername}
-            is_broken = False
-            if not _is_mount_online(folderpath):
-                is_broken = True
-            else:
-                try:
-                    if not _nfs_call(_has_any_entries, folderpath):
-                        is_broken = True
-                except OSError:
-                    is_broken = True
+            is_broken = not _is_mount_online(folderpath)
             if is_broken:
                 has_cache = _build_dir_listing_from_cache(folderpath, foldername) is not None
                 if has_cache:
@@ -1090,36 +1119,46 @@ def _api_browse_inner(subpath):
         return jsonify({'error': str(e)}), 403
     except OSError:
         # Source filesystem unreachable — serve from cache.
+        _mark_mount_offline(base_path)
         directory_norm = os.path.normpath(os.path.join(base_path, *relative_parts))
         fb = _cached_dir_fallback(base_path, subpath, None, directory=directory_norm)
         if fb:
             return fb
         return jsonify({'error': 'Directory not found'}), 404
 
-    # Check if the constructed directory exists.
-    if not _nfs_call(os.path.isdir, directory):
-        if not _nfs_call(os.path.isfile, directory):
-            # Neither dir nor file — source is offline (mount gone).
-            fb = _cached_dir_fallback(base_path, subpath, None, directory=str(directory))
-            if fb:
-                return fb
-        # Assume the last segment is a filename; remove it.
-        if relative_parts:
-            playfile = relative_parts.pop()  # Get the filename.
-            directory = os.path.join(base_path, *relative_parts)
-            # Rebuild subpath to reflect the directory (without the file).
-            subpath = '/'.join([root] + relative_parts)
-        # If the parent directory still doesn't exist, try cache then error.
+    try:
+        # Check if the constructed directory exists.
         if not _nfs_call(os.path.isdir, directory):
-            fb = _cached_dir_fallback(base_path, subpath, playfile, directory=str(directory))
-            if fb:
-                return fb
-            return jsonify({'error': 'Directory not found'}), 404
+            if not _nfs_call(os.path.isfile, directory):
+                # Neither dir nor file — source may have gone offline.
+                fb = _cached_dir_fallback(base_path, subpath, None, directory=str(directory))
+                if fb:
+                    return fb
+            # Assume the last segment is a filename; remove it.
+            if relative_parts:
+                playfile = relative_parts.pop()  # Get the filename.
+                directory = os.path.join(base_path, *relative_parts)
+                # Rebuild subpath to reflect the directory (without the file).
+                subpath = '/'.join([root] + relative_parts)
+            # If the parent directory still doesn't exist, try cache then error.
+            if not _nfs_call(os.path.isdir, directory):
+                fb = _cached_dir_fallback(base_path, subpath, playfile, directory=str(directory))
+                if fb:
+                    return fb
+                return jsonify({'error': 'Directory not found'}), 404
+    except OSError:
+        _mark_mount_offline(base_path)
+        directory_norm = os.path.normpath(os.path.join(base_path, *relative_parts))
+        fb = _cached_dir_fallback(base_path, subpath, playfile, directory=directory_norm)
+        if fb:
+            return fb
+        return jsonify({'error': 'Directory not available'}), 503
 
     try:
         directories, files = _nfs_call(list_directory_contents, directory, subpath)
     except OSError:
         # Source went offline between the isdir check and the scandir call.
+        _mark_mount_offline(base_path)
         fb = _cached_dir_fallback(base_path, subpath, playfile, directory=str(directory))
         if fb:
             return fb
@@ -1161,6 +1200,48 @@ def _api_browse_inner(subpath):
         _save_dir_listing(base_path, subpath, response)
 
     return jsonify(response)
+
+
+def _populate_cache_from_file(cache_obj, cache_key, source_path):
+    """Copy one NFS-backed source file into a local diskcache."""
+    with open(source_path, 'rb') as source:
+        cache_obj.set(cache_key, source, read=True)
+
+
+def _populate_image_caches(source_path, orig_key, small_key):
+    """Create local display variants and keep the original image best-effort."""
+    with Image.open(source_path) as orig:
+        img = ImageOps.exif_transpose(orig)
+        exif_bytes = None
+        try:
+            exif = img.getexif()
+            if exif:
+                exif.pop(0x0112, None)  # Drop orientation tag since we already rotated the image
+                exif_bytes = exif.tobytes()
+        except Exception:
+            exif_bytes = None
+        variants = {
+            orig_key:  (1920, 1920),
+            small_key: ( 480,  480),
+        }
+        for key, size in variants.items():
+            thumb = img.copy()
+            thumb.thumbnail(size, Image.LANCZOS)
+            if thumb.mode in ("RGBA", "P"):
+                thumb = thumb.convert("RGB")
+            bio = io.BytesIO()
+            save_kwargs = {'format': 'JPEG', 'quality': 85}
+            if key == orig_key and exif_bytes:
+                save_kwargs['exif'] = exif_bytes
+            thumb.save(bio, **save_kwargs)
+            bio.seek(0)
+            cache_image.set(key, bio, read=True)
+
+    try:
+        if orig_key not in cache_image_full:
+            _populate_cache_from_file(cache_image_full, orig_key, source_path)
+    except Exception as exc:
+        app.logger.warning("Full-size image cache fill failed for %s: %s", source_path, exc)
 
 
 def _serve_from_media_cache(fp_str, subpath, as_attachment):
@@ -1219,21 +1300,35 @@ def serve_file(subpath):
         return _serve_from_media_cache(fp_str, subpath, as_attachment) or ("File not found", 404)
 
     try:
-        full_path = check_path(full_path)
+        full_path = _nfs_call(check_path, full_path)
     except (ValueError, PermissionError) as e:
         return jsonify({'Unauthorized': str(e)}), 403
+    except OSError:
+        _mark_mount_offline(_serve_base)
+        fp_str = os.path.normpath(full_path)
+        return _serve_from_media_cache(fp_str, subpath, as_attachment) or ("Service temporarily unavailable", 503)
 
     # Canonical cache key: absolute filesystem path, share-name-independent.
     fp_str = str(full_path)
 
-    if not os.path.isfile(full_path):
+    try:
+        source_is_file = _nfs_call(os.path.isfile, full_path)
+    except OSError:
+        _mark_mount_offline(_serve_base)
+        return _serve_from_media_cache(fp_str, subpath, as_attachment) or ("Service temporarily unavailable", 503)
+
+    if not source_is_file:
         resp = _serve_from_media_cache(fp_str, subpath, as_attachment)
         if resp:
             return resp
         app.logger.error(f"File not found: {full_path}")
         return "File not found", 404
 
-    filesize = os.path.getsize(full_path)
+    try:
+        filesize = _nfs_call(os.path.getsize, full_path)
+    except OSError:
+        _mark_mount_offline(_serve_base)
+        return _serve_from_media_cache(fp_str, subpath, as_attachment) or ("Service temporarily unavailable", 503)
     filename = os.path.basename(full_path)
 
     # 2) Prep request info
@@ -1320,11 +1415,18 @@ def serve_file(subpath):
             except KeyError:
                 cached_hit = False
                 try:
-                    with open(full_path, 'rb') as source:
-                        cache_image_full.set(orig_key, source, read=True)
+                    _nfs_call(
+                        _populate_cache_from_file,
+                        cache_image_full,
+                        orig_key,
+                        full_path,
+                        timeout=_FS_CACHE_FILL_TIMEOUT,
+                    )
                     with cache_image_full.read(orig_key) as reader:
                         full_file_path = reader.name
                 except Exception as e:
+                    if isinstance(e, OSError):
+                        _mark_mount_offline(_serve_base)
                     app.logger.error(f"Full-size image cache fill failed for {subpath}: {e}")
                     abort(503, description="Service temporarily unavailable - cache population failed")
 
@@ -1368,40 +1470,19 @@ def serve_file(subpath):
 
             cached_hit = False
             # On miss: generate both display variants, then cache
-            with Image.open(full_path) as orig:
-                img = ImageOps.exif_transpose(orig)
-                exif_bytes = None
-                try:
-                    exif = img.getexif()
-                    if exif:
-                        exif.pop(0x0112, None)  # Drop orientation tag since we already rotated the image
-                        exif_bytes = exif.tobytes()
-                except Exception:
-                    exif_bytes = None
-                variants = {
-                    orig_key:  (1920, 1920),
-                    small_key: ( 480,  480),
-                }
-                for key, size in variants.items():
-                    thumb = img.copy()
-                    thumb.thumbnail(size, Image.LANCZOS)
-                    if thumb.mode in ("RGBA", "P"):
-                        thumb = thumb.convert("RGB")
-                    bio = io.BytesIO()
-                    save_kwargs = {'format': 'JPEG', 'quality': 85}
-                    if key == orig_key and exif_bytes:
-                        save_kwargs['exif'] = exif_bytes
-                    thumb.save(bio, **save_kwargs)
-                    bio.seek(0)
-                    cache.set(key, bio, read=True)
-
-            # Also store the original file in cache_image_full (best-effort, avoids re-reads on later downloads)
             try:
-                if orig_key not in cache_image_full:
-                    with open(full_path, 'rb') as source:
-                        cache_image_full.set(orig_key, source, read=True)
+                _nfs_call(
+                    _populate_image_caches,
+                    full_path,
+                    orig_key,
+                    small_key,
+                    timeout=_FS_CACHE_FILL_TIMEOUT,
+                )
             except Exception as e:
-                app.logger.warning(f"Full-size image cache fill failed for {subpath}: {e}")
+                if isinstance(e, OSError):
+                    _mark_mount_offline(_serve_base)
+                app.logger.error(f"Image cache fill failed for {subpath}: {e}")
+                abort(503, description="Service temporarily unavailable - cache population failed")
 
             # Read back the display variant we need
             with cache.read(cache_key) as reader:
@@ -1445,12 +1526,19 @@ def serve_file(subpath):
         cached_hit = False
         try:
             # Copy full file into diskcache (blocks the request; avoids serving partial content)
-            with open(full_path, 'rb') as source:
-                cache.set(fp_str, source, read=True)
+            _nfs_call(
+                _populate_cache_from_file,
+                cache,
+                fp_str,
+                full_path,
+                timeout=_FS_CACHE_FILL_TIMEOUT,
+            )
             with cache.read(fp_str) as reader:
                 file_path = reader.name
             app.logger.info(f"Cached {subpath}")
         except Exception as e:
+            if isinstance(e, OSError):
+                _mark_mount_offline(_serve_base)
             app.logger.error(f"Cache fill failed for {subpath}: {e}")
             abort(503, description="Service temporarily unavailable - cache population failed")
 
@@ -1501,6 +1589,50 @@ def serve_file(subpath):
     return response
 
 
+def _read_image_exif(source_path):
+    """Read EXIF from one NFS-backed image inside the bounded executor."""
+    with Image.open(source_path) as img:
+        exif_data = img.getexif()
+        if not exif_data:
+            return {}
+
+        readable = {}
+        ignore_tags = {'Orientation', 'ExifOffset', 'MakerNote', 'PrintImageMatching'}
+
+        def add_items(exif_dict):
+            for tag_id, value in exif_dict.items():
+                tag = ExifTags.TAGS.get(tag_id, str(tag_id))
+                if tag in ignore_tags:
+                    continue
+                try:
+                    if isinstance(value, bytes):
+                        value = value.decode('utf-8', errors='ignore').strip()
+                except Exception:
+                    pass
+                readable[tag] = str(value)
+
+        add_items(exif_data)
+
+        # Include Exif and GPS sub-IFDs when available to surface exposure/ISO/lens details.
+        try:
+            if hasattr(ExifTags, 'IFD'):
+                for ifd in (ExifTags.IFD.Exif, ExifTags.IFD.GPSInfo):
+                    try:
+                        add_items(exif_data.get_ifd(ifd))
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+
+        return readable
+
+
+def _read_utf8_file(source_path):
+    """Read a small UTF-8 NFS-backed text file inside the bounded executor."""
+    with open(source_path, 'r', encoding='utf-8') as source:
+        return source.read()
+
+
 @app.route("/media_exif/<path:subpath>")
 @auth.require_secret
 def media_exif(subpath):
@@ -1510,12 +1642,24 @@ def media_exif(subpath):
         return jsonify({'error': 'Directory not found'}), 404
 
     full_path = os.path.join(base_path, *relative_parts)
+    if not _is_mount_online(base_path):
+        return jsonify({'error': 'Source filesystem unavailable'}), 503
+
     try:
-        full_path = check_path(full_path)
+        full_path = _nfs_call(check_path, full_path)
     except (ValueError, PermissionError) as e:
         return jsonify({'error': str(e)}), 403
+    except OSError:
+        _mark_mount_offline(base_path)
+        return jsonify({'error': 'Source filesystem unavailable'}), 503
 
-    if not os.path.isfile(full_path):
+    try:
+        source_is_file = _nfs_call(os.path.isfile, full_path)
+    except OSError:
+        _mark_mount_offline(base_path)
+        return jsonify({'error': 'Source filesystem unavailable'}), 503
+
+    if not source_is_file:
         return jsonify({'error': 'File not found'}), 404
 
     mime, _ = mimetypes.guess_type(full_path)
@@ -1523,40 +1667,10 @@ def media_exif(subpath):
         return jsonify({'error': 'Not an image'}), 400
 
     try:
-        with Image.open(full_path) as img:
-            exif_data = img.getexif()
-            if not exif_data:
-                return jsonify({'exif': {}})
-
-            readable = {}
-
-            ignore_tags = {'Orientation', 'ExifOffset', 'MakerNote', 'PrintImageMatching'}
-
-            def add_items(exif_dict):
-                for tag_id, value in exif_dict.items():
-                    tag = ExifTags.TAGS.get(tag_id, str(tag_id))
-                    if tag in ignore_tags:
-                        continue
-                    try:
-                        if isinstance(value, bytes):
-                            value = value.decode('utf-8', errors='ignore').strip()
-                    except Exception:
-                        pass
-                    readable[tag] = str(value)
-
-            add_items(exif_data)
-
-            # Include Exif and GPS sub-IFDs when available to surface exposure/ISO/lens details.
-            try:
-                if hasattr(ExifTags, 'IFD'):
-                    for ifd in (ExifTags.IFD.Exif, ExifTags.IFD.GPSInfo):
-                        try:
-                            sub_ifd = exif_data.get_ifd(ifd)
-                            add_items(sub_ifd)
-                        except Exception:
-                            continue
-            except Exception:
-                pass
+        readable = _nfs_call(_read_image_exif, full_path)
+    except OSError:
+        _mark_mount_offline(base_path)
+        return jsonify({'error': 'Source filesystem unavailable'}), 503
     except Exception as e:
         app.logger.warning(f"EXIF read failed for {subpath}: {e}")
         return jsonify({'exif': {}})
@@ -1574,20 +1688,34 @@ def get_transcript(subpath):
         return "Transcription not found", 404
 
     full_path = os.path.join(base_path, *relative_parts)
+    if not _is_mount_online(base_path):
+        return "Source filesystem unavailable", 503
 
     try:
-        full_path = check_path(full_path)
+        full_path = _nfs_call(check_path, full_path)
     except (ValueError, PermissionError):
         return "Transcription not found", 404
+    except OSError:
+        _mark_mount_offline(base_path)
+        return "Source filesystem unavailable", 503
 
     if not str(full_path).lower().endswith('.md'):
         return "Transcription not found", 404
 
-    if not os.path.isfile(full_path):
+    try:
+        source_is_file = _nfs_call(os.path.isfile, full_path)
+    except OSError:
+        _mark_mount_offline(base_path)
+        return "Source filesystem unavailable", 503
+
+    if not source_is_file:
         return "Transcription not found", 404
 
-    with open(full_path, 'r', encoding='utf-8') as f:
-        content = f.read()
+    try:
+        content = _nfs_call(_read_utf8_file, full_path)
+    except OSError:
+        _mark_mount_offline(base_path)
+        return "Source filesystem unavailable", 503
     return content, 200, {'Content-Type': 'text/markdown; charset=utf-8'}
 
 
@@ -1879,11 +2007,22 @@ def create_dltoken(subpath):
         session['device_id'] = device_id
     
     try:
-        full_path = check_path(full_path)
+        if not _is_mount_online(base_path or ''):
+            return "Source filesystem unavailable", 503
+        full_path = _nfs_call(check_path, full_path)
     except (ValueError, PermissionError) as e:
         return jsonify({'Unauthorized': str(e)}), 403
+    except OSError:
+        _mark_mount_offline(base_path)
+        return "Source filesystem unavailable", 503
 
-    if not os.path.isfile(full_path):
+    try:
+        source_is_file = _nfs_call(os.path.isfile, full_path)
+    except OSError:
+        _mark_mount_offline(base_path)
+        return "Source filesystem unavailable", 503
+
+    if not source_is_file:
         app.logger.error(f"File not found: {full_path}")
         return "File not found", 404
 
