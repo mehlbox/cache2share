@@ -49,10 +49,39 @@ def _setup_search_log_schema(engine) -> None:
         conn.commit()
 
 
+def _setup_file_index_schema(engine) -> None:
+    """Keep file-index schema compatible when the app starts after small changes."""
+    ddl = [
+        "CREATE INDEX IF NOT EXISTS idx_files_hitcount ON files (hitcount)",
+    ]
+    with engine.connect() as conn:
+        for stmt in ddl:
+            conn.execute(text(stmt))
+        conn.commit()
+
+
+def _setup_file_path_fingerprint_schema(engine) -> None:
+    """Keep path->fingerprint lookup schema compatible for offline fallback."""
+    ddl = [
+        "CREATE TABLE IF NOT EXISTS file_path_fingerprints (relative_path TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+        "ALTER TABLE file_path_fingerprints ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ",
+        "UPDATE file_path_fingerprints SET updated_at = NOW() WHERE updated_at IS NULL",
+        "ALTER TABLE file_path_fingerprints ALTER COLUMN updated_at SET DEFAULT NOW()",
+        "ALTER TABLE file_path_fingerprints ALTER COLUMN updated_at SET NOT NULL",
+        "CREATE INDEX IF NOT EXISTS idx_file_path_fingerprints_fingerprint ON file_path_fingerprints (fingerprint)",
+    ]
+    with engine.connect() as conn:
+        for stmt in ddl:
+            conn.execute(text(stmt))
+        conn.commit()
+
+
 def _setup_file_access_log_schema(engine) -> None:
     """Keep file-access-log schema compatible when the app starts after small changes."""
     ddl = [
         "ALTER TABLE file_access_log ADD COLUMN IF NOT EXISTS category TEXT",
+        "ALTER TABLE file_access_log ADD COLUMN IF NOT EXISTS fingerprint TEXT",
+        "CREATE INDEX IF NOT EXISTS idx_file_access_log_fingerprint ON file_access_log (fingerprint)",
     ]
     with engine.connect() as conn:
         for stmt in ddl:
@@ -64,6 +93,8 @@ engine = _build_engine()
 try:
     from models import Base
     Base.metadata.create_all(engine)
+    _setup_file_index_schema(engine)
+    _setup_file_path_fingerprint_schema(engine)
     _setup_search_log_schema(engine)
     _setup_file_access_log_schema(engine)
 except Exception:

@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 import db
 import helperfunctions as hf
-from models import Base, FileIndexEntry, FileAccessLog
+from models import Base, FileIndexEntry, FileAccessLog, FilePathFingerprint
 
 APP_ENV = os.environ.get("APP_ENV", "production")
 FORCE_MIGRATION = os.environ.get("FORCE_MIGRATION", "0") == "1"
@@ -133,6 +133,8 @@ def migrate_fileindex(engine):
     rows = src.execute("SELECT * FROM files").fetchall()
     src.close()
     print(f"[{label}] {len(rows)} rows read from SQLite.")
+    source_columns = set(rows[0].keys()) if rows else set()
+    has_fingerprint = "fingerprint" in source_columns
 
     db_session = db.SessionFactory()
     converted = 0
@@ -141,6 +143,8 @@ def migrate_fileindex(engine):
     for i in range(0, len(rows), BATCH_SIZE):
         batch_raw = rows[i : i + BATCH_SIZE]
         batch = []
+        path_fingerprint_batch = []
+        batch_now = datetime.now(timezone.utc)
         for r in batch_raw:
             perf_date = _parse_sqlite_date(r["performance_date"])
             # Skip rows where the unique constraint would conflict when FORCE_MIGRATION is set
@@ -159,6 +163,14 @@ def migrate_fileindex(engine):
                     "hitcount":         r["hitcount"] or 0,
                 }
             )
+            if has_fingerprint and r["relative_path"] and r["fingerprint"]:
+                path_fingerprint_batch.append(
+                    {
+                        "relative_path": r["relative_path"],
+                        "fingerprint": r["fingerprint"],
+                        "updated_at": batch_now,
+                    }
+                )
 
         stmt = pg_insert(FileIndexEntry).values(batch)
         stmt = stmt.on_conflict_do_update(
@@ -176,6 +188,16 @@ def migrate_fileindex(engine):
             },
         )
         db_session.execute(stmt)
+        if path_fingerprint_batch:
+            fp_stmt = pg_insert(FilePathFingerprint).values(path_fingerprint_batch)
+            fp_stmt = fp_stmt.on_conflict_do_update(
+                index_elements=[FilePathFingerprint.relative_path],
+                set_={
+                    "fingerprint": fp_stmt.excluded.fingerprint,
+                    "updated_at": fp_stmt.excluded.updated_at,
+                },
+            )
+            db_session.execute(fp_stmt)
         db_session.commit()
         converted += len(batch)
         print(f"[{label}]   {converted}/{len(rows)} rows migrated …")
@@ -210,9 +232,12 @@ def migrate_accesslog(engine):
 
     for i in range(0, len(rows), BATCH_SIZE):
         batch_raw = rows[i : i + BATCH_SIZE]
+        source_columns = set(batch_raw[0].keys()) if batch_raw else set()
+        has_fingerprint = "fingerprint" in source_columns
         batch = [
             {
                 "timestamp":  _parse_sqlite_timestamp(r["timestamp"]),
+                "fingerprint": r["fingerprint"] if has_fingerprint else None,
                 "rel_path":   r["rel_path"],
                 "category":   hf.extract_structure_from_string(r["rel_path"])[0] if r["rel_path"] else None,
                 "filesize":   r["filesize"],

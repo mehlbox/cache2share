@@ -3,6 +3,7 @@ import hashlib
 import os
 import pickle
 import secrets
+import stat
 import time
 import traceback
 
@@ -33,6 +34,8 @@ import db
 import fnmatch
 import textwrap
 from collections import OrderedDict, defaultdict, deque
+from sqlalchemy import select
+from models import FileIndexEntry, FilePathFingerprint
 
 from . import analytics as a
 from . import auth
@@ -75,6 +78,54 @@ cache_other      = _create_media_cache(CACHE_DIRS['other'],      app_config['fil
 
 # Directory listing cache — persists folder structure for offline fallback.
 cache_dirlist    = diskcache.Cache(str(PROJECT_ROOT / 'filecache'), size_limit=50 * 1024**2)
+_PATH_FINGERPRINT_MAX_AGE = timedelta(hours=1)
+
+
+def _lookup_fingerprint_by_rel_path(rel_path: str, *, max_age: timedelta | None = None) -> str | None:
+    if not rel_path:
+        return None
+    db_session = db.SessionFactory()
+    stmt = (
+        select(FilePathFingerprint.fingerprint)
+        .where(FilePathFingerprint.relative_path == rel_path)
+        .limit(1)
+    )
+    if max_age is not None:
+        cutoff = datetime.now().astimezone() - max_age
+        stmt = stmt.where(FilePathFingerprint.updated_at >= cutoff)
+    return db_session.execute(stmt).scalar_one_or_none()
+
+
+def _upsert_fingerprint_for_rel_path(rel_path: str, fingerprint: str | None) -> None:
+    if not rel_path or not fingerprint:
+        return
+
+    db_session = db.SessionFactory()
+    try:
+        now = datetime.now().astimezone()
+        existing = db_session.get(FilePathFingerprint, rel_path)
+        if existing is None:
+            db_session.add(
+                FilePathFingerprint(
+                    relative_path=rel_path,
+                    fingerprint=fingerprint,
+                    updated_at=now,
+                )
+            )
+        else:
+            existing.fingerprint = fingerprint
+            existing.updated_at = now
+        db_session.commit()
+    except Exception:
+        db_session.rollback()
+        app.logger.exception("Failed to update path fingerprint mapping for %s", rel_path)
+
+
+def _read_cache_entry(cache_obj, primary_key: str | None):
+    if primary_key:
+        with cache_obj.read(primary_key) as reader:
+            return reader.name, primary_key
+    raise KeyError(primary_key)
 
 # ---------------------------------------------------------------------------
 # Micro cache cleanup
@@ -831,14 +882,20 @@ def _build_dir_listing_from_cache(directory: str, subpath: str):
     image_exts = tuple(_ft.get('image', ['.jpg', '.jpeg', '.png', '.gif', '.bmp']))
 
     prefix = directory.rstrip('/') + '/'
-    # Maps subdir name -> True when at least one real file exists under it
     dirs_found: dict[str, bool] = {}
     files_found = []
     seen_files = set()
+    cached_fingerprints = set()
 
     for cache_obj in (cache_audio, cache_image, cache_image_full, cache_video, cache_other):
         try:
             for key in cache_obj:
+                parsed_key = hf.parse_media_cache_key(key)
+                if parsed_key is not None:
+                    fingerprint, variant = parsed_key
+                    if variant != 'image_small':
+                        cached_fingerprints.add(fingerprint)
+                    continue
                 if not isinstance(key, str) or not key.startswith(prefix):
                     continue
                 # Path relative to this directory
@@ -874,6 +931,73 @@ def _build_dir_listing_from_cache(directory: str, subpath: str):
         except Exception:
             pass
 
+    if cached_fingerprints:
+        db_session = db.SessionFactory()
+        fingerprint_list = list(cached_fingerprints)
+        path_rows = []
+        batch_size = 1000
+        for offset in range(0, len(fingerprint_list), batch_size):
+            batch = fingerprint_list[offset : offset + batch_size]
+            path_rows.extend(
+                db_session.execute(
+                    select(
+                        FileIndexEntry.basefolder,
+                        FileIndexEntry.relative_path,
+                        FileIndexEntry.filename,
+                        FileIndexEntry.filetype,
+                    )
+                    .join(
+                        FilePathFingerprint,
+                        FilePathFingerprint.relative_path == FileIndexEntry.relative_path,
+                    )
+                    .where(FilePathFingerprint.fingerprint.in_(batch))
+                ).all()
+            )
+
+        for row in path_rows:
+            rel_path = (row.relative_path or '').replace('\\', '/')
+            if not rel_path:
+                continue
+
+            if not subpath:
+                top_level = row.basefolder or rel_path.split('/', 1)[0]
+                if top_level:
+                    dirs_found[top_level] = True
+                continue
+
+            rel_prefix = subpath.rstrip('/') + '/'
+            if not rel_path.startswith(rel_prefix):
+                continue
+
+            remainder = rel_path[len(rel_prefix):]
+            if not remainder:
+                continue
+
+            parts = [p for p in remainder.split('/') if p]
+            if not parts:
+                continue
+
+            if len(parts) == 1:
+                fname = parts[0]
+                if fname in seen_files:
+                    continue
+                seen_files.add(fname)
+                lower_filetype = (row.filetype or '').lower()
+                if lower_filetype.endswith(music_exts):
+                    file_type = 'music'
+                elif lower_filetype.endswith(image_exts):
+                    file_type = 'image'
+                else:
+                    file_type = 'other'
+                files_found.append({
+                    'name': fname,
+                    'path': rel_path,
+                    'file_type': file_type,
+                    'has_transcript': False,
+                })
+            else:
+                dirs_found[parts[0]] = True
+
     if not dirs_found and not files_found:
         return None
 
@@ -893,13 +1017,21 @@ def _build_dir_listing_from_cache(directory: str, subpath: str):
     return directories, files_found
 
 
-def _file_in_media_cache(abs_path: str) -> bool:
-    """Return True if abs_path (or its display variant) is present in any media cache."""
-    name, ext = os.path.splitext(abs_path)
-    small_key = f"{name}_small{ext}"
+def _file_in_media_cache(_base_path: str, rel_path: str) -> bool:
+    """Return True if rel_path is present in any media cache."""
+    fingerprint = _lookup_fingerprint_by_rel_path(rel_path)
+    identity_keys = []
+    if fingerprint:
+        identity_keys = [
+            hf.build_media_cache_key(fingerprint, 'orig'),
+            hf.build_media_cache_key(fingerprint, 'image_display'),
+            hf.build_media_cache_key(fingerprint, 'image_full'),
+            hf.build_media_cache_key(fingerprint, 'image_small'),
+        ]
+
     for cache_obj in (cache_audio, cache_image, cache_image_full, cache_video, cache_other):
         try:
-            if abs_path in cache_obj or small_key in cache_obj:
+            if any(key and key in cache_obj for key in identity_keys):
                 return True
         except Exception:
             pass
@@ -930,8 +1062,8 @@ def _cached_dir_fallback(base_path: str, subpath: str, playfile, directory: str 
     def _mark_uncached_files(files):
         """Set broken=True on file entries whose content is not in any media cache."""
         for f in files:
-            abs_path = os.path.join(base_path, *f['path'].split('/')[1:]) if base_path else ''
-            if abs_path and not _file_in_media_cache(abs_path):
+            rel_path = f.get('path', '')
+            if rel_path and not _file_in_media_cache(base_path, rel_path):
                 f['broken'] = True
 
     # 1. Persisted listing
@@ -1208,7 +1340,7 @@ def _populate_cache_from_file(cache_obj, cache_key, source_path):
         cache_obj.set(cache_key, source, read=True)
 
 
-def _populate_image_caches(source_path, orig_key, small_key):
+def _populate_image_caches(source_path, display_key, small_key, full_key):
     """Create local display variants and keep the original image best-effort."""
     with Image.open(source_path) as orig:
         img = ImageOps.exif_transpose(orig)
@@ -1221,7 +1353,7 @@ def _populate_image_caches(source_path, orig_key, small_key):
         except Exception:
             exif_bytes = None
         variants = {
-            orig_key:  (1920, 1920),
+            display_key: (1920, 1920),
             small_key: ( 480,  480),
         }
         for key, size in variants.items():
@@ -1231,41 +1363,58 @@ def _populate_image_caches(source_path, orig_key, small_key):
                 thumb = thumb.convert("RGB")
             bio = io.BytesIO()
             save_kwargs = {'format': 'JPEG', 'quality': 85}
-            if key == orig_key and exif_bytes:
+            if key == display_key and exif_bytes:
                 save_kwargs['exif'] = exif_bytes
             thumb.save(bio, **save_kwargs)
             bio.seek(0)
             cache_image.set(key, bio, read=True)
 
     try:
-        if orig_key not in cache_image_full:
-            _populate_cache_from_file(cache_image_full, orig_key, source_path)
+        if full_key and full_key not in cache_image_full:
+            _populate_cache_from_file(cache_image_full, full_key, source_path)
     except Exception as exc:
         app.logger.warning("Full-size image cache fill failed for %s: %s", source_path, exc)
 
 
-def _serve_from_media_cache(fp_str, subpath, as_attachment):
+def _build_file_fingerprint(source_path, file_stat):
+    """Build a fingerprint inside the bounded NFS executor."""
+    return hf.build_file_fingerprint(source_path, stat_result=file_stat)
+
+
+def _serve_from_media_cache(fp_str, subpath, as_attachment, thumbnail=False, full_image=False):
     """Try to serve a file from the media cache. Returns a Response or None."""
     _mime_fb, _ = mimetypes.guess_type(fp_str)
     _mime_fb = _mime_fb or 'application/octet-stream'
+    fingerprint = _lookup_fingerprint_by_rel_path(subpath)
+    download_response = as_attachment or full_image
     if _mime_fb.startswith('audio/'):
         _fb_cache = cache_audio
+        primary_key = hf.build_media_cache_key(fingerprint, 'orig')
     elif _mime_fb.startswith('image/'):
-        _fb_cache = cache_image
+        if download_response:
+            _fb_cache = cache_image_full
+            primary_key = hf.build_media_cache_key(fingerprint, 'image_full')
+        else:
+            _fb_cache = cache_image
+            variant = 'image_small' if thumbnail else 'image_display'
+            primary_key = hf.build_media_cache_key(fingerprint, variant)
     elif _mime_fb.startswith('video/'):
         _fb_cache = cache_video
+        primary_key = hf.build_media_cache_key(fingerprint, 'orig')
     else:
         _fb_cache = cache_other
+        primary_key = hf.build_media_cache_key(fingerprint, 'orig')
     try:
-        with _fb_cache.read(fp_str) as reader:
-            _fb_path = reader.name
+        _fb_path, _cache_key = _read_cache_entry(_fb_cache, primary_key)
+        _fb_cache.touch(_cache_key)
+        _trigger_micro_cleanup(_fb_cache)
         app.logger.info("Serving %s from cache (source offline)", subpath)
         _fb_resp = send_file(
             _fb_path, mimetype=_mime_fb, conditional=True,
-            as_attachment=as_attachment,
-            download_name=os.path.basename(fp_str) if as_attachment else None,
+            as_attachment=download_response,
+            download_name=os.path.basename(fp_str) if download_response else None,
         )
-        _fb_resp.headers['Content-Disposition'] = 'attachment' if as_attachment else 'inline'
+        _fb_resp.headers['Content-Disposition'] = 'attachment' if download_response else 'inline'
         _fb_resp.headers['Cache-Control'] = 'public, max-age=86400'
         return _fb_resp
     except KeyError:
@@ -1295,9 +1444,17 @@ def serve_file(subpath):
 
     # Fast path: mount is known-offline — skip filesystem calls, serve from cache.
     _serve_base = base_path if not dltoken else os.path.dirname(full_path)
+    thumbnail = request.args.get('thumbnail') == 'true'
+    full_image = request.args.get('download') == 'true'
     if not _is_mount_online(_serve_base or ''):
         fp_str = os.path.normpath(full_path)
-        return _serve_from_media_cache(fp_str, subpath, as_attachment) or ("File not found", 404)
+        return _serve_from_media_cache(
+            fp_str,
+            subpath,
+            as_attachment,
+            thumbnail=thumbnail,
+            full_image=full_image,
+        ) or ("File not found", 404)
 
     try:
         full_path = _nfs_call(check_path, full_path)
@@ -1306,29 +1463,35 @@ def serve_file(subpath):
     except OSError:
         _mark_mount_offline(_serve_base)
         fp_str = os.path.normpath(full_path)
-        return _serve_from_media_cache(fp_str, subpath, as_attachment) or ("Service temporarily unavailable", 503)
+        return _serve_from_media_cache(
+            fp_str, subpath, as_attachment, thumbnail=thumbnail, full_image=full_image
+        ) or ("Service temporarily unavailable", 503)
 
     # Canonical cache key: absolute filesystem path, share-name-independent.
     fp_str = str(full_path)
 
     try:
-        source_is_file = _nfs_call(os.path.isfile, full_path)
+        file_stat = _nfs_call(os.stat, full_path)
     except OSError:
         _mark_mount_offline(_serve_base)
-        return _serve_from_media_cache(fp_str, subpath, as_attachment) or ("Service temporarily unavailable", 503)
+        return _serve_from_media_cache(
+            fp_str, subpath, as_attachment, thumbnail=thumbnail, full_image=full_image
+        ) or ("Service temporarily unavailable", 503)
 
-    if not source_is_file:
-        resp = _serve_from_media_cache(fp_str, subpath, as_attachment)
+    if not stat.S_ISREG(file_stat.st_mode):
+        resp = _serve_from_media_cache(
+            fp_str,
+            subpath,
+            as_attachment,
+            thumbnail=thumbnail,
+            full_image=full_image,
+        )
         if resp:
             return resp
         app.logger.error(f"File not found: {full_path}")
         return "File not found", 404
 
-    try:
-        filesize = _nfs_call(os.path.getsize, full_path)
-    except OSError:
-        _mark_mount_offline(_serve_base)
-        return _serve_from_media_cache(fp_str, subpath, as_attachment) or ("Service temporarily unavailable", 503)
+    filesize = file_stat.st_size
     filename = os.path.basename(full_path)
 
     # 2) Prep request info
@@ -1396,33 +1559,52 @@ def serve_file(subpath):
         response.headers['Cache-Control'] = 'public, max-age=86400'
         return response
 
+    fingerprint = _lookup_fingerprint_by_rel_path(
+        subpath,
+        max_age=_PATH_FINGERPRINT_MAX_AGE,
+    )
+    if not fingerprint:
+        try:
+            fingerprint = _nfs_call(_build_file_fingerprint, full_path, file_stat)
+        except OSError:
+            _mark_mount_offline(_serve_base)
+            return _serve_from_media_cache(
+                fp_str, subpath, as_attachment, thumbnail=thumbnail, full_image=full_image
+            ) or ("Service temporarily unavailable", 503)
+        if not fingerprint:
+            _mark_mount_offline(_serve_base)
+            return _serve_from_media_cache(
+                fp_str, subpath, as_attachment, thumbnail=thumbnail, full_image=full_image
+            ) or ("Service temporarily unavailable", 503)
+        _upsert_fingerprint_for_rel_path(subpath, fingerprint)
+
     # 4) Image and thumbnail handling first
     if mime.startswith('image/'):
-        small    = request.args.get('thumbnail') == 'true'
-        download = request.args.get('download')  == 'true'
-        name, ext = os.path.splitext(fp_str)
-        orig_key  = fp_str
-        small_key = f"{name}_small{ext}"
-
+        small = thumbnail
+        download = full_image
+        display_key = hf.build_media_cache_key(fingerprint, 'image_display')
+        small_key = hf.build_media_cache_key(fingerprint, 'image_small')
+        full_key = hf.build_media_cache_key(fingerprint, 'image_full')
         # --- Download path: always serve original full-size file from cache_image_full ---
         if download:
             try:
-                with cache_image_full.read(orig_key) as reader:
-                    full_file_path = reader.name
-                    cached_hit = True
+                full_file_path, cache_key_used = _read_cache_entry(cache_image_full, full_key)
+                cached_hit = True
+                touch_key = cache_key_used
                 # Keep access_time fresh so downloads also count as active use for LRU eviction.
-                cache_image_full.touch(orig_key)
+                if touch_key:
+                    cache_image_full.touch(touch_key)
             except KeyError:
                 cached_hit = False
                 try:
                     _nfs_call(
                         _populate_cache_from_file,
                         cache_image_full,
-                        orig_key,
+                        full_key,
                         full_path,
                         timeout=_FS_CACHE_FILL_TIMEOUT,
                     )
-                    with cache_image_full.read(orig_key) as reader:
+                    with cache_image_full.read(full_key) as reader:
                         full_file_path = reader.name
                 except Exception as e:
                     if isinstance(e, OSError):
@@ -1434,7 +1616,7 @@ def serve_file(subpath):
                 full_file_path,
                 mimetype=mime,
                 as_attachment=True,
-                download_name=os.path.basename(orig_key)
+                download_name=os.path.basename(fp_str)
             )
             response.headers['Cache-Control'] = 'public, max-age=86400'
             if do_log:
@@ -1447,22 +1629,24 @@ def serve_file(subpath):
                         user_agent,
                         device_id,
                         cached_hit,
-                        request.method
+                        request.method,
+                        fingerprint=fingerprint,
                     )
                     _mark_request_logged(req_id)
             _trigger_micro_cleanup(cache_image_full)
             return response
 
         # --- Display path (view / thumbnail) ---
-        cache_key = small_key if small else orig_key
+        cache_key = small_key if small else display_key
 
         try:
             # Try to read the requested display variant
-            with cache.read(cache_key) as reader:
-                file_path = reader.name
-                cached_hit = True
+            file_path, cache_key_used = _read_cache_entry(cache, cache_key)
+            cached_hit = True
+            touch_key = cache_key_used
             # Refresh access_time on every hit so frequently viewed files stay near the top.
-            cache.touch(cache_key)
+            if touch_key:
+                cache.touch(touch_key)
         except KeyError:
             if small: # do not create when thumbnail requested
                 response = make_response('', 204)
@@ -1474,8 +1658,9 @@ def serve_file(subpath):
                 _nfs_call(
                     _populate_image_caches,
                     full_path,
-                    orig_key,
+                    display_key,
                     small_key,
+                    full_key,
                     timeout=_FS_CACHE_FILL_TIMEOUT,
                 )
             except Exception as e:
@@ -1494,7 +1679,7 @@ def serve_file(subpath):
             mimetype=mime,
             conditional=True,
             as_attachment=False,
-            download_name=os.path.basename(orig_key)
+            download_name=os.path.basename(fp_str)
         )
         response.headers['Content-Disposition'] = 'inline'
         response.headers['Cache-Control'] = 'public, max-age=86400'
@@ -1509,19 +1694,22 @@ def serve_file(subpath):
                     user_agent,
                     device_id,
                     cached_hit,
-                    request.method
+                    request.method,
+                    fingerprint=fingerprint,
                 )
                 _mark_request_logged(req_id)
         _trigger_micro_cleanup(cache)
         return response
 
     # 5) Non-image branch: check if cached; if not, fill cache synchronously and then serve from cache
+    cache_key = hf.build_media_cache_key(fingerprint, 'orig')
     try:
-        with cache.read(fp_str) as reader:
-            file_path = reader.name
-            cached_hit = True
+        file_path, cache_key_used = _read_cache_entry(cache, cache_key)
+        cached_hit = True
+        touch_key = cache_key_used
         # Audio/video/other hits must refresh recency so active files are not culled.
-        cache.touch(fp_str)
+        if touch_key:
+            cache.touch(touch_key)
     except KeyError:
         cached_hit = False
         try:
@@ -1529,11 +1717,11 @@ def serve_file(subpath):
             _nfs_call(
                 _populate_cache_from_file,
                 cache,
-                fp_str,
+                cache_key,
                 full_path,
                 timeout=_FS_CACHE_FILL_TIMEOUT,
             )
-            with cache.read(fp_str) as reader:
+            with cache.read(cache_key) as reader:
                 file_path = reader.name
             app.logger.info(f"Cached {subpath}")
         except Exception as e:
@@ -1582,7 +1770,8 @@ def serve_file(subpath):
                 user_agent,
                 device_id,
                 cached_hit,
-                request.method
+                request.method,
+                fingerprint=fingerprint,
             )
             _mark_request_logged(req_id)
     _trigger_micro_cleanup(cache)

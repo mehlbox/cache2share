@@ -237,6 +237,15 @@ After admin login, the app exposes tools for:
 - In production mode, the app runs behind threaded Gunicorn workers on port `5000`.
 - Geo-location lookup uses `GeoLite2-City.mmdb`. If the file is missing, the app attempts to download it automatically.
 
+When upgrading an existing installation to fingerprint-based media cache keys, run
+the one-time migration while the Flask service is stopped:
+
+```bash
+docker compose stop flask-app
+docker compose run --rm flask-app python migrate_to_fingerprint.py
+docker compose up -d flask-app
+```
+
 ## Development Notes
 
 - Flask code, frontend assets, HTML templates, and custom logo files live in [flask_app](/docker/webshare/flask_app).

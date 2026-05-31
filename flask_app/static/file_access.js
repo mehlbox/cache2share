@@ -203,7 +203,13 @@
           }
 
           const timeline = Array.isArray(data.timeline) ? data.timeline : [];
-          modalStatus.classList.add('d-none');
+          const pathCount = Number(data.path_count || 0);
+          if (pathCount > 1) {
+            modalStatus.textContent = `Aggregiert ueber ${pathCount} Pfade.`;
+            modalStatus.classList.remove('d-none');
+          } else {
+            modalStatus.classList.add('d-none');
+          }
           if (!timeline.length) {
             emptyState.classList.remove('d-none');
             chartWrap.classList.add('d-none');
