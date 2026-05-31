@@ -6,6 +6,9 @@ and the dedicated path -> fingerprint fallback table.
 Run this while the Flask app is stopped. On older installations that still have
 files.fingerprint populated, the migration will extract those mappings before
 dropping the legacy column.
+
+The migration is safe to run again. Existing path -> fingerprint links are kept
+so a retry cannot replace a current app-generated mapping with historical data.
 """
 
 from __future__ import annotations
@@ -86,29 +89,29 @@ def _column_exists(table_name: str, column_name: str) -> bool:
         ).scalar() is not None
 
 
-def _upsert_path_fingerprint_links(links: dict[str, str]) -> int:
-    if not links:
+def _insert_missing_path_fingerprint_links(links: dict[str, str]) -> int:
+    rows = [
+        {
+            "relative_path": rel_path,
+            "fingerprint": fingerprint,
+        }
+        for rel_path, fingerprint in links.items()
+        if rel_path and fingerprint
+    ]
+    if not rows:
         return 0
 
     with db.engine.begin() as conn:
-        conn.execute(
+        result = conn.execute(
             text(
                 "INSERT INTO file_path_fingerprints (relative_path, fingerprint, updated_at) "
                 "VALUES (:relative_path, :fingerprint, NOW()) "
-                "ON CONFLICT (relative_path) DO UPDATE "
-                "SET fingerprint = EXCLUDED.fingerprint, updated_at = NOW()"
+                "ON CONFLICT (relative_path) DO NOTHING"
             ),
-            [
-                {
-                    "relative_path": rel_path,
-                    "fingerprint": fingerprint,
-                }
-                for rel_path, fingerprint in links.items()
-                if rel_path and fingerprint
-            ],
+            rows,
         )
 
-    return len(links)
+    return max(result.rowcount or 0, 0)
 
 
 def seed_path_fingerprint_links() -> dict[str, int]:
@@ -134,7 +137,7 @@ def seed_path_fingerprint_links() -> dict[str, int]:
             continue
         links[str(rel_path)] = str(fingerprint)
 
-    seeded = _upsert_path_fingerprint_links(links)
+    seeded = _insert_missing_path_fingerprint_links(links)
     return {"seeded": seeded, "missing": missing}
 
 
@@ -157,7 +160,7 @@ def seed_path_fingerprint_links_from_access_log() -> dict[str, int]:
         for row in rows
         if row["rel_path"] and row["fingerprint"]
     }
-    return {"seeded": _upsert_path_fingerprint_links(links)}
+    return {"seeded": _insert_missing_path_fingerprint_links(links)}
 
 
 def _load_folder_roots() -> list[tuple[str, str]]:
@@ -191,7 +194,7 @@ def _relative_path_from_absolute_path(path: str, folder_roots: list[tuple[str, s
 
 
 def seed_path_fingerprint_links_from_cache_entries(links: dict[str, str]) -> dict[str, int]:
-    return {"seeded": _upsert_path_fingerprint_links(links)}
+    return {"seeded": _insert_missing_path_fingerprint_links(links)}
 
 
 def load_cache_migration_state() -> tuple[dict[str, str], dict[str, str]]:
@@ -223,8 +226,15 @@ def save_cache_migration_state(
         "legacy_original_key_to_fingerprint": legacy_original_key_to_fingerprint,
         "legacy_identity_to_fingerprint": legacy_identity_to_fingerprint,
     }
-    with open(MIGRATION_STATE_PATH, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=True, sort_keys=True)
+    tmp_path = MIGRATION_STATE_PATH.with_name(
+        f"{MIGRATION_STATE_PATH.name}.{os.getpid()}.tmp"
+    )
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=True, sort_keys=True)
+        os.replace(tmp_path, MIGRATION_STATE_PATH)
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def clear_cache_migration_state() -> None:
@@ -236,22 +246,25 @@ def clear_cache_migration_state() -> None:
 
 def build_rel_path_fingerprint_map() -> dict[str, str]:
     db_session = db.SessionFactory()
-    rows = db_session.execute(
-        text(
-            "SELECT relative_path, fingerprint "
-            "FROM file_path_fingerprints "
-            "WHERE relative_path IS NOT NULL AND fingerprint IS NOT NULL"
-        )
-    ).mappings().all()
+    try:
+        rows = db_session.execute(
+            text(
+                "SELECT relative_path, fingerprint "
+                "FROM file_path_fingerprints "
+                "WHERE relative_path IS NOT NULL AND fingerprint IS NOT NULL"
+            )
+        ).mappings().all()
 
-    rel_path_to_fingerprint: dict[str, str] = {}
-    for row in rows:
-        rel_path = row["relative_path"]
-        fingerprint = row["fingerprint"]
-        if not rel_path or not fingerprint:
-            continue
-        rel_path_to_fingerprint[rel_path] = fingerprint
-    return rel_path_to_fingerprint
+        rel_path_to_fingerprint: dict[str, str] = {}
+        for row in rows:
+            rel_path = row["relative_path"]
+            fingerprint = row["fingerprint"]
+            if not rel_path or not fingerprint:
+                continue
+            rel_path_to_fingerprint[rel_path] = fingerprint
+        return rel_path_to_fingerprint
+    finally:
+        db.SessionFactory.remove()
 
 
 def build_cache_fingerprint_maps() -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
@@ -309,32 +322,38 @@ def build_cache_fingerprint_maps() -> tuple[dict[str, str], dict[str, str], dict
 
 def backfill_access_log_fingerprints(rel_path_to_fingerprint: dict[str, str]) -> dict[str, int]:
     db_session = db.SessionFactory()
-    access_rows = db_session.execute(
-        select(FileAccessLog.id, FileAccessLog.rel_path)
-        .where(
-            FileAccessLog.fingerprint.is_(None),
-            FileAccessLog.rel_path.isnot(None),
-        )
-    ).all()
+    try:
+        access_rows = db_session.execute(
+            select(FileAccessLog.id, FileAccessLog.rel_path)
+            .where(
+                FileAccessLog.fingerprint.is_(None),
+                FileAccessLog.rel_path.isnot(None),
+            )
+        ).all()
 
-    updates = []
-    counts = {"updated": 0, "missing": 0}
-    for row in access_rows:
-        fingerprint = rel_path_to_fingerprint.get(row.rel_path)
-        if not fingerprint:
-            counts["missing"] += 1
-            continue
-        updates.append({"pk_id": row.id, "fingerprint": fingerprint})
+        updates = []
+        counts = {"updated": 0, "missing": 0}
+        for row in access_rows:
+            fingerprint = rel_path_to_fingerprint.get(row.rel_path)
+            if not fingerprint:
+                counts["missing"] += 1
+                continue
+            updates.append({"pk_id": row.id, "fingerprint": fingerprint})
 
-    if updates:
-        stmt = sa_update(FileAccessLog.__table__).where(
-            FileAccessLog.__table__.c.id == bindparam("pk_id")
-        ).values(fingerprint=bindparam("fingerprint"))
-        db_session.execute(stmt, updates)
-        db_session.commit()
-        counts["updated"] = len(updates)
+        if updates:
+            stmt = sa_update(FileAccessLog.__table__).where(
+                FileAccessLog.__table__.c.id == bindparam("pk_id")
+            ).values(fingerprint=bindparam("fingerprint"))
+            db_session.execute(stmt, updates)
+            db_session.commit()
+            counts["updated"] = len(updates)
 
-    return counts
+        return counts
+    except Exception:
+        db_session.rollback()
+        raise
+    finally:
+        db.SessionFactory.remove()
 
 
 def _cache_variant_for_key(label: str, cache_key_path: str) -> tuple[str, str]:
@@ -348,6 +367,31 @@ def _cache_variant_for_key(label: str, cache_key_path: str) -> tuple[str, str]:
     if label == "image_full":
         return "image_full", cache_key_path
     return "orig", cache_key_path
+
+
+def _unlink_unreferenced_payloads(
+    cache_dir: Path,
+    db_path: Path,
+    payloads: dict[Path, str],
+) -> None:
+    if not payloads:
+        return
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        for payload_path, filename in payloads.items():
+            referenced = conn.execute(
+                "SELECT 1 FROM Cache WHERE filename = ? LIMIT 1",
+                (filename,),
+            ).fetchone()
+            if referenced:
+                continue
+            try:
+                payload_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+    finally:
+        conn.close()
 
 
 def migrate_cache(
@@ -370,7 +414,7 @@ def migrate_cache(
         return counts
 
     conn = sqlite3.connect(str(db_path), isolation_level=None)
-    payloads_to_unlink: set[Path] = set()
+    payloads_to_unlink: dict[Path, str] = {}
     try:
         conn.execute("BEGIN")
         cur = conn.cursor()
@@ -383,7 +427,7 @@ def migrate_cache(
         def purge_legacy_entry(target_rowid: int, target_filename: str | None) -> None:
             conn.execute("DELETE FROM Cache WHERE rowid = ?", (target_rowid,))
             if target_filename:
-                payloads_to_unlink.add(cache_dir / target_filename)
+                payloads_to_unlink[cache_dir / target_filename] = target_filename
             counts["purged_legacy"] += 1
 
         for rowid, key_blob, access_time, access_count, filename in rows:
@@ -447,7 +491,7 @@ def migrate_cache(
 
                 conn.execute("DELETE FROM Cache WHERE rowid = ?", (loser_rowid,))
                 if loser_filename:
-                    payloads_to_unlink.add(cache_dir / loser_filename)
+                    payloads_to_unlink[cache_dir / loser_filename] = loser_filename
 
                 if not keep_existing:
                     conn.execute(
@@ -472,11 +516,7 @@ def migrate_cache(
     finally:
         conn.close()
 
-    for payload_path in payloads_to_unlink:
-        try:
-            payload_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+    _unlink_unreferenced_payloads(cache_dir, db_path, payloads_to_unlink)
 
     return counts
 
