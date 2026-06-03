@@ -81,6 +81,7 @@ def _setup_file_access_log_schema(engine) -> None:
     ddl = [
         "ALTER TABLE file_access_log ADD COLUMN IF NOT EXISTS category TEXT",
         "ALTER TABLE file_access_log ADD COLUMN IF NOT EXISTS fingerprint TEXT",
+        "ALTER TABLE file_access_log ADD COLUMN IF NOT EXISTS ip_version SMALLINT",
         "CREATE INDEX IF NOT EXISTS idx_file_access_log_fingerprint ON file_access_log (fingerprint)",
     ]
     with engine.connect() as conn:

@@ -23,6 +23,7 @@ COLUMNS = [
     ("cached",     "Gecacht"),
     ("latitude",   "Breitengrad"),
     ("longitude",  "Längengrad"),
+    ("ip_version", "IP-Version"),
 ]
 
 PAGE_SIZE = 100
@@ -67,9 +68,10 @@ def fileaccesslog_browser_data():
         "cached":     FAL.cached,
         "latitude":   FAL.latitude,
         "longitude":  FAL.longitude,
+        "ip_version": FAL.ip_version,
     }
 
-    numeric_cols = {"id", "filesize", "latitude", "longitude"}
+    numeric_cols = {"id", "filesize", "latitude", "longitude", "ip_version"}
 
     for col_key, col_attr in filter_map.items():
         val = (request.args.get(f"f_{col_key}") or "").strip()
@@ -130,6 +132,7 @@ def fileaccesslog_browser_data():
             "cached":     ("Ja" if r.cached else "Nein") if r.cached is not None else "",
             "latitude":   r.latitude if r.latitude is not None else "",
             "longitude":  r.longitude if r.longitude is not None else "",
+            "ip_version": r.ip_version if r.ip_version is not None else "",
         }
         for r in rows
     ]

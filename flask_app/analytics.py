@@ -1,3 +1,4 @@
+import ipaddress
 import os
 import shutil
 import threading
@@ -119,6 +120,14 @@ def lookup_location(ip):
         return "Unknown", "Unknown", None, None
 
 
+def _ip_version(ip):
+    """Return 4 or 6 for a client IP, or None when absent/malformed."""
+    try:
+        return ipaddress.ip_address(ip).version
+    except (ValueError, TypeError):
+        return None
+
+
 def get_device_type(user_agent):
     if "Android" in user_agent:
         return "Android"
@@ -191,6 +200,7 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
         return False
 
     city, country, lat, lon = lookup_location(ip_address)
+    ip_version = _ip_version(ip_address)
     category = hf.extract_category_from_rel_path(rel_path)
 
     try:
@@ -208,6 +218,7 @@ def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id,
             cached=cached,
             latitude=lat,
             longitude=lon,
+            ip_version=ip_version,
         )
         db_session.add(entry)
         db_session.commit()

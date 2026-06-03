@@ -66,6 +66,7 @@ class FileAccessLog(Base):
     cached     = Column(Boolean, nullable=True)
     latitude   = Column(Float, nullable=True)
     longitude  = Column(Float, nullable=True)
+    ip_version = Column(Integer, nullable=True)   # 4 or 6; NULL if unknown
 
     __table_args__ = (
         Index("idx_file_access_log_fingerprint", "fingerprint"),
