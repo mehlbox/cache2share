@@ -93,6 +93,11 @@ for _secret_key in _REQUIRED_SECRETS:
     app_config.pop(_secret_key, None)  # strip any stale value from JSON
     app_config[_secret_key] = os.environ[_secret_key]
 
+# Optional machine-to-machine key for the preview worker API. Intentionally NOT
+# in _REQUIRED_SECRETS: the feature is additive and must not break deploys that
+# don't use it. When unset, the /api/previews/* endpoints respond 503 (disabled).
+PREVIEW_API_KEY = os.environ.get('PREVIEW_API_KEY') or None
+
 folder_config = _load_folder_config_file()
 
 # functions to be used by other modules

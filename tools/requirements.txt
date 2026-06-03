@@ -1,0 +1,4 @@
+# Remote preview worker dependencies.
+# Pillow MUST match the app's version so generated JPEG variants are byte-identical.
+pillow==12.2.0
+requests

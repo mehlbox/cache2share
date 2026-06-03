@@ -22,7 +22,8 @@ from pathlib import Path
 from sqlalchemy import bindparam, select, text, update as sa_update
 
 import db
-import helperfunctions as hf
+import config
+import imageproc
 from models import FileAccessLog
 from update_fileindex import init_db
 
@@ -299,14 +300,14 @@ def build_cache_fingerprint_maps() -> tuple[dict[str, str], dict[str, str], dict
                 continue
 
             cache_file_path = cache_dir / filename
-            fingerprint = hf.build_file_fingerprint(cache_file_path)
+            fingerprint = imageproc.build_file_fingerprint(cache_file_path)
             if not fingerprint:
                 continue
 
-            parsed_key = hf.parse_media_cache_key(key)
+            parsed_key = imageproc.parse_media_cache_key(key)
             if parsed_key is not None:
                 token, _variant = parsed_key
-                if key.startswith(hf.MEDIA_CACHE_KEY_PREFIX):
+                if key.startswith(config.MEDIA_CACHE_KEY_PREFIX):
                     continue
                 legacy_identity_to_fingerprint.setdefault(token, fingerprint)
                 continue
@@ -441,10 +442,10 @@ def migrate_cache(
                 continue
 
             new_key = None
-            parsed_key = hf.parse_media_cache_key(old_key)
+            parsed_key = imageproc.parse_media_cache_key(old_key)
             if parsed_key is not None:
                 token, variant = parsed_key
-                if old_key.startswith(hf.MEDIA_CACHE_KEY_PREFIX):
+                if old_key.startswith(config.MEDIA_CACHE_KEY_PREFIX):
                     counts["already_new"] += 1
                     continue
                 fingerprint = legacy_identity_to_fingerprint.get(token)
@@ -452,7 +453,7 @@ def migrate_cache(
                     counts["missing_source"] += 1
                     purge_legacy_entry(rowid, filename)
                     continue
-                new_key = hf.build_media_cache_key(fingerprint, variant)
+                new_key = imageproc.build_media_cache_key(fingerprint, variant)
             else:
                 variant, source_key = _cache_variant_for_key(label, old_key)
                 fingerprint = legacy_original_key_to_fingerprint.get(source_key)
@@ -460,7 +461,7 @@ def migrate_cache(
                     counts["missing_source"] += 1
                     purge_legacy_entry(rowid, filename)
                     continue
-                new_key = hf.build_media_cache_key(fingerprint, variant)
+                new_key = imageproc.build_media_cache_key(fingerprint, variant)
 
             if not new_key or new_key == old_key:
                 counts["already_new"] += 1

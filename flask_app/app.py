@@ -1,5 +1,6 @@
 import concurrent.futures
 import hashlib
+import hmac
 import os
 import pickle
 import secrets
@@ -29,7 +30,9 @@ import json
 import io
 import urllib.request
 import cache_analyzer as ca
+import config
 import helperfunctions as hf
+import imageproc
 import db
 import fnmatch
 import textwrap
@@ -417,6 +420,7 @@ def _mark_mount_offline(path: str) -> None:
 
 _csrf_exempt_paths = (
     '/socket.io/',
+    '/api/previews/',  # machine-to-machine preview worker API (auth via X-Preview-Api-Key)
 )
 _rate_limit_lock = threading.Lock()
 _rate_limit_buckets = defaultdict(deque)
@@ -890,7 +894,7 @@ def _build_dir_listing_from_cache(directory: str, subpath: str):
     for cache_obj in (cache_audio, cache_image, cache_image_full, cache_video, cache_other):
         try:
             for key in cache_obj:
-                parsed_key = hf.parse_media_cache_key(key)
+                parsed_key = imageproc.parse_media_cache_key(key)
                 if parsed_key is not None:
                     fingerprint, variant = parsed_key
                     if variant != 'image_small':
@@ -1023,10 +1027,10 @@ def _file_in_media_cache(_base_path: str, rel_path: str) -> bool:
     identity_keys = []
     if fingerprint:
         identity_keys = [
-            hf.build_media_cache_key(fingerprint, 'orig'),
-            hf.build_media_cache_key(fingerprint, 'image_display'),
-            hf.build_media_cache_key(fingerprint, 'image_full'),
-            hf.build_media_cache_key(fingerprint, 'image_small'),
+            imageproc.build_media_cache_key(fingerprint, 'orig'),
+            imageproc.build_media_cache_key(fingerprint, 'image_display'),
+            imageproc.build_media_cache_key(fingerprint, 'image_full'),
+            imageproc.build_media_cache_key(fingerprint, 'image_small'),
         ]
 
     for cache_obj in (cache_audio, cache_image, cache_image_full, cache_video, cache_other):
@@ -1340,45 +1344,22 @@ def _populate_cache_from_file(cache_obj, cache_key, source_path):
         cache_obj.set(cache_key, source, read=True)
 
 
-def _populate_image_caches(source_path, display_key, small_key, full_key):
-    """Create local display variants and keep the original image best-effort."""
-    with Image.open(source_path) as orig:
-        img = ImageOps.exif_transpose(orig)
-        exif_bytes = None
-        try:
-            exif = img.getexif()
-            if exif:
-                exif.pop(0x0112, None)  # Drop orientation tag since we already rotated the image
-                exif_bytes = exif.tobytes()
-        except Exception:
-            exif_bytes = None
-        variants = {
-            display_key: (1920, 1920),
-            small_key: ( 480,  480),
-        }
-        for key, size in variants.items():
-            thumb = img.copy()
-            thumb.thumbnail(size, Image.LANCZOS)
-            if thumb.mode in ("RGBA", "P"):
-                thumb = thumb.convert("RGB")
-            bio = io.BytesIO()
-            save_kwargs = {'format': 'JPEG', 'quality': 85}
-            if key == display_key and exif_bytes:
-                save_kwargs['exif'] = exif_bytes
-            thumb.save(bio, **save_kwargs)
-            bio.seek(0)
-            cache_image.set(key, bio, read=True)
+def _populate_image_caches(source_path, display_key, small_key):
+    """Create the local display + small image variants.
 
-    try:
-        if full_key and full_key not in cache_image_full:
-            _populate_cache_from_file(cache_image_full, full_key, source_path)
-    except Exception as exc:
-        app.logger.warning("Full-size image cache fill failed for %s: %s", source_path, exc)
+    The full-size original is deliberately NOT cached here: it is only stored
+    in cache_image_full when a client actually downloads it (see the download
+    branch in serve_file). This keeps preview generation from pulling whole
+    originals into cache just to produce a thumbnail.
+    """
+    variants = imageproc.generate_image_variants(source_path)
+    cache_image.set(display_key, io.BytesIO(variants['image_display']), read=True)
+    cache_image.set(small_key, io.BytesIO(variants['image_small']), read=True)
 
 
 def _build_file_fingerprint(source_path, file_stat):
     """Build a fingerprint inside the bounded NFS executor."""
-    return hf.build_file_fingerprint(source_path, stat_result=file_stat)
+    return imageproc.build_file_fingerprint(source_path, stat_result=file_stat)
 
 
 def _serve_from_media_cache(fp_str, subpath, as_attachment, thumbnail=False, full_image=False):
@@ -1389,21 +1370,21 @@ def _serve_from_media_cache(fp_str, subpath, as_attachment, thumbnail=False, ful
     download_response = as_attachment or full_image
     if _mime_fb.startswith('audio/'):
         _fb_cache = cache_audio
-        primary_key = hf.build_media_cache_key(fingerprint, 'orig')
+        primary_key = imageproc.build_media_cache_key(fingerprint, 'orig')
     elif _mime_fb.startswith('image/'):
         if download_response:
             _fb_cache = cache_image_full
-            primary_key = hf.build_media_cache_key(fingerprint, 'image_full')
+            primary_key = imageproc.build_media_cache_key(fingerprint, 'image_full')
         else:
             _fb_cache = cache_image
             variant = 'image_small' if thumbnail else 'image_display'
-            primary_key = hf.build_media_cache_key(fingerprint, variant)
+            primary_key = imageproc.build_media_cache_key(fingerprint, variant)
     elif _mime_fb.startswith('video/'):
         _fb_cache = cache_video
-        primary_key = hf.build_media_cache_key(fingerprint, 'orig')
+        primary_key = imageproc.build_media_cache_key(fingerprint, 'orig')
     else:
         _fb_cache = cache_other
-        primary_key = hf.build_media_cache_key(fingerprint, 'orig')
+        primary_key = imageproc.build_media_cache_key(fingerprint, 'orig')
     try:
         _fb_path, _cache_key = _read_cache_entry(_fb_cache, primary_key)
         _fb_cache.touch(_cache_key)
@@ -1419,6 +1400,164 @@ def _serve_from_media_cache(fp_str, subpath, as_attachment, thumbnail=False, ful
         return _fb_resp
     except KeyError:
         return None
+
+
+# ---------------------------------------------------------------------------
+# Preview worker API
+# ---------------------------------------------------------------------------
+# A standalone worker running at the site where the original files live (fast
+# local disk) pulls the list of images lacking previews, generates the display
+# + small variants locally, and uploads them back. This avoids transferring
+# full-size originals over a slow link just to produce thumbnails.
+# Image extension allowlist and the upload size cap live in config.
+
+
+def _require_preview_api_key(f):
+    """Guard machine endpoints with a constant-time check of PREVIEW_API_KEY."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        expected = auth.PREVIEW_API_KEY
+        provided = request.headers.get('X-Preview-Api-Key', '')
+        if not expected:
+            return jsonify({'error': 'preview API disabled'}), 503
+        if not provided or not hmac.compare_digest(provided, expected):
+            return jsonify({'error': 'unauthorized'}), 401
+        return f(*args, **kwargs)
+    return wrapper
+
+
+@app.route('/api/previews/missing', methods=['GET'])
+@_require_preview_api_key
+def api_previews_missing():
+    """List indexed images that do not yet have a cached display preview.
+
+    Query params:
+      basefolder  exact match on files.basefolder (optional)
+      since        ISO date; only files with performance_date >= since (optional)
+      include      'unmapped' restricts to files with no fingerprint mapping yet
+      limit        page size (default 200, capped at 1000)
+      cursor       keyset cursor on files.id (default 0)
+    """
+    try:
+        limit = int(request.args.get('limit', 200))
+    except (TypeError, ValueError):
+        limit = 200
+    limit = max(1, min(limit, 1000))
+
+    try:
+        cursor = int(request.args.get('cursor', 0))
+    except (TypeError, ValueError):
+        cursor = 0
+
+    basefolder = (request.args.get('basefolder') or '').strip()
+    include = (request.args.get('include') or '').strip().lower()
+    since_raw = (request.args.get('since') or '').strip()
+
+    db_session = db.SessionFactory()
+    stmt = (
+        select(
+            FileIndexEntry.id,
+            FileIndexEntry.relative_path,
+            FileIndexEntry.basefolder,
+            FileIndexEntry.filename,
+            FilePathFingerprint.fingerprint,
+        )
+        .select_from(FileIndexEntry)
+        .outerjoin(
+            FilePathFingerprint,
+            FilePathFingerprint.relative_path == FileIndexEntry.relative_path,
+        )
+        .where(FileIndexEntry.filetype.in_(config.IMAGE_FILETYPES))
+        .where(FileIndexEntry.id > cursor)
+        .order_by(FileIndexEntry.id)
+        .limit(limit)
+    )
+    if basefolder:
+        stmt = stmt.where(FileIndexEntry.basefolder == basefolder)
+    if include == 'unmapped':
+        stmt = stmt.where(FilePathFingerprint.fingerprint.is_(None))
+    if since_raw:
+        try:
+            since_date = date.fromisoformat(since_raw)
+            stmt = stmt.where(FileIndexEntry.performance_date >= since_date)
+        except ValueError:
+            return jsonify({'error': 'invalid since date (expected YYYY-MM-DD)'}), 400
+
+    rows = db_session.execute(stmt).all()
+
+    items = []
+    next_cursor = cursor
+    for row_id, rel_path, row_basefolder, filename, fingerprint in rows:
+        next_cursor = row_id
+        if fingerprint:
+            display_key = imageproc.build_media_cache_key(fingerprint, 'image_display')
+            if display_key in cache_image:
+                continue  # preview already cached
+        items.append({
+            'rel_path': rel_path,
+            'basefolder': row_basefolder,
+            'filename': filename,
+            'fingerprint': fingerprint,
+        })
+
+    # When fewer rows than the page size came back, the sweep is exhausted.
+    exhausted = len(rows) < limit
+    return jsonify({
+        'items': items,
+        'count': len(items),
+        'next_cursor': None if exhausted else next_cursor,
+    })
+
+
+@app.route('/api/previews/upload', methods=['POST'])
+@_require_preview_api_key
+def api_previews_upload():
+    """Store worker-generated preview variants in cache_image, keyed by the
+    worker-computed fingerprint, and record the path -> fingerprint mapping."""
+    rel_path = (request.form.get('rel_path') or '').strip()
+    fingerprint = (request.form.get('fingerprint') or '').strip()
+    display = request.files.get('image_display')
+    small = request.files.get('image_small')
+
+    if not rel_path or not fingerprint:
+        return jsonify({'error': 'rel_path and fingerprint are required'}), 400
+    if not fingerprint.startswith(config.FINGERPRINT_VERSION + ':'):
+        return jsonify({'error': 'unexpected fingerprint format'}), 400
+    if display is None or small is None:
+        return jsonify({'error': 'both image_display and image_small parts are required'}), 400
+
+    # Read the uploaded bytes with a size guard and a minimal JPEG sniff.
+    blobs = {}
+    for variant, part in (('image_display', display), ('image_small', small)):
+        data = part.read(config.PREVIEW_UPLOAD_MAX_BYTES + 1)
+        if len(data) > config.PREVIEW_UPLOAD_MAX_BYTES:
+            return jsonify({'error': f'{variant} exceeds size limit'}), 413
+        if not data[:2] == b'\xff\xd8':
+            return jsonify({'error': f'{variant} is not a JPEG'}), 400
+        blobs[variant] = data
+
+    # Defense in depth: only accept previews for paths we actually index.
+    db_session = db.SessionFactory()
+    known = db_session.execute(
+        select(FileIndexEntry.id)
+        .where(FileIndexEntry.relative_path == rel_path)
+        .limit(1)
+    ).scalar_one_or_none()
+    if known is None:
+        return jsonify({'error': 'unknown rel_path'}), 404
+
+    display_key = imageproc.build_media_cache_key(fingerprint, 'image_display')
+    small_key = imageproc.build_media_cache_key(fingerprint, 'image_small')
+    cache_image.set(display_key, io.BytesIO(blobs['image_display']), read=True)
+    cache_image.set(small_key, io.BytesIO(blobs['image_small']), read=True)
+    _upsert_fingerprint_for_rel_path(rel_path, fingerprint)
+    _trigger_micro_cleanup(cache_image)
+
+    return jsonify({
+        'status': 'ok',
+        'display_key': display_key,
+        'small_key': small_key,
+    })
 
 
 @app.route("/media/<path:subpath>")
@@ -1582,9 +1721,9 @@ def serve_file(subpath):
     if mime.startswith('image/'):
         small = thumbnail
         download = full_image
-        display_key = hf.build_media_cache_key(fingerprint, 'image_display')
-        small_key = hf.build_media_cache_key(fingerprint, 'image_small')
-        full_key = hf.build_media_cache_key(fingerprint, 'image_full')
+        display_key = imageproc.build_media_cache_key(fingerprint, 'image_display')
+        small_key = imageproc.build_media_cache_key(fingerprint, 'image_small')
+        full_key = imageproc.build_media_cache_key(fingerprint, 'image_full')
         # --- Download path: always serve original full-size file from cache_image_full ---
         if download:
             try:
@@ -1660,7 +1799,6 @@ def serve_file(subpath):
                     full_path,
                     display_key,
                     small_key,
-                    full_key,
                     timeout=_FS_CACHE_FILL_TIMEOUT,
                 )
             except Exception as e:
@@ -1702,7 +1840,7 @@ def serve_file(subpath):
         return response
 
     # 5) Non-image branch: check if cached; if not, fill cache synchronously and then serve from cache
-    cache_key = hf.build_media_cache_key(fingerprint, 'orig')
+    cache_key = imageproc.build_media_cache_key(fingerprint, 'orig')
     try:
         file_path, cache_key_used = _read_cache_entry(cache, cache_key)
         cached_hit = True

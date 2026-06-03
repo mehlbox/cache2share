@@ -1,5 +1,4 @@
 from flask import session
-import hashlib
 import re
 import os
 import json
@@ -15,77 +14,9 @@ from flask_app import auth
 app_config = auth.return_app_config()
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
 CATEGORY_KEYWORDS = dict(app_config.get('CATEGORY_KEYWORDS', {}))
-FINGERPRINT_VERSION = "fp2"
-FINGERPRINT_CHUNK_SIZE = 16 * 1024
-MEDIA_CACHE_KEY_PREFIX = "fp:"
-LEGACY_MEDIA_CACHE_KEY_PREFIXES = ("fid:",)
 
 _TOPLIST_CACHE_TTL = 600
 _TOPLIST_CACHE = {}
-
-
-def _fingerprint_offsets(file_size: int) -> list[int]:
-    if file_size <= 0:
-        return [0]
-
-    last_offset = max(file_size - FINGERPRINT_CHUNK_SIZE, 0)
-    middle_offset = max((file_size - FINGERPRINT_CHUNK_SIZE) // 2, 0)
-
-    offsets = []
-    for offset in (0, middle_offset, last_offset):
-        if offset not in offsets:
-            offsets.append(offset)
-    return offsets
-
-
-def build_file_fingerprint(path, *, follow_symlinks: bool = False, stat_result=None) -> Optional[str]:
-    try:
-        if stat_result is None:
-            stat_result = os.stat(path, follow_symlinks=follow_symlinks)
-        file_size = max(int(stat_result.st_size), 0)
-        digest = hashlib.sha256()
-        digest.update(str(file_size).encode("ascii"))
-        digest.update(b"\0")
-        with open(path, "rb") as handle:
-            for offset in _fingerprint_offsets(file_size):
-                handle.seek(offset)
-                digest.update(handle.read(FINGERPRINT_CHUNK_SIZE))
-        return f"{FINGERPRINT_VERSION}:{digest.hexdigest()}"
-    except OSError:
-        return None
-
-
-def build_media_cache_key(fingerprint: str | None, variant: str = "orig") -> Optional[str]:
-    if not fingerprint:
-        return None
-    return f"{MEDIA_CACHE_KEY_PREFIX}{fingerprint}#{variant}"
-
-
-def parse_media_cache_key(key: object) -> Optional[tuple[str, str]]:
-    if not isinstance(key, str):
-        return None
-
-    prefix = None
-    if key.startswith(MEDIA_CACHE_KEY_PREFIX):
-        prefix = MEDIA_CACHE_KEY_PREFIX
-    else:
-        for legacy_prefix in LEGACY_MEDIA_CACHE_KEY_PREFIXES:
-            if key.startswith(legacy_prefix):
-                prefix = legacy_prefix
-                break
-    if prefix is None:
-        return None
-
-    payload = key[len(prefix):]
-    if "#" not in payload:
-        return None
-
-    fingerprint, variant = payload.rsplit("#", 1)
-    if not fingerprint or not variant:
-        return None
-
-    return fingerprint, variant
-
 
 
 # Precompiled regex to find date-like patterns: either dotted X.Y.Z or ISO dashed YYYY-MM-DD
