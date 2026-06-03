@@ -1,3 +1,4 @@
+import gzip
 import ipaddress
 import os
 import shutil
@@ -30,51 +31,88 @@ _ACCESS_BURST_CACHE_MAX = 8192
 _access_burst_lock = threading.Lock()
 _access_burst_cache = OrderedDict()
 
-GEOLITE_DB_PATH = Path(os.environ.get("GEOLITE2_CITY_DB_PATH", "GeoLite2-City.mmdb"))
-GEOLITE_DB_URL = os.environ.get(
-    "GEOLITE2_CITY_MMDB_URL",
-    "https://raw.githubusercontent.com/P3TERX/GeoLite.mmdb/download/GeoLite2-City.mmdb",
+# Geo database: DB-IP City Lite (free, monthly, finer IPv6 coverage than the
+# free GeoLite2-City). DB-IP ships the same MaxMind-DB format, so the geoip2
+# reader and lookup_location() below consume it unchanged. The file is served
+# gzip-compressed and the download URL carries the release month.
+GEO_DB_PATH = Path(
+    os.environ.get("GEO_CITY_DB_PATH")
+    or os.environ.get("GEOLITE2_CITY_DB_PATH")
+    or "dbip-city-lite.mmdb"
 )
+# Explicit override; when empty the current-month DB-IP URL is built at
+# download time (with a fallback to the previous month before it is published).
+GEO_DB_URL = (
+    os.environ.get("GEO_CITY_DB_URL")
+    or os.environ.get("GEOLITE2_CITY_MMDB_URL")
+    or ""
+).strip()
+DBIP_URL_TEMPLATE = "https://download.db-ip.com/free/dbip-city-lite-{ym}.mmdb.gz"
 
 _geo_reader = None
 _geo_reader_lock = threading.Lock()
 _geo_reader_unavailable = False
 
 
-def _ensure_geolite_db() -> bool:
-    if GEOLITE_DB_PATH.is_file() and GEOLITE_DB_PATH.stat().st_size > 0:
-        return True
-    if GEOLITE_DB_PATH.exists() and GEOLITE_DB_PATH.is_dir():
-        print(f"GeoLite database path is a directory, skipping download: {GEOLITE_DB_PATH}")
-        return False
+def _candidate_geo_urls():
+    if GEO_DB_URL:
+        return [GEO_DB_URL]
+    now = datetime.now(timezone.utc)
+    urls = []
+    for back in (0, 1):
+        year, month = now.year, now.month - back
+        if month <= 0:
+            month += 12
+            year -= 1
+        urls.append(DBIP_URL_TEMPLATE.format(ym=f"{year:04d}-{month:02d}"))
+    return urls
 
-    tmp_path = GEOLITE_DB_PATH.with_name(f"{GEOLITE_DB_PATH.name}.{os.getpid()}.tmp")
-    try:
-        req = Request(GEOLITE_DB_URL, headers={"User-Agent": "webshare-app/1.0"})
-        with urlopen(req, timeout=30) as response, open(tmp_path, "wb") as out:
+
+def _download_geo_db(url, tmp_path) -> None:
+    req = Request(url, headers={"User-Agent": "webshare-app/1.0"})
+    with urlopen(req, timeout=120) as response:
+        source = gzip.GzipFile(fileobj=response) if url.endswith(".gz") else response
+        with open(tmp_path, "wb") as out:
             while True:
-                chunk = response.read(1024 * 1024)
+                chunk = source.read(1024 * 1024)
                 if not chunk:
                     break
                 out.write(chunk)
-        if tmp_path.stat().st_size == 0:
-            raise RuntimeError("Downloaded empty GeoLite database")
-        if GEOLITE_DB_PATH.is_file() and GEOLITE_DB_PATH.stat().st_size > 0:
-            tmp_path.unlink(missing_ok=True)
-            return True
-        tmp_path.replace(GEOLITE_DB_PATH)
-        print(f"Downloaded GeoLite database to {GEOLITE_DB_PATH}")
+    if not tmp_path.is_file() or tmp_path.stat().st_size == 0:
+        raise RuntimeError("Downloaded empty geo database")
+
+
+def _ensure_geo_db() -> bool:
+    if GEO_DB_PATH.is_file() and GEO_DB_PATH.stat().st_size > 0:
         return True
-    except Exception as exc:
-        if tmp_path.exists():
-            if tmp_path.is_dir():
-                shutil.rmtree(tmp_path, ignore_errors=True)
-            else:
-                tmp_path.unlink(missing_ok=True)
-        if GEOLITE_DB_PATH.is_file() and GEOLITE_DB_PATH.stat().st_size > 0:
-            return True
-        print(f"GeoLite database download failed: {exc}")
+    if GEO_DB_PATH.exists() and GEO_DB_PATH.is_dir():
+        print(f"Geo database path is a directory, skipping download: {GEO_DB_PATH}")
         return False
+
+    tmp_path = GEO_DB_PATH.with_name(f"{GEO_DB_PATH.name}.{os.getpid()}.tmp")
+    last_exc = None
+    for url in _candidate_geo_urls():
+        try:
+            _download_geo_db(url, tmp_path)
+            if GEO_DB_PATH.is_file() and GEO_DB_PATH.stat().st_size > 0:
+                tmp_path.unlink(missing_ok=True)
+                return True
+            tmp_path.replace(GEO_DB_PATH)
+            print(f"Downloaded geo database from {url} to {GEO_DB_PATH}")
+            return True
+        except Exception as exc:
+            last_exc = exc
+            if tmp_path.exists():
+                if tmp_path.is_dir():
+                    shutil.rmtree(tmp_path, ignore_errors=True)
+                else:
+                    tmp_path.unlink(missing_ok=True)
+            continue
+
+    if GEO_DB_PATH.is_file() and GEO_DB_PATH.stat().st_size > 0:
+        return True
+    print(f"Geo database download failed: {last_exc}")
+    return False
 
 
 def _get_geo_reader():
@@ -88,15 +126,15 @@ def _get_geo_reader():
             return _geo_reader
         if _geo_reader_unavailable:
             return None
-        if not _ensure_geolite_db():
+        if not _ensure_geo_db():
             _geo_reader_unavailable = True
             return None
         try:
             import geoip2.database
-            _geo_reader = geoip2.database.Reader(str(GEOLITE_DB_PATH))
+            _geo_reader = geoip2.database.Reader(str(GEO_DB_PATH))
             return _geo_reader
         except Exception as exc:
-            print(f"GeoLite reader initialization failed: {exc}")
+            print(f"Geo reader initialization failed: {exc}")
             _geo_reader_unavailable = True
             _geo_reader = None
             return None
