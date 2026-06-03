@@ -49,6 +49,37 @@ GEO_DB_URL = (
 ).strip()
 DBIP_URL_TEMPLATE = "https://download.db-ip.com/free/dbip-city-lite-{ym}.mmdb.gz"
 
+# Optional name corrections for the geo database. DB-IP returns anglicized place
+# names for some locations (e.g. "Spires" for Speyer); this JSON map rewrites
+# them to the preferred local name. Edit geo_translations.json to add entries.
+GEO_TRANSLATIONS_PATH = Path(
+    os.environ.get("GEO_TRANSLATIONS_PATH")
+    or Path(__file__).resolve().parent.parent / "geo_translations.json"
+)
+
+
+def _load_geo_translations() -> dict:
+    try:
+        import json
+        with open(GEO_TRANSLATIONS_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as exc:
+        print(f"Failed to load geo translations from {GEO_TRANSLATIONS_PATH}: {exc}")
+        return {}
+
+
+_geo_translations = _load_geo_translations()
+
+
+def translate_geo_name(name):
+    if not name:
+        return name
+    return _geo_translations.get(name, name)
+
+
 _geo_reader = None
 _geo_reader_lock = threading.Lock()
 _geo_reader_unavailable = False
@@ -149,8 +180,8 @@ def lookup_location(ip):
         if geo_reader is None:
             return "Unknown", "Unknown", None, None
         response = geo_reader.city(ip)
-        country = response.country.name if response.country.name else "Unknown"
-        city = response.city.name if response.city.name else "Unknown"
+        country = translate_geo_name(response.country.name) if response.country.name else "Unknown"
+        city = translate_geo_name(response.city.name) if response.city.name else "Unknown"
         lat = response.location.latitude if response.location.latitude else None
         lon = response.location.longitude if response.location.longitude else None
         return city, country, lat, lon
