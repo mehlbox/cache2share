@@ -2,7 +2,6 @@ import os
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import scoped_session, sessionmaker
-from sqlalchemy.pool import NullPool
 
 
 def _build_engine():
@@ -14,8 +13,19 @@ def _build_engine():
         )
     app_env = os.environ.get("APP_ENV", "production")
     if app_env == "production":
-        # NullPool prevents greenlet/eventlet conflicts with psycopg2 in production
-        return create_engine(url, poolclass=NullPool, pool_pre_ping=True)
+        # Bounded QueuePool (SQLAlchemy default class). Safe here because the app
+        # runs plain-thread gthread workers (NOT gevent/eventlet), and every
+        # request returns its session via teardown_appcontext -> SessionFactory.remove().
+        # Reusing connections removes per-request connect/auth/TLS churn under load.
+        # Budget: workers * (pool_size + max_overflow) must stay under Postgres
+        # max_connections (e.g. 4 workers * 12 = 48, well under the 100 default).
+        return create_engine(
+            url,
+            pool_size=8,
+            max_overflow=4,
+            pool_pre_ping=True,
+            pool_recycle=300,
+        )
     return create_engine(url, pool_size=5, max_overflow=10, pool_pre_ping=True)
 
 

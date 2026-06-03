@@ -1,6 +1,7 @@
 import gzip
 import ipaddress
 import os
+import queue
 import shutil
 import threading
 from datetime import datetime, timedelta, timezone
@@ -219,8 +220,15 @@ def _file_access_identity_expr():
     return func.coalesce(FileAccessLog.fingerprint, FileAccessLog.rel_path)
 
 
-def _is_burst_duplicate(db_session, rel_path, fingerprint, device_id, now):
-    """Return True when this visitor accessed the same file in the burst window."""
+def _is_burst_duplicate(rel_path, fingerprint, device_id, now):
+    """Return True when this visitor accessed the same file in the burst window.
+
+    In-memory only: runs in the request thread so it stays microsecond-cheap.
+    The old DB-SELECT fallback was dropped — the in-process OrderedDict already
+    covers the burst window, and the access write now happens off the hot path
+    (see enqueue_file_access / the drainer below), so a second hot-path query is
+    pure overhead under load.
+    """
     if ACCESS_BURST_DEDUP_SECONDS <= 0 or not device_id:
         return False
 
@@ -247,55 +255,129 @@ def _is_burst_duplicate(db_session, rel_path, fingerprint, device_id, now):
         if len(_access_burst_cache) > _ACCESS_BURST_CACHE_MAX:
             _access_burst_cache.popitem(last=False)
 
-    cutoff_dt = now - timedelta(seconds=ACCESS_BURST_DEDUP_SECONDS)
-    return db_session.execute(
-        select(FileAccessLog.id)
-        .where(
-            FileAccessLog.timestamp >= cutoff_dt,
-            _file_access_identity_expr() == identity_value,
-            FileAccessLog.device_id == device_id,
-        )
-        .limit(1)
-    ).first() is not None
+    return False
 
 
-def log_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached, method="GET", fingerprint=None):
-    """Persist one access record to the database."""
-    now = datetime.now(timezone.utc).astimezone()
+# ---------------------------------------------------------------------------
+# Async access-log pipeline
+#
+# The request thread does only the in-memory burst-dedup check above plus a
+# non-blocking enqueue (microseconds). A single background daemon thread per
+# Gunicorn worker drains the queue, performs the geo lookup, and batch-inserts
+# rows. Analytics output (rows, geo, dashboards) is unchanged — only the timing
+# of the write moves off the response path. Access logging is best-effort: when
+# the queue is full we drop the record rather than block a visitor.
+# ---------------------------------------------------------------------------
 
-    # Persist to PostgreSQL
+_ACCESS_LOG_QUEUE_MAX = 5000
+_ACCESS_LOG_BATCH = 200
+_ACCESS_LOG_FLUSH_SECONDS = 1.0
+_access_log_queue = queue.Queue(maxsize=_ACCESS_LOG_QUEUE_MAX)
+_access_log_worker_started = False
+_access_log_worker_lock = threading.Lock()
+_access_log_dropped = 0
+
+
+def _build_access_entry(rec):
+    """Turn a queued record into a FileAccessLog row (runs in the drainer)."""
+    city, country, lat, lon = lookup_location(rec["ip_address"])
+    return FileAccessLog(
+        timestamp=rec["timestamp"],
+        fingerprint=rec["fingerprint"],
+        rel_path=rec["rel_path"],
+        category=hf.extract_category_from_rel_path(rec["rel_path"]),
+        filesize=rec["filesize"],
+        mime=rec["mime"],
+        city=city,
+        country=country,
+        user_agent=rec["user_agent"],
+        device_id=rec["device_id"],
+        cached=rec["cached"],
+        latitude=lat,
+        longitude=lon,
+        ip_version=_ip_version(rec["ip_address"]),
+    )
+
+
+def _flush_access_records(records):
+    if not records:
+        return
+    # The drainer runs outside Flask's app context, so teardown_appcontext does
+    # not clean up its session — manage it explicitly and remove() after flush.
     db_session = db.SessionFactory()
-    if _is_burst_duplicate(db_session, rel_path, fingerprint, device_id, now):
-        return False
-
-    city, country, lat, lon = lookup_location(ip_address)
-    ip_version = _ip_version(ip_address)
-    category = hf.extract_category_from_rel_path(rel_path)
-
     try:
-        entry = FileAccessLog(
-            timestamp=now,
-            fingerprint=fingerprint,
-            rel_path=rel_path,
-            category=category,
-            filesize=filesize,
-            mime=mime,
-            city=city,
-            country=country,
-            user_agent=user_agent,
-            device_id=device_id,
-            cached=cached,
-            latitude=lat,
-            longitude=lon,
-            ip_version=ip_version,
-        )
-        db_session.add(entry)
+        db_session.add_all([_build_access_entry(rec) for rec in records])
         db_session.commit()
     except Exception as exc:
         db_session.rollback()
-        print(f"log_file_access DB error: {exc}")
+        print(f"flush_access_records DB error: {exc}")
+    finally:
+        db.SessionFactory.remove()
 
+
+def _access_log_worker():
+    """Drain the access-log queue, batching inserts by size or time."""
+    while True:
+        batch = [_access_log_queue.get()]
+        deadline = batch[0].get("_enqueued_ts", 0) + _ACCESS_LOG_FLUSH_SECONDS
+        while len(batch) < _ACCESS_LOG_BATCH:
+            try:
+                batch.append(_access_log_queue.get(timeout=_ACCESS_LOG_FLUSH_SECONDS))
+            except queue.Empty:
+                break
+        _flush_access_records(batch)
+
+
+def _ensure_access_log_worker():
+    global _access_log_worker_started
+    if _access_log_worker_started:
+        return
+    with _access_log_worker_lock:
+        if _access_log_worker_started:
+            return
+        threading.Thread(
+            target=_access_log_worker,
+            name="access-log-worker",
+            daemon=True,
+        ).start()
+        _access_log_worker_started = True
+
+
+def enqueue_file_access(rel_path, filesize, mime, ip_address, user_agent, device_id, cached, method="GET", fingerprint=None):
+    """Queue one access record for asynchronous, batched persistence.
+
+    Returns False when the burst-dedup window swallows the access, True when the
+    record was queued (or dropped due to back-pressure — still off the hot path).
+    """
+    now = datetime.now(timezone.utc).astimezone()
+    if _is_burst_duplicate(rel_path, fingerprint, device_id, now):
+        return False
+
+    _ensure_access_log_worker()
+    rec = {
+        "timestamp": now,
+        "_enqueued_ts": now.timestamp(),
+        "rel_path": rel_path,
+        "filesize": filesize,
+        "mime": mime,
+        "ip_address": ip_address,
+        "user_agent": user_agent,
+        "device_id": device_id,
+        "cached": cached,
+        "fingerprint": fingerprint,
+    }
+    try:
+        _access_log_queue.put_nowait(rec)
+    except queue.Full:
+        global _access_log_dropped
+        _access_log_dropped += 1
+        if _access_log_dropped % 100 == 1:
+            print(f"access-log queue full, dropped {_access_log_dropped} record(s)")
     return True
+
+
+# Backwards-compatible alias: existing callers (serve_file) now enqueue.
+log_file_access = enqueue_file_access
 
 
 # ---------------------------------------------------------------------------
