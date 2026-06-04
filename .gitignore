@@ -5,6 +5,7 @@
 /filecache_image_full
 /filecache_video
 /filecache_other
+/filecache_dedup
 /postgres_data
 /instance
 __pycache__

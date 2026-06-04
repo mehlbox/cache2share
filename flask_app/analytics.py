@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional, List, Tuple
 from urllib.request import Request, urlopen
 
+import diskcache
 import pandas as pd
 from flask import jsonify, render_template, request, session
 from sqlalchemy import select, func, and_, or_, not_, distinct, update as sa_update, cast, Float, case
@@ -31,6 +32,29 @@ except (TypeError, ValueError):
 _ACCESS_BURST_CACHE_MAX = 8192
 _access_burst_lock = threading.Lock()
 _access_burst_cache = OrderedDict()
+
+# ---------------------------------------------------------------------------
+# Tier-2 cross-worker dedup
+#
+# Tier 1 (above) is an in-memory OrderedDict, so it only dedups within a single
+# Gunicorn worker. With multiple workers a client's burst spreads across
+# processes and the same (device, file) gets logged once per worker. Tier 2
+# closes that gap with a *shared* store: a FanoutCache (sharded SQLite on local
+# disk) that all workers' drainers consult before the Postgres insert. It lives
+# off the hot path (drainer only) so the request thread stays untouched.
+#
+# Write-heavy by nature (one add() per logged access), hence FanoutCache to
+# spread the SQLite writer lock across shards rather than a single Cache.
+# Best-effort: any cache error fails OPEN (log the access rather than drop it).
+# ---------------------------------------------------------------------------
+_CROSS_WORKER_DEDUP_SECONDS = ACCESS_BURST_DEDUP_SECONDS
+_dedup_cache = diskcache.FanoutCache(
+    str(Path(__file__).resolve().parent.parent / "filecache_dedup"),
+    shards=8,
+    timeout=0.05,
+    size_limit=64 * 1024 ** 2,
+)
+_cross_worker_deduped = 0
 
 # Geo database: DB-IP City Lite (free, monthly, finer IPv6 coverage than the
 # free GeoLite2-City). DB-IP ships the same MaxMind-DB format, so the geoip2
@@ -258,6 +282,40 @@ def _is_burst_duplicate(rel_path, fingerprint, device_id, now):
     return False
 
 
+def _is_cross_worker_duplicate(rec):
+    """Tier-2 dedup: True when another worker already logged this (device, file).
+
+    Runs in the drainer (off the hot path) against the shared FanoutCache so the
+    decision is consistent across all Gunicorn workers in this container. The
+    identity mirrors tier 1 / _file_access_identity_expr(): fingerprint, falling
+    back to rel_path. add() atomically claims the key for the first caller within
+    the window and returns False for everyone after — so `not add` == duplicate.
+
+    Best-effort: on any cache error we fail OPEN (return False) so a real access
+    is logged rather than lost.
+    """
+    device_id = rec.get("device_id")
+    if _CROSS_WORKER_DEDUP_SECONDS <= 0 or not device_id:
+        return False
+
+    identity = rec.get("fingerprint") or rec.get("rel_path") or ""
+    if not identity:
+        return False
+
+    key = f"{device_id}\x00{identity}"
+    try:
+        won = _dedup_cache.add(
+            key,
+            rec["timestamp"].isoformat(),
+            expire=_CROSS_WORKER_DEDUP_SECONDS,
+            retry=True,
+        )
+    except Exception as exc:
+        print(f"cross-worker dedup error (logging anyway): {exc}")
+        return False
+    return not won
+
+
 # ---------------------------------------------------------------------------
 # Async access-log pipeline
 #
@@ -317,6 +375,7 @@ def _flush_access_records(records):
 
 def _access_log_worker():
     """Drain the access-log queue, batching inserts by size or time."""
+    global _cross_worker_deduped
     while True:
         batch = [_access_log_queue.get()]
         deadline = batch[0].get("_enqueued_ts", 0) + _ACCESS_LOG_FLUSH_SECONDS
@@ -325,7 +384,17 @@ def _access_log_worker():
                 batch.append(_access_log_queue.get(timeout=_ACCESS_LOG_FLUSH_SECONDS))
             except queue.Empty:
                 break
-        _flush_access_records(batch)
+        # Tier-2 cross-worker dedup before the geo lookup + insert: drop records
+        # another worker already persisted for the same (device, file) burst.
+        survivors = []
+        for rec in batch:
+            if _is_cross_worker_duplicate(rec):
+                _cross_worker_deduped += 1
+                if _cross_worker_deduped % 100 == 1:
+                    print(f"cross-worker dedup dropped {_cross_worker_deduped} duplicate access(es)")
+            else:
+                survivors.append(rec)
+        _flush_access_records(survivors)
 
 
 def _ensure_access_log_worker():
