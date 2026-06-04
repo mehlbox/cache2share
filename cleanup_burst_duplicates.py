@@ -14,11 +14,14 @@ EARLIEST row of each cluster is kept and the rest are removed.
 
 Safety:
   * Dry-run by default — prints what *would* be deleted and changes nothing.
+    Pass --dry-run to make that intent explicit (same behaviour as the default).
   * --apply deletes the duplicates in a single transaction. The delete is
     PERMANENT — there is no backup; review the dry run first.
+  * --apply and --dry-run are mutually exclusive.
 
 Run inside the app container (it has DATABASE_URL and reaches Postgres):
-    docker compose exec flask-app python3 cleanup_burst_duplicates.py            # dry run
+    docker compose exec flask-app python3 cleanup_burst_duplicates.py            # dry run (default)
+    docker compose exec flask-app python3 cleanup_burst_duplicates.py --dry-run  # dry run (explicit)
     docker compose exec flask-app python3 cleanup_burst_duplicates.py --apply    # delete
     docker compose exec flask-app python3 cleanup_burst_duplicates.py --window 30 --apply
 """
@@ -147,8 +150,11 @@ def apply(conn, window):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--apply", action="store_true",
-                    help="actually delete (default: dry run)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true",
+                      help="actually delete the burst duplicates (PERMANENT)")
+    mode.add_argument("--dry-run", action="store_true",
+                      help="report only, change nothing (this is also the default)")
     ap.add_argument("--window", type=int, default=30,
                     help="burst window in seconds (default: 30, matches the live dedup)")
     args = ap.parse_args()
