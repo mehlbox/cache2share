@@ -6,7 +6,7 @@
   {% endif %}
 
   <div class="token-qr-wrap mt-3">
-    <img src="{% if local_brand_logo_available %}/custom_logo/logoLocal.png{% else %}/custom_logo/logoW.png{% endif %}" class="token-pdf-logo{% if local_brand_logo_available %} token-pdf-logo--local{% endif %}" alt="Logo">
+    <img src="{{ brand_logo_url }}" class="token-pdf-logo{% if local_brand_logo_available %} token-pdf-logo--local{% endif %}" alt="Logo">
     <img src="data:image/png;base64,{{ token_qr_code }}" class="card-img-top qr-code p-3" alt="QR Code for token">
   </div>
 

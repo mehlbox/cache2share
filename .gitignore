@@ -16,9 +16,7 @@ __pycache__
 /.env
 /app_config.json
 /custom_logo
-/static/theme.css
-/flask_app/static/theme.local.css
-/flask_app/custom_logo/logoLocal.png
+/custom_style/
 /transcription_config.yml
 
 /GeoLite2-City.mmdb

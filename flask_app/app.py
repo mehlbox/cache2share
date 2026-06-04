@@ -52,8 +52,18 @@ from . import searchlog_browser as slb
 app_config = auth.return_app_config()
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BASE_DIR = os.path.realpath(app_config['BASE_DIR'])
-LOCAL_THEME_PATH = PROJECT_ROOT / 'flask_app' / 'static' / 'theme.local.css'
-LOCAL_BRAND_LOGO_PATH = PROJECT_ROOT / 'flask_app' / 'custom_logo' / 'logoLocal.png'
+CUSTOM_STYLE_DIR = PROJECT_ROOT / 'custom_style'
+LOCAL_THEME_PATH = CUSTOM_STYLE_DIR / 'custom.css'
+LOCAL_BRAND_LOGO_PATH = PROJECT_ROOT / 'custom_logo' / 'logoLocal.png'
+CUSTOM_LOGO_DIR = PROJECT_ROOT / 'custom_logo'
+
+
+def _logo_url(basename):
+    """URL for a custom logo, preferring a vector .svg over the raster .png."""
+    for ext in ('svg', 'png'):
+        if (CUSTOM_LOGO_DIR / f'{basename}.{ext}').is_file():
+            return f'/custom_logo/{basename}.{ext}'
+    return f'/custom_logo/{basename}.png'
 
 # Keep eviction aligned with the explicit cache.touch() calls in serve_file().
 # We want frequently accessed media to remain in cache, so recency must be based
@@ -540,6 +550,9 @@ def inject_csrf_token():
         'expired_folders': expired,
         'local_theme_available': LOCAL_THEME_PATH.is_file(),
         'local_brand_logo_available': LOCAL_BRAND_LOGO_PATH.is_file(),
+        # Brand (light-on-dark) and watermark (dark) logo URLs, .svg preferred.
+        'brand_logo_url': '/custom_logo/logoLocal.png' if LOCAL_BRAND_LOGO_PATH.is_file() else _logo_url('logoW'),
+        'watermark_logo_url': '/custom_logo/logoLocal.png' if LOCAL_BRAND_LOGO_PATH.is_file() else _logo_url('logoB'),
     }
 
 @app.route('/admin', methods=['GET'])
@@ -706,7 +719,7 @@ allowed_domains = re.findall(pattern, host_rule)
 @lru_cache(maxsize=10)
 def get_cached_image(size):
     dimensions = tuple(map(int, size.split('-')[1].split('x')))
-    original_logo_path = os.path.join(app.root_path, 'custom_logo', 'logoB.png')
+    original_logo_path = CUSTOM_LOGO_DIR / 'logoB.png'
 
     with Image.open(original_logo_path) as img:
         img = img.convert("RGBA")
@@ -1129,9 +1142,15 @@ def serve_resized_icon(size):
     response.headers['Cache-Control'] = 'public, max-age=86400, immutable'
     return response
 
-@app.route('/custom_logo/<string:filename>.png')
-def custom_logo(filename):
-    file_path = os.path.join(app.root_path, 'custom_logo', f"{filename}.png")
+_CUSTOM_LOGO_MIMETYPES = {'png': 'image/png', 'svg': 'image/svg+xml'}
+
+
+@app.route('/custom_logo/<string:filename>.<string:ext>')
+def custom_logo(filename, ext):
+    ext = ext.lower()
+    if ext not in _CUSTOM_LOGO_MIMETYPES:
+        abort(404)
+    file_path = CUSTOM_LOGO_DIR / f"{filename}.{ext}"
     if not os.path.exists(file_path):
         abort(404)
     with open(file_path, 'rb') as file:
@@ -1141,7 +1160,16 @@ def custom_logo(filename):
     image_io = io.BytesIO(image_data)
     image_io.seek(0)  # Important: reset the stream position
 
-    response = send_file(image_io, mimetype='image/png')
+    response = send_file(image_io, mimetype=_CUSTOM_LOGO_MIMETYPES[ext])
+    response.headers['Cache-Control'] = 'public, max-age=86400'
+    return response
+
+
+@app.route('/custom_style/custom.css')
+def custom_style():
+    if not LOCAL_THEME_PATH.is_file():
+        abort(404)
+    response = send_file(LOCAL_THEME_PATH, mimetype='text/css')
     response.headers['Cache-Control'] = 'public, max-age=86400'
     return response
 
@@ -2174,7 +2202,7 @@ def _pdf_centered_text_line(font_name, font_size, page_width, y, text, bold=Fals
 
 def _build_qr_pdf_image(qr_image):
     qr_rgba = qr_image.convert('RGBA')
-    logo_path = Path(app.root_path) / 'custom_logo' / 'logoW.png'
+    logo_path = CUSTOM_LOGO_DIR / 'logoW.png'
     if not logo_path.is_file():
         return qr_rgba.convert('RGB')
 
