@@ -57,7 +57,7 @@
         const key = rec.secret;
         const isEdit = editing.has(key);
         const expired = (formatISO(rec.validity) && new Date(formatISO(rec.validity)) < new Date());
-        const collapseId = `collapse-${CSS.escape(key)}`;
+        const collapseId = `collapse-${key}`;
         const folderNames = rec.folders.map(f => f.foldername).join(', ') || '(keine Ordner)';
 
         // ── outer card ──────────────────────────────────────────────
