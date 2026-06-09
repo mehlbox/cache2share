@@ -21,6 +21,7 @@
     // Checkboxes are omitted from FormData when unchecked — send explicit values.
     fd.set('shadow_enabled', els.shadowEnabled.checked ? 'true' : 'false');
     fd.set('show_url', els.showUrl.checked ? 'true' : 'false');
+    fd.set('wifi_hidden', els.wifiHidden.checked ? 'true' : 'false');
     return fd;
   }
 
@@ -86,6 +87,19 @@
     });
   }
 
+  function applyModeState() {
+    const wifi = currentMode() === 'wifi';
+    els.urlCard.hidden = wifi;
+    els.wifiCard.hidden = !wifi;
+    // A password is irrelevant for an open network.
+    els.wifiPasswordField.hidden = wifi && els.wifiEnc.value === 'nopass';
+    if (els.showUrlLabel) {
+      els.showUrlLabel.textContent = wifi
+        ? 'Netzwerkname & Passwort im PDF anzeigen'
+        : 'URL im PDF anzeigen';
+    }
+  }
+
   function setError(message) {
     if (!els.errorMsg) return;
     if (message) {
@@ -102,10 +116,26 @@
     els.downloadPng.disabled = !enabled;
   }
 
+  function currentMode() {
+    const checked = form.querySelector('input[name="mode"]:checked');
+    return (checked && checked.value) || 'url';
+  }
+
+  function hasRequiredInput() {
+    return currentMode() === 'wifi'
+      ? !!els.wifiSsid.value.trim()
+      : !!els.url.value.trim();
+  }
+
   async function refreshPreview() {
-    const url = els.url.value.trim();
-    if (!url) {
+    if (!hasRequiredInput()) {
       els.preview.classList.remove('is-visible');
+      const hint = els.empty.querySelector('p');
+      if (hint) {
+        hint.textContent = currentMode() === 'wifi'
+          ? 'Gib einen Netzwerknamen (SSID) ein, um eine Vorschau zu sehen.'
+          : 'Gib eine URL ein, um eine Vorschau zu sehen.';
+      }
       els.empty.hidden = false;
       els.spinner.hidden = true;
       setDownloadsEnabled(false);
@@ -181,7 +211,7 @@
   }
 
   async function downloadPdf() {
-    if (!els.url.value.trim()) return;
+    if (!hasRequiredInput()) return;
     els.downloadPdf.disabled = true;
     setError('');
     try {
@@ -219,6 +249,13 @@
 
     els = {
       url: $('qrgUrl'),
+      urlCard: $('qrgUrlCard'),
+      wifiCard: $('qrgWifiCard'),
+      wifiSsid: $('qrgWifiSsid'),
+      wifiPassword: $('qrgWifiPassword'),
+      wifiPasswordField: $('qrgWifiPasswordField'),
+      wifiEnc: $('qrgWifiEnc'),
+      wifiHidden: $('qrgWifiHidden'),
       customLogoField: $('qrgCustomLogoField'),
       logoScale: $('qrgLogoScale'),
       logoScaleOut: $('qrgLogoScaleOut'),
@@ -236,6 +273,7 @@
       title: $('qrgTitle'),
       subtitle: $('qrgSubtitle'),
       showUrl: $('qrgShowUrl'),
+      showUrlLabel: $('qrgShowUrlLabel'),
       preview: $('qrgPreview'),
       spinner: $('qrgSpinner'),
       empty: $('qrgEmpty'),
@@ -246,6 +284,7 @@
 
     syncRangeOutputs();
     applyLogoChoiceState();
+    applyModeState();
     setDownloadsEnabled(false);
 
     inputHandler = (event) => {
@@ -270,6 +309,7 @@
     changeHandler = (event) => {
       const target = event.target;
       if (target && target.name === 'logo_choice') applyLogoChoiceState();
+      if (target && (target.name === 'mode' || target.id === 'qrgWifiEnc')) applyModeState();
       schedulePreview();
     };
     quickHandler = (event) => {
@@ -297,7 +337,7 @@
     els.downloadPdf.addEventListener('click', downloadPdfHandler);
     els.downloadPng.addEventListener('click', downloadPngHandler);
 
-    if (els.url.value.trim()) refreshPreview();
+    if (hasRequiredInput()) refreshPreview();
   }
 
   function destroy() {

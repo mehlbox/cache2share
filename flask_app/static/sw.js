@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gottesdienste-app-v1.9';
+const CACHE_NAME = 'gottesdienste-app-v2.1';
 const ASSETS = [
   '/',
   '/static/theme.css',

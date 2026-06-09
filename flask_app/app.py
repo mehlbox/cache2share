@@ -2397,16 +2397,36 @@ def _assemble_qr_pdf(title, subtitle_lines, qr_rgb, *, below_lines=None):
     return pdf_buffer
 
 
-def build_qr_pdf_bytes(*, title, subtitle, valid_to, url, show_url, qr_rgb):
-    """Assemble the QR generator PDF from already-composed QR image and texts."""
+def build_qr_pdf_bytes(*, title, subtitle, valid_to, caption_lines, qr_rgb):
+    """Assemble the QR generator PDF from already-composed QR image and texts.
+
+    caption_lines is a list of (text, font_name, font_size) tuples printed below
+    the validity line (e.g. the URL, or the WiFi network name and password).
+    """
     subtitle_lines = _wrap_pdf_text(subtitle, 34) if (subtitle or '').strip() else []
     below_lines = []
     if (valid_to or '').strip():
         below_lines.append((f'Gueltig bis: {valid_to}', 'F1', 15))
-    if show_url and url:
-        for line in _wrap_pdf_text(url, 52):
-            below_lines.append((line, 'F3', 10))
+    below_lines.extend(caption_lines or [])
     return _assemble_qr_pdf(title or 'Freigabelink', subtitle_lines, qr_rgb, below_lines=below_lines)
+
+
+def _qr_missing_input_message(mode):
+    return 'Bitte einen Netzwerknamen (SSID) angeben.' if mode == 'wifi' else 'Bitte eine URL angeben.'
+
+
+def _wifi_qr_payload(ssid, password, encryption, hidden):
+    """Build a standard WIFI: QR payload for joining a wireless network."""
+    def esc(value):
+        return re.sub(r'([\\;,:"])', r'\\\1', value or '')
+
+    enc = encryption if encryption in ('WPA', 'WEP', 'nopass') else 'WPA'
+    parts = [f'T:{enc}', f'S:{esc(ssid)}']
+    if enc != 'nopass':
+        parts.append(f'P:{esc(password)}')
+    if hidden:
+        parts.append('H:true')
+    return 'WIFI:' + ';'.join(parts) + ';;'
 
 
 def _qr_generator_options_from_request():
@@ -2418,6 +2438,27 @@ def _qr_generator_options_from_request():
             return _clamp(float(f.get(name, default)), lo, hi)
         except (TypeError, ValueError):
             return default
+
+    # Mode decides the QR payload: a plain URL/link or a WiFi-login code.
+    # caption_lines are the (text, font, size) lines printed below the QR when enabled.
+    mode = (f.get('mode') or 'url').lower()
+    if mode == 'wifi':
+        ssid = (f.get('wifi_ssid') or '').strip()
+        password = f.get('wifi_password') or ''
+        encryption = (f.get('wifi_encryption') or 'WPA')
+        qr_data = _wifi_qr_payload(ssid, password, encryption,
+                                   f.get('wifi_hidden', 'false') not in ('false', '0', 'off', '')) if ssid else ''
+        caption_lines = []
+        if ssid:
+            for line in _wrap_pdf_text(f'Netzwerk: {ssid}', 38):
+                caption_lines.append((line, 'F2', 20))
+            if encryption != 'nopass' and password:
+                for line in _wrap_pdf_text(f'Passwort: {password}', 38):
+                    caption_lines.append((line, 'F2', 20))
+    else:
+        mode = 'url'
+        qr_data = (f.get('url') or '').strip()
+        caption_lines = [(line, 'F3', 10) for line in _wrap_pdf_text(qr_data, 52)] if qr_data else []
 
     logo_choice = (f.get('logo_choice') or 'black').lower()
     logo = None
@@ -2438,7 +2479,9 @@ def _qr_generator_options_from_request():
         error = 'H'
 
     return {
-        'url': (f.get('url') or '').strip(),
+        'mode': mode,
+        'qr_data': qr_data,
+        'caption_lines': caption_lines,
         'fill': _parse_hex_color(f.get('qr_fill'), (0, 0, 0)),
         'back': _parse_hex_color(f.get('qr_back'), (255, 255, 255)),
         'error': error,
@@ -2457,7 +2500,7 @@ def _qr_generator_options_from_request():
 
 
 def _render_qr_from_options(opts, *, box_size=10):
-    qr_img = generate_qr_image(opts['url'], fill=opts['fill'], back=opts['back'], error=opts['error'], box_size=box_size)
+    qr_img = generate_qr_image(opts['qr_data'], fill=opts['fill'], back=opts['back'], error=opts['error'], box_size=box_size)
     return compose_qr_with_logo(
         qr_img,
         logo=opts['logo'],
@@ -2492,8 +2535,8 @@ def qr_generator():
 @auth.require_admin
 def qr_generator_preview():
     opts = _qr_generator_options_from_request()
-    if not opts['url']:
-        return jsonify({'error': 'Bitte eine URL angeben.'}), 400
+    if not opts['qr_data']:
+        return jsonify({'error': _qr_missing_input_message(opts['mode'])}), 400
     try:
         qr_rgb = _render_qr_from_options(opts)
     except Exception:
@@ -2511,8 +2554,8 @@ def qr_generator_preview():
 @auth.require_admin
 def qr_generator_pdf():
     opts = _qr_generator_options_from_request()
-    if not opts['url']:
-        return jsonify({'error': 'Bitte eine URL angeben.'}), 400
+    if not opts['qr_data']:
+        return jsonify({'error': _qr_missing_input_message(opts['mode'])}), 400
     try:
         # Render at high resolution so the embedded logo stays crisp in print.
         qr_rgb = _render_qr_from_options(opts, box_size=34)
@@ -2524,8 +2567,7 @@ def qr_generator_pdf():
         title=opts['title'],
         subtitle=opts['subtitle'],
         valid_to=opts['valid_to'],
-        url=opts['url'],
-        show_url=opts['show_url'],
+        caption_lines=opts['caption_lines'] if opts['show_url'] else [],
         qr_rgb=qr_rgb,
     )
 

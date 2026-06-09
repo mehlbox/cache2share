@@ -23,10 +23,42 @@
     <form class="qrg-controls" id="qrgForm" autocomplete="off">
 
       <div class="qrg-card">
+        <h3>Typ</h3>
+        <div class="qrg-chip-group" role="radiogroup" aria-label="Inhaltstyp">
+          <label class="qrg-chip"><input type="radio" name="mode" value="url" checked><span>URL / Link</span></label>
+          <label class="qrg-chip"><input type="radio" name="mode" value="wifi"><span>WLAN-Zugang</span></label>
+        </div>
+      </div>
+
+      <div class="qrg-card" id="qrgUrlCard">
         <h3>Link</h3>
         <label class="qrg-field">
           <span>URL</span>
           <textarea name="url" id="qrgUrl" rows="2" class="form-control" placeholder="https://…">{{ prefill_url | e }}</textarea>
+        </label>
+      </div>
+
+      <div class="qrg-card" id="qrgWifiCard" hidden>
+        <h3>WLAN-Zugang</h3>
+        <label class="qrg-field">
+          <span>Netzwerkname (SSID)</span>
+          <input type="text" name="wifi_ssid" id="qrgWifiSsid" class="form-control" autocomplete="off" placeholder="z. B. fecg.drucker">
+        </label>
+        <label class="qrg-field" id="qrgWifiPasswordField">
+          <span>Passwort</span>
+          <input type="text" name="wifi_password" id="qrgWifiPassword" class="form-control" autocomplete="off">
+        </label>
+        <label class="qrg-field">
+          <span>Verschlüsselung</span>
+          <select name="wifi_encryption" id="qrgWifiEnc" class="form-select">
+            <option value="WPA" selected>WPA / WPA2 / WPA3</option>
+            <option value="WEP">WEP</option>
+            <option value="nopass">Keine (offenes Netz)</option>
+          </select>
+        </label>
+        <label class="qrg-switch">
+          <input type="checkbox" name="wifi_hidden" id="qrgWifiHidden" value="true">
+          <span>Verborgenes Netzwerk (SSID nicht sichtbar)</span>
         </label>
       </div>
 
@@ -135,7 +167,7 @@
         </label>
         <label class="qrg-switch">
           <input type="checkbox" name="show_url" id="qrgShowUrl" value="true">
-          <span>URL im PDF anzeigen</span>
+          <span id="qrgShowUrlLabel">URL im PDF anzeigen</span>
         </label>
       </div>
     </form>
