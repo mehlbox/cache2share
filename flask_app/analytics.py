@@ -56,10 +56,15 @@ _dedup_cache = diskcache.FanoutCache(
 )
 _cross_worker_deduped = 0
 
-# Geo database: DB-IP City Lite (free, monthly, finer IPv6 coverage than the
-# free GeoLite2-City). DB-IP ships the same MaxMind-DB format, so the geoip2
-# reader and lookup_location() below consume it unchanged. The file is served
-# gzip-compressed and the download URL carries the release month.
+# Geo databases (both MaxMind-DB format, read unchanged by the geoip2 reader):
+#
+#   Primary  — DB-IP City Lite (free, monthly, finer IPv6 coverage than the
+#              free GeoLite2-City). Served gzip-compressed; the URL carries the
+#              release month.
+#   Fallback — GeoLite2-City from a public mirror (a *different vendor*, no
+#              account or token needed). Queried only for the IPs DB-IP leaves
+#              as "Unknown", giving those gaps a second chance before the
+#              location is discarded.
 GEO_DB_PATH = Path(
     os.environ.get("GEO_CITY_DB_PATH")
     or os.environ.get("GEOLITE2_CITY_DB_PATH")
@@ -73,6 +78,16 @@ GEO_DB_URL = (
     or ""
 ).strip()
 DBIP_URL_TEMPLATE = "https://download.db-ip.com/free/dbip-city-lite-{ym}.mmdb.gz"
+
+# Fallback vendor: GeoLite2-City via a public mirror that needs no MaxMind
+# account or license token. Path/URL overridable via env.
+GEO_FALLBACK_DB_PATH = Path(
+    os.environ.get("GEO_FALLBACK_CITY_DB_PATH") or "GeoLite2-City.mmdb"
+)
+GEO_FALLBACK_DB_URL = (
+    os.environ.get("GEO_FALLBACK_CITY_DB_URL")
+    or "https://raw.githubusercontent.com/P3TERX/GeoLite.mmdb/download/GeoLite2-City.mmdb"
+).strip()
 
 # Optional name corrections for the geo database. DB-IP returns anglicized place
 # names for some locations (e.g. "Spires" for Speyer); this JSON map rewrites
@@ -105,12 +120,7 @@ def translate_geo_name(name):
     return _geo_translations.get(name, name)
 
 
-_geo_reader = None
-_geo_reader_lock = threading.Lock()
-_geo_reader_unavailable = False
-
-
-def _candidate_geo_urls():
+def _dbip_candidate_urls():
     if GEO_DB_URL:
         return [GEO_DB_URL]
     now = datetime.now(timezone.utc)
@@ -138,80 +148,132 @@ def _download_geo_db(url, tmp_path) -> None:
         raise RuntimeError("Downloaded empty geo database")
 
 
-def _ensure_geo_db() -> bool:
-    if GEO_DB_PATH.is_file() and GEO_DB_PATH.stat().st_size > 0:
-        return True
-    if GEO_DB_PATH.exists() and GEO_DB_PATH.is_dir():
-        print(f"Geo database path is a directory, skipping download: {GEO_DB_PATH}")
+class _GeoSource:
+    """One MaxMind-DB geo database: lazy download + thread-safe geoip2 reader.
+
+    Both the primary (DB-IP) and the fallback (GeoLite2) database share this
+    logic; they differ only in file path and download URL(s).
+    """
+
+    def __init__(self, name, db_path, candidate_urls):
+        self.name = name
+        self.db_path = db_path
+        self._candidate_urls = candidate_urls  # callable -> list[str]
+        self._reader = None
+        self._lock = threading.Lock()
+        self._unavailable = False
+
+    def _ensure_db(self) -> bool:
+        if self.db_path.is_file() and self.db_path.stat().st_size > 0:
+            return True
+        if self.db_path.exists() and self.db_path.is_dir():
+            print(f"{self.name} geo database path is a directory, skipping download: {self.db_path}")
+            return False
+
+        tmp_path = self.db_path.with_name(f"{self.db_path.name}.{os.getpid()}.tmp")
+        last_exc = None
+        for url in self._candidate_urls():
+            try:
+                _download_geo_db(url, tmp_path)
+                if self.db_path.is_file() and self.db_path.stat().st_size > 0:
+                    tmp_path.unlink(missing_ok=True)
+                    return True
+                tmp_path.replace(self.db_path)
+                print(f"Downloaded {self.name} geo database from {url} to {self.db_path}")
+                return True
+            except Exception as exc:
+                last_exc = exc
+                if tmp_path.exists():
+                    if tmp_path.is_dir():
+                        shutil.rmtree(tmp_path, ignore_errors=True)
+                    else:
+                        tmp_path.unlink(missing_ok=True)
+                continue
+
+        if self.db_path.is_file() and self.db_path.stat().st_size > 0:
+            return True
+        print(f"{self.name} geo database download failed: {last_exc}")
         return False
 
-    tmp_path = GEO_DB_PATH.with_name(f"{GEO_DB_PATH.name}.{os.getpid()}.tmp")
-    last_exc = None
-    for url in _candidate_geo_urls():
-        try:
-            _download_geo_db(url, tmp_path)
-            if GEO_DB_PATH.is_file() and GEO_DB_PATH.stat().st_size > 0:
-                tmp_path.unlink(missing_ok=True)
-                return True
-            tmp_path.replace(GEO_DB_PATH)
-            print(f"Downloaded geo database from {url} to {GEO_DB_PATH}")
-            return True
-        except Exception as exc:
-            last_exc = exc
-            if tmp_path.exists():
-                if tmp_path.is_dir():
-                    shutil.rmtree(tmp_path, ignore_errors=True)
-                else:
-                    tmp_path.unlink(missing_ok=True)
-            continue
+    def reader(self):
+        if self._reader is not None:
+            return self._reader
+        if self._unavailable:
+            return None
+        with self._lock:
+            if self._reader is not None:
+                return self._reader
+            if self._unavailable:
+                return None
+            if not self._ensure_db():
+                self._unavailable = True
+                return None
+            try:
+                import geoip2.database
+                self._reader = geoip2.database.Reader(str(self.db_path))
+                return self._reader
+            except Exception as exc:
+                print(f"{self.name} geo reader initialization failed: {exc}")
+                self._unavailable = True
+                self._reader = None
+                return None
 
-    if GEO_DB_PATH.is_file() and GEO_DB_PATH.stat().st_size > 0:
-        return True
-    print(f"Geo database download failed: {last_exc}")
-    return False
+
+_geo_primary = _GeoSource("DB-IP City Lite", GEO_DB_PATH, _dbip_candidate_urls)
+_geo_fallback = _GeoSource(
+    "GeoLite2-City",
+    GEO_FALLBACK_DB_PATH,
+    lambda: [GEO_FALLBACK_DB_URL] if GEO_FALLBACK_DB_URL else [],
+)
 
 
 def _get_geo_reader():
-    global _geo_reader, _geo_reader_unavailable
-    if _geo_reader is not None:
-        return _geo_reader
-    if _geo_reader_unavailable:
-        return None
-    with _geo_reader_lock:
-        if _geo_reader is not None:
-            return _geo_reader
-        if _geo_reader_unavailable:
-            return None
-        if not _ensure_geo_db():
-            _geo_reader_unavailable = True
-            return None
-        try:
-            import geoip2.database
-            _geo_reader = geoip2.database.Reader(str(GEO_DB_PATH))
-            return _geo_reader
-        except Exception as exc:
-            print(f"Geo reader initialization failed: {exc}")
-            _geo_reader_unavailable = True
-            _geo_reader = None
-            return None
+    """Primary geo reader (kept as a module function for callers/tests)."""
+    return _geo_primary.reader()
 
 
+# Warm both readers at import so the databases are downloaded at startup
+# (i.e. on `docker compose up`) rather than on the first request that needs
+# them. Downloads are guarded and atomic, so concurrent gunicorn workers are
+# safe. A failed/missing fallback download never blocks startup — its reader
+# just stays unavailable and lookups behave exactly as before the fallback.
 _get_geo_reader()
+_geo_fallback.reader()
+
+
+def _read_city(reader, ip):
+    """Resolve an IP via one reader → (city, country, lat, lon)."""
+    response = reader.city(ip)
+    country = translate_geo_name(response.country.name) if response.country.name else "Unknown"
+    city = translate_geo_name(response.city.name) if response.city.name else "Unknown"
+    lat = response.location.latitude if response.location.latitude else None
+    lon = response.location.longitude if response.location.longitude else None
+    return city, country, lat, lon
 
 
 def lookup_location(ip):
-    try:
-        geo_reader = _get_geo_reader()
-        if geo_reader is None:
-            return "Unknown", "Unknown", None, None
-        response = geo_reader.city(ip)
-        country = translate_geo_name(response.country.name) if response.country.name else "Unknown"
-        city = translate_geo_name(response.city.name) if response.city.name else "Unknown"
-        lat = response.location.latitude if response.location.latitude else None
-        lon = response.location.longitude if response.location.longitude else None
-        return city, country, lat, lon
-    except Exception:
-        return "Unknown", "Unknown", None, None
+    city, country, lat, lon = "Unknown", "Unknown", None, None
+
+    primary = _geo_primary.reader()
+    if primary is not None:
+        try:
+            city, country, lat, lon = _read_city(primary, ip)
+        except Exception:
+            city, country, lat, lon = "Unknown", "Unknown", None, None
+
+    # Primary database couldn't place the IP — consult the second vendor's
+    # database before the location is discarded as "Unknown".
+    if country == "Unknown":
+        fallback = _geo_fallback.reader()
+        if fallback is not None:
+            try:
+                f_city, f_country, f_lat, f_lon = _read_city(fallback, ip)
+                if f_country != "Unknown":
+                    return f_city, f_country, f_lat, f_lon
+            except Exception:
+                pass
+
+    return city, country, lat, lon
 
 
 def _ip_version(ip):

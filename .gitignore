@@ -22,6 +22,7 @@ __pycache__
 
 /GeoLite2-City.mmdb
 /GeoLite2-City.mmdb.tmp
+/GeoLite2-City.mmdb.*.tmp
 /dbip-city-lite.mmdb
 /dbip-city-lite.mmdb.*.tmp
 
