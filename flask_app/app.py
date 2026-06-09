@@ -7,6 +7,7 @@ import secrets
 import stat
 import time
 import traceback
+import zlib
 
 FLASK_ENV = os.environ.get('FLASK_ENV', 'production')
 
@@ -2140,34 +2141,56 @@ def _wrap_pdf_text(text, max_chars):
     return textwrap.wrap(str(text or ''), width=max_chars, break_long_words=True, break_on_hyphens=False) or ['']
 
 
-def _pdf_char_width(char, bold=False):
-    if char == ' ':
-        return 0.28
-    if char in '.,:;|!ijlI':
-        return 0.26
-    if char in '()[]{}ftkr':
-        return 0.34
-    if char in '-_/\\':
-        return 0.36
-    if char in 'Jcsvzxy':
-        return 0.46
-    if char in 'abdeghnopquäöüß':
-        return 0.56
-    if char in '0123456789':
-        return 0.56
-    if char in 'ABCDEFGHKNOPQRSTUVXYZÄÖÜ':
-        return 0.68 if bold else 0.66
-    if char in 'mwMW@%':
-        return 0.88 if bold else 0.84
-    return 0.62 if bold else 0.58
+# Exact AFM glyph widths (units per 1000 em) for the standard PDF Type1 fonts, so
+# centered text lines line up precisely instead of relying on rough estimates.
+_HELVETICA_WIDTHS = {
+    ' ': 278, '!': 278, '"': 355, '#': 556, '$': 556, '%': 889, '&': 667, "'": 191,
+    '(': 333, ')': 333, '*': 389, '+': 584, ',': 278, '-': 333, '.': 278, '/': 278,
+    '0': 556, '1': 556, '2': 556, '3': 556, '4': 556, '5': 556, '6': 556, '7': 556,
+    '8': 556, '9': 556, ':': 278, ';': 278, '<': 584, '=': 584, '>': 584, '?': 556,
+    '@': 1015, 'A': 667, 'B': 667, 'C': 722, 'D': 722, 'E': 667, 'F': 611, 'G': 778,
+    'H': 722, 'I': 278, 'J': 500, 'K': 667, 'L': 556, 'M': 833, 'N': 722, 'O': 778,
+    'P': 667, 'Q': 778, 'R': 722, 'S': 667, 'T': 611, 'U': 722, 'V': 667, 'W': 944,
+    'X': 667, 'Y': 667, 'Z': 611, '[': 278, '\\': 278, ']': 278, '^': 469, '_': 556,
+    '`': 333, 'a': 556, 'b': 556, 'c': 500, 'd': 556, 'e': 556, 'f': 278, 'g': 556,
+    'h': 556, 'i': 222, 'j': 222, 'k': 500, 'l': 222, 'm': 833, 'n': 556, 'o': 556,
+    'p': 556, 'q': 556, 'r': 333, 's': 500, 't': 278, 'u': 556, 'v': 500, 'w': 722,
+    'x': 500, 'y': 500, 'z': 500, '{': 334, '|': 260, '}': 334, '~': 584,
+    'ä': 556, 'ö': 556, 'ü': 556, 'ß': 556, 'Ä': 667, 'Ö': 778, 'Ü': 722,
+    'é': 556, 'è': 556, 'ê': 556, 'à': 556, 'â': 556, 'ç': 500, 'ô': 556, 'î': 278,
+    '°': 400, '–': 556, '—': 1000, '„': 556, '“': 556, '”': 556, '‚': 222, '‘': 222, '’': 222,
+}
+_HELVETICA_BOLD_WIDTHS = {
+    ' ': 278, '!': 333, '"': 474, '#': 556, '$': 556, '%': 889, '&': 722, "'": 238,
+    '(': 333, ')': 333, '*': 389, '+': 584, ',': 278, '-': 333, '.': 278, '/': 278,
+    '0': 556, '1': 556, '2': 556, '3': 556, '4': 556, '5': 556, '6': 556, '7': 556,
+    '8': 556, '9': 556, ':': 333, ';': 333, '<': 584, '=': 584, '>': 584, '?': 611,
+    '@': 975, 'A': 722, 'B': 722, 'C': 722, 'D': 722, 'E': 667, 'F': 611, 'G': 778,
+    'H': 722, 'I': 278, 'J': 556, 'K': 722, 'L': 611, 'M': 833, 'N': 722, 'O': 778,
+    'P': 667, 'Q': 778, 'R': 722, 'S': 667, 'T': 611, 'U': 722, 'V': 667, 'W': 944,
+    'X': 667, 'Y': 667, 'Z': 611, '[': 333, '\\': 278, ']': 333, '^': 584, '_': 556,
+    '`': 333, 'a': 556, 'b': 611, 'c': 556, 'd': 611, 'e': 556, 'f': 333, 'g': 611,
+    'h': 611, 'i': 278, 'j': 278, 'k': 556, 'l': 278, 'm': 889, 'n': 611, 'o': 611,
+    'p': 611, 'q': 611, 'r': 389, 's': 556, 't': 333, 'u': 611, 'v': 556, 'w': 778,
+    'x': 556, 'y': 556, 'z': 500, '{': 389, '|': 280, '}': 389, '~': 584,
+    'ä': 556, 'ö': 611, 'ü': 611, 'ß': 611, 'Ä': 722, 'Ö': 778, 'Ü': 722,
+    'é': 556, 'è': 556, 'ê': 556, 'à': 556, 'â': 556, 'ç': 556, 'ô': 611, 'î': 278,
+    '°': 400, '–': 556, '—': 1000, '„': 556, '“': 556, '”': 556, '‚': 278, '‘': 278, '’': 278,
+}
 
 
-def _measure_pdf_text(text, font_size, bold=False):
-    return sum(_pdf_char_width(char, bold=bold) for char in str(text or '')) * font_size
+def _measure_pdf_text(text, font_size, font_name):
+    """Width of a text run in points using the font's exact glyph metrics."""
+    text = str(text or '')
+    if font_name == 'F3':  # Courier is monospaced (600/1000 per glyph)
+        return len(text) * 0.600 * font_size
+    widths = _HELVETICA_BOLD_WIDTHS if font_name == 'F2' else _HELVETICA_WIDTHS
+    total = sum(widths.get(ch, 556) for ch in text)
+    return total / 1000.0 * font_size
 
 
 def _pdf_centered_text_line(font_name, font_size, page_width, y, text, bold=False):
-    text_width = _measure_pdf_text(text, font_size, bold=bold)
+    text_width = _measure_pdf_text(text, font_size, font_name)
     x = max(36.0, (page_width - text_width) / 2)
     return _pdf_text_line(font_name, font_size, x, y, text)
 
@@ -2305,7 +2328,7 @@ def _assemble_qr_pdf(title, subtitle_lines, qr_rgb, *, below_lines=None):
     """
     page_width = 595.0
     page_height = 842.0
-    top_y = 790.0
+    top_y = 730.0
     border_margin = 24.0
     content_parts = [
         (
@@ -2317,14 +2340,14 @@ def _assemble_qr_pdf(title, subtitle_lines, qr_rgb, *, below_lines=None):
         )
     ]
 
-    content_parts.append(_pdf_centered_text_line('F2', 24, page_width, top_y, title or 'Freigabelink', bold=True))
-    current_y = top_y - 42
+    content_parts.append(_pdf_centered_text_line('F2', 40, page_width, top_y, title or 'Freigabelink', bold=True))
+    current_y = top_y - 64
 
     if subtitle_lines:
         for line in subtitle_lines:
-            content_parts.append(_pdf_centered_text_line('F2', 17, page_width, current_y, line, bold=True))
-            current_y -= 24
-        current_y -= 10
+            content_parts.append(_pdf_centered_text_line('F2', 28, page_width, current_y, line, bold=True))
+            current_y -= 36
+        current_y -= 14
 
     qr_size = 340.0
     qr_x = (page_width - qr_size) / 2
@@ -2344,9 +2367,9 @@ def _assemble_qr_pdf(title, subtitle_lines, qr_rgb, *, below_lines=None):
         content_parts.append(_pdf_centered_text_line(font_name, font_size, page_width, below_y, text, bold=(font_name == 'F2')))
         below_y -= font_size + 14
 
-    jpeg_buffer = io.BytesIO()
-    qr_rgb.save(jpeg_buffer, format='JPEG', quality=92)
-    jpeg_bytes = jpeg_buffer.getvalue()
+    # Embed the QR image losslessly (Flate-compressed raw RGB) so the logo edges
+    # stay crisp — JPEG would add visible ringing around the sharp logo/QR edges.
+    image_bytes = zlib.compress(qr_rgb.convert('RGB').tobytes(), 6)
 
     content_stream = b'\n'.join(content_parts)
     objects = [
@@ -2364,8 +2387,8 @@ def _assemble_qr_pdf(title, subtitle_lines, qr_rgb, *, below_lines=None):
         (
             b'<< /Type /XObject /Subtype /Image /Width ' + str(qr_rgb.width).encode('ascii') +
             b' /Height ' + str(qr_rgb.height).encode('ascii') +
-            b' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' +
-            str(len(jpeg_bytes)).encode('ascii') + b' >>\nstream\n' + jpeg_bytes + b'\nendstream'
+            b' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ' +
+            str(len(image_bytes)).encode('ascii') + b' >>\nstream\n' + image_bytes + b'\nendstream'
         ),
     ]
 
@@ -2433,8 +2456,8 @@ def _qr_generator_options_from_request():
     }
 
 
-def _render_qr_from_options(opts):
-    qr_img = generate_qr_image(opts['url'], fill=opts['fill'], back=opts['back'], error=opts['error'])
+def _render_qr_from_options(opts, *, box_size=10):
+    qr_img = generate_qr_image(opts['url'], fill=opts['fill'], back=opts['back'], error=opts['error'], box_size=box_size)
     return compose_qr_with_logo(
         qr_img,
         logo=opts['logo'],
@@ -2491,7 +2514,8 @@ def qr_generator_pdf():
     if not opts['url']:
         return jsonify({'error': 'Bitte eine URL angeben.'}), 400
     try:
-        qr_rgb = _render_qr_from_options(opts)
+        # Render at high resolution so the embedded logo stays crisp in print.
+        qr_rgb = _render_qr_from_options(opts, box_size=34)
     except Exception:
         app.logger.exception('QR PDF rendering failed')
         return jsonify({'error': 'PDF konnte nicht erzeugt werden.'}), 500
