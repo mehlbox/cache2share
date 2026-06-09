@@ -5,17 +5,12 @@
   <h3 class="token-folder-title">{{ folder_names | join(', ') }}</h3>
   {% endif %}
 
-  <div class="token-qr-wrap mt-3">
-    <img src="{{ brand_logo_url }}" class="token-pdf-logo{% if local_brand_logo_available %} token-pdf-logo--local{% endif %}" alt="Logo">
-    <img src="data:image/png;base64,{{ token_qr_code }}" class="card-img-top qr-code p-3" alt="QR Code for token">
-  </div>
-
   <div class="card-body">
     <div class="card-text mt-2">
       <div class="token-action-buttons d-flex flex-wrap gap-2 justify-content-center text-center">
         <a href="{{ token_url }}" class="copy-btn" id="tokenLink">Link öffnen</a>
         <button class="copy-btn" id="copyTokenButton" type="button" data-token-url="{{ token_url | e }}">Link kopieren</button>
-        <a href="{{ token_pdf_url }}" class="copy-btn" id="tokenPdfButton">PDF herunterladen</a>
+        <a href="/admin/qr_generator?url={{ token_url | urlencode }}&subtitle={{ folder_names | join(', ') | urlencode }}&valid_to={{ token_valid_to | urlencode }}" class="copy-btn" id="tokenGeneratorButton" data-ajax-nav>QR-Code Generator</a>
       </div>
     </div>
 

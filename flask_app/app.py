@@ -630,22 +630,6 @@ app.add_url_rule('/admin/folder_secret_config_editor', view_func=auth.require_ad
 app.add_url_rule('/admin/folder_secret_config_editor/data', view_func=auth.require_admin(auth.load_folder_config))
 app.add_url_rule('/admin/folder_secret_config_editor/action', view_func=auth.require_admin(fsce.folder_secret_config_action), methods=['POST'])
 
-@app.route('/admin/generate_qr/<secret>')
-@auth.require_admin
-def generate_qr_code(secret):
-    scheme = request.scheme
-    host = request.host
-    url = f"{scheme}://{host}?secret={secret}"
-    qr = qrcode.QRCode(version=1, box_size=10, border=4)
-    qr.add_data(url)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
-    buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
-    buffer.seek(0)
-    img_base64 = base64.b64encode(buffer.getvalue()).decode('ascii')
-    return jsonify({'qr_code': img_base64})
-
 app.add_url_rule('/admin/fileindex_analyzer', view_func=auth.require_admin(fia.fileindex_analyzer))
 app.add_url_rule('/admin/fileindex_analyzer/query', view_func=auth.require_admin(fia.fileindex_analyzer_query), methods=['POST'])
 app.add_url_rule('/admin/fileindex_analyzer/folders', view_func=auth.require_admin(fia.fileindex_analyzer_folders))
@@ -2080,10 +2064,8 @@ def create_token(subpath):
     token_context = build_folder_token_context(subpath)
 
     return render_template('view_token.html',
-                            token_qr_code=token_context['img_base64'],
                             token_folder=token_context['token_item'].get('folders'),
                             token_url=token_context['url'],
-                            token_pdf_url=url_for('create_token_pdf', subpath=subpath),
                             token_valid_to=token_context['token_item'].get('validity', 'Unbekannt'),
                             title_short=auth.return_app_config().get('TITLE_SHORT', ''),
                             title_long=auth.return_app_config().get('TITLE_LONG', '')
@@ -2121,21 +2103,11 @@ def build_folder_token_context(subpath):
     token = auth.generate_token(data)
 
     url = f"{scheme}://{host}?token={token}"
-    qr = qrcode.QRCode(version=1, box_size=10, border=4)
-    qr.add_data(url)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
-    buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
-    buffer.seek(0)
-    img_base64 = base64.b64encode(buffer.getvalue()).decode('ascii')
     token_item = auth.decode_token(token)
 
     return {
         'foldername': foldername,
         'url': url,
-        'qr_image': img.convert('RGB'),
-        'img_base64': img_base64,
         'token_item': token_item
     }
 
@@ -2200,27 +2172,101 @@ def _pdf_centered_text_line(font_name, font_size, page_width, y, text, bold=Fals
     return _pdf_text_line(font_name, font_size, x, y, text)
 
 
-def _build_qr_pdf_image(qr_image):
-    qr_rgba = qr_image.convert('RGBA')
-    logo_path = CUSTOM_LOGO_DIR / 'logoW.png'
-    if not logo_path.is_file():
-        return qr_rgba.convert('RGB')
+_QR_ERROR_LEVELS = {
+    'L': qrcode.constants.ERROR_CORRECT_L,
+    'M': qrcode.constants.ERROR_CORRECT_M,
+    'Q': qrcode.constants.ERROR_CORRECT_Q,
+    'H': qrcode.constants.ERROR_CORRECT_H,
+}
 
+
+def _clamp(value, lo, hi):
+    return max(lo, min(hi, value))
+
+
+def _parse_hex_color(value, fallback):
+    """Parse a #rgb / #rrggbb string into an (r, g, b) tuple, else fallback."""
+    raw = str(value or '').strip().lstrip('#')
+    if len(raw) == 3:
+        raw = ''.join(ch * 2 for ch in raw)
+    if len(raw) != 6:
+        return fallback
     try:
-        logo = Image.open(logo_path).convert('RGBA')
+        return tuple(int(raw[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return fallback
+
+
+def _load_logo_image(path):
+    """Open a logo file as RGBA, or return None when it is missing/unreadable."""
+    try:
+        if Path(path).is_file():
+            return Image.open(path).convert('RGBA')
     except OSError:
+        pass
+    return None
+
+
+def generate_qr_image(url, *, fill=(0, 0, 0), back=(255, 255, 255), error='M', box_size=10, border=4):
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=_QR_ERROR_LEVELS.get(error, qrcode.constants.ERROR_CORRECT_M),
+        box_size=box_size,
+        border=border,
+    )
+    qr.add_data(url)
+    qr.make(fit=True)
+    return qr.make_image(fill_color=fill, back_color=back).convert('RGB')
+
+
+def compose_qr_with_logo(qr_image, *, logo=None, logo_scale=0.28, shadow_enabled=True,
+                         shadow_color=(0, 0, 0), shadow_opacity=1.0, shadow_blur_scale=0.14,
+                         shadow_scale=1.12):
+    """Center a logo over a QR code, optionally with a soft coloured shadow halo
+    behind it to lift the logo off the QR pattern. ``shadow_scale`` is a multiplier
+    (>= 1.0): 1.0 keeps the shadow at the logo size, higher values enlarge it."""
+    qr_rgba = qr_image.convert('RGBA')
+    if logo is None:
         return qr_rgba.convert('RGB')
 
-    logo_size = max(80, int(qr_rgba.width * 0.28))
+    logo = logo.convert('RGBA').copy()
+    logo_size = max(40, int(qr_rgba.width * logo_scale))
     logo.thumbnail((logo_size, logo_size), Image.LANCZOS)
-    pos_x = (qr_rgba.width - logo.width) // 2
-    pos_y = (qr_rgba.height - logo.height) // 2
-    shadow = Image.new('RGBA', qr_rgba.size, (0, 0, 0, 0))
-    shadow_mask = logo.getchannel('A')
-    shadow_layer = Image.new('RGBA', logo.size, (0, 0, 0, 255))
-    shadow.paste(shadow_layer, (pos_x, pos_y), shadow_mask)
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=max(10, int(logo_size * 0.14))))
-    qr_rgba.alpha_composite(shadow)
+    lw, lh = logo.size
+    pos_x = (qr_rgba.width - lw) // 2
+    pos_y = (qr_rgba.height - lh) // 2
+
+    if shadow_enabled and shadow_opacity > 0:
+        # Build the backing from the logo silhouette, scaled (centered) by the
+        # requested factor so the halo can extend past the logo and lift it off the QR.
+        factor = max(1.0, shadow_scale)
+        alpha = logo.getchannel('A')
+        sw, sh = max(1, int(lw * factor)), max(1, int(lh * factor))
+        if (sw, sh) != (lw, lh):
+            alpha = alpha.resize((sw, sh), Image.LANCZOS)
+        base = max(sw, sh)
+        blur = max(1, int(base * shadow_blur_scale))
+        # Close the gaps within the logo silhouette into one solid, opaque backing
+        # so the chosen colour (e.g. white behind a dark logo) fully covers the QR
+        # pattern and is clearly visible — not just the thin logo outline.
+        close = max(2, int(base * 0.16))
+        pad = close + blur * 2 + 4
+        canvas = Image.new('L', (sw + pad * 2, sh + pad * 2), 0)
+        canvas.paste(alpha, (pad, pad))
+        canvas = canvas.filter(ImageFilter.GaussianBlur(close))
+        canvas = canvas.point(lambda v: 255 if v > 16 else 0)
+        canvas = canvas.filter(ImageFilter.GaussianBlur(blur))
+        opacity = _clamp(shadow_opacity, 0.0, 1.0)
+        if opacity < 1.0:
+            canvas = canvas.point(lambda v: int(v * opacity))
+        shadow = Image.new('RGBA', qr_rgba.size, (0, 0, 0, 0))
+        color_block = Image.new('RGBA', canvas.size, tuple(shadow_color) + (255,))
+        # Center the scaled backing over the logo center.
+        ox = pos_x + lw // 2 - canvas.width // 2
+        oy = pos_y + lh // 2 - canvas.height // 2
+        shadow.paste(color_block, (ox, oy), canvas)
+        qr_rgba.alpha_composite(shadow)
+
     qr_rgba.alpha_composite(logo, (pos_x, pos_y))
     return qr_rgba.convert('RGB')
 
@@ -2251,10 +2297,14 @@ def _build_pdf_document(objects):
     return header + body + xref + trailer
 
 
-def build_token_pdf_bytes(title_long, folder_names, valid_to, token_url, qr_image):
+def _assemble_qr_pdf(title, subtitle_lines, qr_rgb, *, below_lines=None):
+    """Lay out an A4 portrait PDF: bordered page, centered title, optional bold
+    subtitle lines, a centered QR image, and optional lines below the QR.
+
+    below_lines is a list of (text, font_name, font_size) tuples.
+    """
     page_width = 595.0
     page_height = 842.0
-    margin_x = 54.0
     top_y = 790.0
     border_margin = 24.0
     content_parts = [
@@ -2267,22 +2317,19 @@ def build_token_pdf_bytes(title_long, folder_names, valid_to, token_url, qr_imag
         )
     ]
 
-    folder_text = ', '.join(folder_names or [])
-    content_parts.append(_pdf_centered_text_line('F2', 24, page_width, top_y, title_long or 'Freigabelink', bold=True))
+    content_parts.append(_pdf_centered_text_line('F2', 24, page_width, top_y, title or 'Freigabelink', bold=True))
     current_y = top_y - 42
 
-    if folder_text:
-        for line in _wrap_pdf_text(folder_text, 34):
+    if subtitle_lines:
+        for line in subtitle_lines:
             content_parts.append(_pdf_centered_text_line('F2', 17, page_width, current_y, line, bold=True))
             current_y -= 24
         current_y -= 10
 
-    content_parts.append(_pdf_centered_text_line('F1', 15, page_width, current_y, f'Gueltig bis: {valid_to}'))
-    current_y -= 32
-
     qr_size = 340.0
     qr_x = (page_width - qr_size) / 2
-    qr_y = current_y - qr_size
+    # Center the QR vertically on the page, but never let it overlap the header text.
+    qr_y = min((page_height - qr_size) / 2.0, current_y - qr_size - 8)
 
     content_parts.append(
         (
@@ -2292,7 +2339,11 @@ def build_token_pdf_bytes(title_long, folder_names, valid_to, token_url, qr_imag
         )
     )
 
-    qr_rgb = _build_qr_pdf_image(qr_image)
+    below_y = qr_y - 32
+    for text, font_name, font_size in (below_lines or []):
+        content_parts.append(_pdf_centered_text_line(font_name, font_size, page_width, below_y, text, bold=(font_name == 'F2')))
+        below_y -= font_size + 14
+
     jpeg_buffer = io.BytesIO()
     qr_rgb.save(jpeg_buffer, format='JPEG', quality=92)
     jpeg_bytes = jpeg_buffer.getvalue()
@@ -2323,26 +2374,144 @@ def build_token_pdf_bytes(title_long, folder_names, valid_to, token_url, qr_imag
     return pdf_buffer
 
 
-@app.route("/create_token_pdf/<path:subpath>")
-@auth.require_secret
-def create_token_pdf(subpath):
-    token_context = build_folder_token_context(subpath)
-    folder_names = [folder.get('foldername', '') for folder in token_context['token_item'].get('folders', []) if folder.get('foldername')]
-    pdf_buffer = build_token_pdf_bytes(
-        auth.return_app_config().get('TITLE_LONG', ''),
-        folder_names,
-        token_context['token_item'].get('validity', 'Unbekannt'),
-        token_context['url'],
-        token_context['qr_image']
+def build_qr_pdf_bytes(*, title, subtitle, valid_to, url, show_url, qr_rgb):
+    """Assemble the QR generator PDF from already-composed QR image and texts."""
+    subtitle_lines = _wrap_pdf_text(subtitle, 34) if (subtitle or '').strip() else []
+    below_lines = []
+    if (valid_to or '').strip():
+        below_lines.append((f'Gueltig bis: {valid_to}', 'F1', 15))
+    if show_url and url:
+        for line in _wrap_pdf_text(url, 52):
+            below_lines.append((line, 'F3', 10))
+    return _assemble_qr_pdf(title or 'Freigabelink', subtitle_lines, qr_rgb, below_lines=below_lines)
+
+
+def _qr_generator_options_from_request():
+    """Resolve all QR generator settings from the posted multipart form."""
+    f = request.form
+
+    def num(name, default, lo, hi):
+        try:
+            return _clamp(float(f.get(name, default)), lo, hi)
+        except (TypeError, ValueError):
+            return default
+
+    logo_choice = (f.get('logo_choice') or 'black').lower()
+    logo = None
+    if logo_choice == 'white':
+        logo = _load_logo_image(CUSTOM_LOGO_DIR / 'logoW.png')
+    elif logo_choice == 'black':
+        logo = _load_logo_image(CUSTOM_LOGO_DIR / 'logoB.png')
+    elif logo_choice == 'custom':
+        upload = request.files.get('logo_file')
+        if upload and upload.filename:
+            try:
+                logo = Image.open(upload.stream).convert('RGBA')
+            except OSError:
+                logo = None
+
+    error = (f.get('qr_error') or 'H').upper()
+    if error not in _QR_ERROR_LEVELS:
+        error = 'H'
+
+    return {
+        'url': (f.get('url') or '').strip(),
+        'fill': _parse_hex_color(f.get('qr_fill'), (0, 0, 0)),
+        'back': _parse_hex_color(f.get('qr_back'), (255, 255, 255)),
+        'error': error,
+        'logo': logo,
+        'logo_scale': num('logo_scale', 28, 5, 45) / 100.0,
+        'shadow_enabled': f.get('shadow_enabled', 'true') not in ('false', '0', 'off', ''),
+        'shadow_color': (0, 0, 0) if (f.get('shadow_color') or 'white').lower() == 'black' else (255, 255, 255),
+        'shadow_opacity': num('shadow_opacity', 100, 0, 100) / 100.0,
+        'shadow_blur_scale': num('shadow_blur', 10, 0, 60) / 100.0,
+        'shadow_scale': num('shadow_grow', 1.3, 1.0, 3.0),
+        'title': f.get('title') or '',
+        'subtitle': f.get('subtitle') or '',
+        'valid_to': f.get('valid_to') or '',
+        'show_url': f.get('show_url', 'false') not in ('false', '0', 'off', ''),
+    }
+
+
+def _render_qr_from_options(opts):
+    qr_img = generate_qr_image(opts['url'], fill=opts['fill'], back=opts['back'], error=opts['error'])
+    return compose_qr_with_logo(
+        qr_img,
+        logo=opts['logo'],
+        logo_scale=opts['logo_scale'],
+        shadow_enabled=opts['shadow_enabled'],
+        shadow_color=opts['shadow_color'],
+        shadow_opacity=opts['shadow_opacity'],
+        shadow_blur_scale=opts['shadow_blur_scale'],
+        shadow_scale=opts['shadow_scale'],
     )
 
-    filename_root = token_context['foldername'] or 'freigabelink'
-    safe_filename_root = re.sub(r'[^A-Za-z0-9._-]+', '_', filename_root).strip('._') or 'freigabelink'
+
+@app.route('/admin/qr_generator')
+@auth.require_admin
+def qr_generator():
+    app_cfg = auth.return_app_config()
+    return render_template(
+        'qr_generator.html',
+        admin_enabled=auth.is_admin(),
+        title_short=app_cfg.get('TITLE_SHORT', ''),
+        title_long=app_cfg.get('TITLE_LONG', ''),
+        default_title=app_cfg.get('TITLE_LONG', ''),
+        prefill_url=request.args.get('url', ''),
+        prefill_subtitle=request.args.get('subtitle', ''),
+        prefill_valid_to=request.args.get('valid_to', ''),
+        logo_white_available=(CUSTOM_LOGO_DIR / 'logoW.png').is_file(),
+        logo_black_available=(CUSTOM_LOGO_DIR / 'logoB.png').is_file(),
+    )
+
+
+@app.route('/admin/qr_generator/preview', methods=['POST'])
+@auth.require_admin
+def qr_generator_preview():
+    opts = _qr_generator_options_from_request()
+    if not opts['url']:
+        return jsonify({'error': 'Bitte eine URL angeben.'}), 400
+    try:
+        qr_rgb = _render_qr_from_options(opts)
+    except Exception:
+        app.logger.exception('QR preview rendering failed')
+        return jsonify({'error': 'QR-Code konnte nicht erzeugt werden.'}), 500
+    buffer = io.BytesIO()
+    qr_rgb.save(buffer, format='PNG')
+    buffer.seek(0)
+    response = send_file(buffer, mimetype='image/png')
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.route('/admin/qr_generator/pdf', methods=['POST'])
+@auth.require_admin
+def qr_generator_pdf():
+    opts = _qr_generator_options_from_request()
+    if not opts['url']:
+        return jsonify({'error': 'Bitte eine URL angeben.'}), 400
+    try:
+        qr_rgb = _render_qr_from_options(opts)
+    except Exception:
+        app.logger.exception('QR PDF rendering failed')
+        return jsonify({'error': 'PDF konnte nicht erzeugt werden.'}), 500
+
+    pdf_buffer = build_qr_pdf_bytes(
+        title=opts['title'],
+        subtitle=opts['subtitle'],
+        valid_to=opts['valid_to'],
+        url=opts['url'],
+        show_url=opts['show_url'],
+        qr_rgb=qr_rgb,
+    )
+
+    filename_root = (opts['subtitle'] or opts['title'] or 'qr-code').strip()
+    safe_filename_root = re.sub(r'[^A-Za-z0-9._-]+', '_', filename_root).strip('._') or 'qr-code'
     return send_file(
         pdf_buffer,
         mimetype='application/pdf',
         as_attachment=True,
-        download_name=f'{safe_filename_root}.pdf'
+        download_name=f'{safe_filename_root}.pdf',
     )
 
 

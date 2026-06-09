@@ -50,6 +50,8 @@
             <span> | </span>
             <a href="{{ url_for('folder_secret_config_editor') }}" id="edit-folder-config" data-ajax-nav>Ordnerkonfiguration</a>
             <span> | </span>
+            <a href="{{ url_for('qr_generator') }}" data-ajax-nav>QR-Code Generator</a>
+            <span> | </span>
           <div class="dropdown d-inline-block">
             <a class="dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
               Auswertungen
@@ -167,6 +169,7 @@
     <script src="{{ url_for('static', filename='fileindex_browser.js') }}"></script>
     <script src="{{ url_for('static', filename='fileaccesslog_browser.js') }}"></script>
     <script src="{{ url_for('static', filename='searchlog_browser.js') }}"></script>
+    <script src="{{ url_for('static', filename='qr_generator.js') }}"></script>
     {% endif %}
     <script src="{{ url_for('static', filename='page_router.js') }}"></script>
   </body>

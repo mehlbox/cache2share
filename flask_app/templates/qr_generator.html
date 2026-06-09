@@ -1,0 +1,169 @@
+{% extends 'base.html' %}
+
+{% block title %}QR-Code Generator{% endblock %}
+{% block page_id %}qr_generator{% endblock %}
+
+{% block head_extra %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='qr_generator.css') }}" data-page-head>
+{% endblock %}
+
+{% block content %}
+<div class="qrg-page" id="qrGenerator"
+     data-default-title="{{ default_title | e }}"
+     data-logo-white="{{ 'true' if logo_white_available else 'false' }}"
+     data-logo-black="{{ 'true' if logo_black_available else 'false' }}">
+
+  <div class="qrg-header">
+    <h2><i class="bi bi-qr-code me-2"></i>QR-Code Generator</h2>
+    <p class="qrg-subtitle">Gestalte einen QR-Code mit Logo und lade ihn als PDF herunter.</p>
+  </div>
+
+  <div class="qrg-layout">
+    <!-- Einstellungen -->
+    <form class="qrg-controls" id="qrgForm" autocomplete="off">
+
+      <div class="qrg-card">
+        <h3>Link</h3>
+        <label class="qrg-field">
+          <span>URL</span>
+          <textarea name="url" id="qrgUrl" rows="2" class="form-control" placeholder="https://…">{{ prefill_url | e }}</textarea>
+        </label>
+      </div>
+
+      <div class="qrg-card">
+        <h3>Logo</h3>
+        <div class="qrg-chip-group" role="radiogroup" aria-label="Logo-Auswahl">
+          {% if logo_white_available %}
+          <label class="qrg-chip"><input type="radio" name="logo_choice" value="white"{% if logo_white_available and not logo_black_available %} checked{% endif %}><span>Logo weiß</span></label>
+          {% endif %}
+          {% if logo_black_available %}
+          <label class="qrg-chip"><input type="radio" name="logo_choice" value="black" checked><span>Logo schwarz</span></label>
+          {% endif %}
+          <label class="qrg-chip"><input type="radio" name="logo_choice" value="custom"><span>Eigenes Logo</span></label>
+          <label class="qrg-chip"><input type="radio" name="logo_choice" value="none"{% if not logo_white_available and not logo_black_available %} checked{% endif %}><span>Kein Logo</span></label>
+        </div>
+
+        <label class="qrg-field qrg-custom-logo" id="qrgCustomLogoField" hidden>
+          <span>Eigenes Logo (PNG mit Transparenz empfohlen)</span>
+          <input type="file" name="logo_file" id="qrgLogoFile" accept="image/png,image/jpeg,image/webp" class="form-control">
+        </label>
+
+        <label class="qrg-field qrg-range" data-disable-when-no-logo>
+          <span>Logo-Größe <output id="qrgLogoScaleOut">28 %</output></span>
+          <input type="range" name="logo_scale" id="qrgLogoScale" min="5" max="45" step="1" value="28">
+        </label>
+      </div>
+
+      <div class="qrg-card" data-disable-when-no-logo>
+        <h3>Schatten hinter Logo</h3>
+        <label class="qrg-switch">
+          <input type="checkbox" name="shadow_enabled" id="qrgShadowEnabled" value="true" checked>
+          <span>Schatten anzeigen</span>
+        </label>
+
+        <div class="qrg-chip-group" role="radiogroup" aria-label="Schattenfarbe">
+          <label class="qrg-chip"><input type="radio" name="shadow_color" value="black"><span>Schwarz</span></label>
+          <label class="qrg-chip"><input type="radio" name="shadow_color" value="white" checked><span>Weiß</span></label>
+        </div>
+
+        <label class="qrg-field qrg-range">
+          <span>Intensität (Deckkraft) <output id="qrgShadowOpacityOut">100 %</output></span>
+          <input type="range" name="shadow_opacity" id="qrgShadowOpacity" min="0" max="100" step="5" value="100">
+        </label>
+
+        <label class="qrg-field qrg-range">
+          <span>Größe <output id="qrgShadowGrowOut">1,3×</output></span>
+          <input type="range" name="shadow_grow" id="qrgShadowGrow" min="1" max="3" step="0.1" value="1.3">
+        </label>
+
+        <label class="qrg-field qrg-range">
+          <span>Weichzeichnung <output id="qrgShadowBlurOut">10 %</output></span>
+          <input type="range" name="shadow_blur" id="qrgShadowBlur" min="0" max="60" step="1" value="10">
+        </label>
+      </div>
+
+      <div class="qrg-card">
+        <h3>QR-Code</h3>
+        <div class="qrg-color-row">
+          <div class="qrg-color-field">
+            <span class="qrg-color-label">Vordergrund</span>
+            <div class="qrg-color-inputs">
+              <input type="color" name="qr_fill" id="qrgFill" value="#000000" aria-label="Vordergrundfarbe wählen">
+              <input type="text" id="qrgFillHex" class="form-control qrg-hex" value="#000000" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Vordergrundfarbe als Hex-Wert">
+            </div>
+            <div class="qrg-quick">
+              <button type="button" class="qrg-quick-btn" data-target="fill" data-color="#000000">Schwarz</button>
+              <button type="button" class="qrg-quick-btn" data-target="fill" data-source="header" title="Dunkle Markenfarbe aus dem Seitenkopf übernehmen">Headerfarbe</button>
+            </div>
+          </div>
+          <div class="qrg-color-field">
+            <span class="qrg-color-label">Hintergrund</span>
+            <div class="qrg-color-inputs">
+              <input type="color" name="qr_back" id="qrgBack" value="#ffffff" aria-label="Hintergrundfarbe wählen">
+              <input type="text" id="qrgBackHex" class="form-control qrg-hex" value="#ffffff" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hintergrundfarbe als Hex-Wert">
+            </div>
+            <div class="qrg-quick">
+              <button type="button" class="qrg-quick-btn" data-target="back" data-color="#ffffff">Weiß</button>
+              <button type="button" class="qrg-quick-btn" data-target="back" data-source="content" title="Heller Seitenhintergrund übernehmen">Seitenfarbe</button>
+            </div>
+          </div>
+        </div>
+        <label class="qrg-field">
+          <span>Fehlerkorrektur</span>
+          <select name="qr_error" id="qrgErrorLevel" class="form-select">
+            <option value="L">Niedrig (L)</option>
+            <option value="M">Mittel (M)</option>
+            <option value="Q">Hoch (Q)</option>
+            <option value="H" selected>Maximal (H) – empfohlen mit Logo</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="qrg-card">
+        <h3>PDF-Texte</h3>
+        <label class="qrg-field">
+          <span>Titel</span>
+          <input type="text" name="title" id="qrgTitle" class="form-control" value="{{ default_title | e }}">
+        </label>
+        <label class="qrg-field">
+          <span>Untertitel (optional)</span>
+          <input type="text" name="subtitle" id="qrgSubtitle" class="form-control" placeholder="z. B. Ordnername" value="{{ prefill_subtitle | e }}">
+        </label>
+        <label class="qrg-field">
+          <span>Gültig bis (optional)</span>
+          <input type="text" name="valid_to" id="qrgValidTo" class="form-control" placeholder="z. B. 31.12.2026" value="{{ prefill_valid_to | e }}">
+        </label>
+        <label class="qrg-switch">
+          <input type="checkbox" name="show_url" id="qrgShowUrl" value="true">
+          <span>URL im PDF anzeigen</span>
+        </label>
+      </div>
+    </form>
+
+    <!-- Vorschau -->
+    <div class="qrg-preview-col">
+      <div class="qrg-preview-card">
+        <div class="qrg-preview-stage">
+          <img id="qrgPreview" alt="QR-Code Vorschau" />
+          <div class="qrg-preview-spinner" id="qrgSpinner" hidden>
+            <div class="spinner-border" role="status" aria-hidden="true"></div>
+          </div>
+          <div class="qrg-preview-empty" id="qrgEmpty">
+            <i class="bi bi-qr-code"></i>
+            <p>Gib eine URL ein, um eine Vorschau zu sehen.</p>
+          </div>
+        </div>
+        <div class="qrg-error" id="qrgErrorMsg" role="alert" hidden></div>
+        <div class="qrg-preview-actions">
+          <button type="button" class="qrg-btn qrg-btn--primary" id="qrgDownloadPdf">
+            <i class="bi bi-file-earmark-pdf me-1"></i>PDF herunterladen
+          </button>
+          <button type="button" class="qrg-btn" id="qrgDownloadPng">
+            <i class="bi bi-image me-1"></i>PNG speichern
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

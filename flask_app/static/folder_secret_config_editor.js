@@ -5,17 +5,6 @@
     let editing = new Set();
     let pendingDelete = null;
 
-    // QR Code generation function using backend
-    async function generateQRCode(secret, imgElement) {
-      try {
-        const response = await fetch(`/admin/generate_qr/${encodeURIComponent(secret)}`);
-        const data = await response.json();
-        imgElement.src = `data:image/png;base64,${data.qr_code}`;
-      } catch (error) {
-        console.error('Error generating QR code:', error);
-      }
-    }
-
     // helper to format DD.MM.YYYY → YYYY-MM-DD
     function formatISO(d) {
       const [dd, mm, yyyy] = d.split('.');
@@ -134,14 +123,19 @@
 
           grid.appendChild(left);
 
-          // right: QR code
-          const qrWrap = document.createElement('div');
-          qrWrap.className = 'qr-wrap';
-          const qrImg = document.createElement('img');
-          qrImg.alt = 'QR Code';
-          generateQRCode(key, qrImg);
-          qrWrap.appendChild(qrImg);
-          grid.appendChild(qrWrap);
+          // right: link to the QR code generator, carrying as much context as possible
+          const genWrap = document.createElement('div');
+          genWrap.className = 'qr-generator-wrap';
+          const genLink = document.createElement('a');
+          genLink.className = 'btn btn-sm btn-outline-primary qr-generator-btn';
+          genLink.innerHTML = '<i class="bi bi-qr-code me-1"></i>QR-Code Generator';
+          genLink.setAttribute('data-ajax-nav', '');
+          const secretUrl = `${window.location.origin}?secret=${encodeURIComponent(key)}`;
+          const subtitle = (rec.folders || []).map(f => f.foldername).filter(Boolean).join(', ');
+          const params = new URLSearchParams({ url: secretUrl, subtitle, valid_to: rec.validity || '' });
+          genLink.href = `/admin/qr_generator?${params.toString()}`;
+          genWrap.appendChild(genLink);
+          grid.appendChild(genWrap);
 
           body.appendChild(grid);
 

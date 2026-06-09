@@ -539,6 +539,25 @@ function bindTokenModalActions(root) {
     });
     copyButton.dataset.bound = '1';
   }
+
+  // Jump to the QR generator: close the modal first, then navigate via the router.
+  const generatorButton = scope.querySelector('#tokenGeneratorButton');
+  if (generatorButton && !generatorButton.dataset.bound) {
+    generatorButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const href = generatorButton.getAttribute('href');
+      if (tokenModal && typeof tokenModal.hide === 'function') {
+        tokenModal.hide();
+      }
+      if (window.PageRouter && typeof window.PageRouter.loadPage === 'function') {
+        window.PageRouter.loadPage(href, { push: true, scroll: true });
+      } else {
+        window.location.href = href;
+      }
+    });
+    generatorButton.dataset.bound = '1';
+  }
 }
 
 function initTokenModal() {

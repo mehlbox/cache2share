@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gottesdienste-app-v1.5';
+const CACHE_NAME = 'gottesdienste-app-v1.9';
 const ASSETS = [
   '/',
   '/static/theme.css',
@@ -22,6 +22,8 @@ const ASSETS = [
   '/static/fileaccesslog_browser.js',
   '/static/searchlog_browser.js',
   '/static/folder_secret_config_editor.js',
+  '/static/qr_generator.css',
+  '/static/qr_generator.js',
   '/icon/logo-192x192.png',
   '/icon/logo-300x300.png',
   '/icon/logo-512x512.png',
