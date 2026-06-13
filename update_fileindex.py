@@ -154,7 +154,7 @@ def log_structure(root_path, max_depth=None, show_files=False):
     _walk(root_path, depth=1)
 
 
-def updatefileindex():
+def updatefileindex(only_folders: Optional[set] = None):
     total_start = monotonic()
     db_session = db.SessionFactory()
     totals = {"folders": 0, "scanned": 0, "deleted": 0}
@@ -164,8 +164,10 @@ def updatefileindex():
 
     for config in config_data:
         for folder in config.get("folders", []):
-            totals["folders"] += 1
             foldername = folder.get("foldername")
+            if only_folders is not None and foldername not in only_folders:
+                continue
+            totals["folders"] += 1
             log(f"Processing folder: {foldername}")
             raw_folderpath = folder.get("folderpath")
             norm_folderpath = os.path.normpath(raw_folderpath)
@@ -390,6 +392,11 @@ def updatefileindex():
 
 
 if __name__ == "__main__":
+    import sys
+
+    only_folders = set(sys.argv[1:]) or None
     init_db()
-    updatefileindex()
+    if only_folders:
+        log(f"Restricting update to folders: {', '.join(sorted(only_folders))}")
+    updatefileindex(only_folders)
     print("Done.")
