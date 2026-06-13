@@ -262,6 +262,14 @@ _FS_TIMEOUT = 8  # seconds
 _FS_CACHE_FILL_TIMEOUT = 30  # seconds
 
 
+class NfsTimeoutError(OSError):
+    """Raised by _nfs_call when an operation times out or the executor is
+    saturated. Subclasses OSError so existing `except OSError` fallbacks still
+    fire, but lets callers tell a *slow/busy* link apart from a genuinely broken
+    mount and skip marking it offline (which would block the very cache-fills
+    that make slow files fast)."""
+
+
 def _run_nfs_task(fn, args):
     """Run one executor task and release its bounded-capacity slot."""
     try:
@@ -279,12 +287,13 @@ def _nfs_call(fn, *args, timeout=_FS_TIMEOUT):
     thread returns promptly, keeping the server responsive.
     """
     if not _FS_EXECUTOR_SLOTS.acquire(blocking=False):
-        raise OSError("NFS executor is saturated")
+        # Busy, not broken — slow/overloaded link.
+        raise NfsTimeoutError("NFS executor is saturated")
     try:
         future = _FS_EXECUTOR.submit(_run_nfs_task, fn, args)
     except RuntimeError as exc:
         _FS_EXECUTOR_SLOTS.release()
-        raise OSError("NFS executor is shutting down") from exc
+        raise NfsTimeoutError("NFS executor is shutting down") from exc
     try:
         return future.result(timeout=timeout)
     except concurrent.futures.TimeoutError:
@@ -292,7 +301,8 @@ def _nfs_call(fn, *args, timeout=_FS_TIMEOUT):
         # execution starts. Running tasks release their own slot in finally.
         if future.cancel():
             _FS_EXECUTOR_SLOTS.release()
-        raise OSError(f"NFS operation timed out after {timeout}s: {fn.__name__}({args[0] if args else ''})")
+        # Slow link, NOT a broken mount — callers must not trip offline on this.
+        raise NfsTimeoutError(f"NFS operation timed out after {timeout}s: {fn.__name__}({args[0] if args else ''})")
 
 
 def _has_any_entries(path):
@@ -427,6 +437,48 @@ def _mark_mount_offline(path: str) -> None:
         _mount_health[mount] = False
     if was_online is not False:
         app.logger.warning("Mount %s marked OFFLINE after filesystem error", mount)
+
+
+def _mark_offline_if_broken(path: str, exc: BaseException) -> None:
+    """Open the offline circuit only for a *confirmed* broken mount.
+
+    Two layers of conservatism, so a healthy-but-slow mount is never flipped:
+
+    1. A NfsTimeoutError means the link is slow or busy, not broken — never trip
+       (doing so would block the cache-fills that make slow files fast).
+    2. Any other OSError might be a genuine fault OR a transient EIO the `soft`
+       NFS mount throws under congestion and recovers from instantly. Before
+       tripping, confirm with one fast probe of the mount root; only open the
+       circuit if that probe ALSO fails with a real error. A reachable root means
+       the original error was transient → stay online.
+
+    Non-OSError exceptions never affect mount health.
+    """
+    if isinstance(exc, NfsTimeoutError):
+        return
+    if not isinstance(exc, OSError) or not path:
+        return
+
+    # Confirm before tripping: a transient per-file EIO leaves the mount root
+    # itself readable, so a quick scandir there still succeeds.
+    try:
+        _nfs_call(_has_any_entries, path)
+    except NfsTimeoutError:
+        # Probe was slow/busy, not a confirmed outage → stay online (conservative).
+        return
+    except OSError as probe_exc:
+        app.logger.warning(
+            "Mount %s confirmed unreachable (errno=%s): %s",
+            path, getattr(probe_exc, 'errno', None), probe_exc,
+        )
+        _mark_mount_offline(path)
+        return
+
+    # Mount root still reachable → original error was transient; do not trip.
+    app.logger.info(
+        "Transient FS error on %s (errno=%s); mount still reachable, staying online: %s",
+        path, getattr(exc, 'errno', None), exc,
+    )
 
 
 _csrf_exempt_paths = (
@@ -1266,9 +1318,10 @@ def _api_browse_inner(subpath):
         directory = _nfs_call(check_path, directory)
     except (ValueError, PermissionError) as e:
         return jsonify({'error': str(e)}), 403
-    except OSError:
-        # Source filesystem unreachable — serve from cache.
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        # Genuine error → mark offline; timeout (slow link) → stay online and
+        # just serve this one listing from cache.
+        _mark_offline_if_broken(base_path, e)
         directory_norm = os.path.normpath(os.path.join(base_path, *relative_parts))
         fb = _cached_dir_fallback(base_path, subpath, None, directory=directory_norm)
         if fb:
@@ -1295,8 +1348,8 @@ def _api_browse_inner(subpath):
                 if fb:
                     return fb
                 return jsonify({'error': 'Directory not found'}), 404
-    except OSError:
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        _mark_offline_if_broken(base_path, e)
         directory_norm = os.path.normpath(os.path.join(base_path, *relative_parts))
         fb = _cached_dir_fallback(base_path, subpath, playfile, directory=directory_norm)
         if fb:
@@ -1305,9 +1358,9 @@ def _api_browse_inner(subpath):
 
     try:
         directories, files = _nfs_call(list_directory_contents, directory, subpath)
-    except OSError:
-        # Source went offline between the isdir check and the scandir call.
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        # Genuine error → offline; timeout (slow scandir) → stay online, cache-serve.
+        _mark_offline_if_broken(base_path, e)
         fb = _cached_dir_fallback(base_path, subpath, playfile, directory=str(directory))
         if fb:
             return fb
@@ -1612,8 +1665,11 @@ def serve_file(subpath):
         full_path = _nfs_call(check_path, full_path)
     except (ValueError, PermissionError) as e:
         return jsonify({'Unauthorized': str(e)}), 403
-    except OSError:
-        _mark_mount_offline(_serve_base)
+    except OSError as e:
+        # A *timeout* (slow link) must NOT disable the mount — that would block
+        # the cache-fills that are the only way slow files get faster. A genuine
+        # OSError (ESTALE/EIO/connection refused) does mean the mount is broken.
+        _mark_offline_if_broken(_serve_base, e)
         fp_str = os.path.normpath(full_path)
         return _serve_from_media_cache(
             fp_str, subpath, as_attachment, thumbnail=thumbnail, full_image=full_image
@@ -1624,8 +1680,8 @@ def serve_file(subpath):
 
     try:
         file_stat = _nfs_call(os.stat, full_path)
-    except OSError:
-        _mark_mount_offline(_serve_base)
+    except OSError as e:
+        _mark_offline_if_broken(_serve_base, e)
         return _serve_from_media_cache(
             fp_str, subpath, as_attachment, thumbnail=thumbnail, full_image=full_image
         ) or ("Service temporarily unavailable", 503)
@@ -1718,13 +1774,12 @@ def serve_file(subpath):
     if not fingerprint:
         try:
             fingerprint = _nfs_call(_build_file_fingerprint, full_path, file_stat)
-        except OSError:
-            _mark_mount_offline(_serve_base)
+        except OSError as e:
+            _mark_offline_if_broken(_serve_base, e)
             return _serve_from_media_cache(
                 fp_str, subpath, as_attachment, thumbnail=thumbnail, full_image=full_image
             ) or ("Service temporarily unavailable", 503)
         if not fingerprint:
-            _mark_mount_offline(_serve_base)
             return _serve_from_media_cache(
                 fp_str, subpath, as_attachment, thumbnail=thumbnail, full_image=full_image
             ) or ("Service temporarily unavailable", 503)
@@ -1759,8 +1814,9 @@ def serve_file(subpath):
                     with cache_image_full.read(full_key) as reader:
                         full_file_path = reader.name
                 except Exception as e:
-                    if isinstance(e, OSError):
-                        _mark_mount_offline(_serve_base)
+                    # Slow-link timeout → leave mount online (a slow download is
+                    # not a broken mount); genuine OSError → mark offline.
+                    _mark_offline_if_broken(_serve_base, e)
                     app.logger.error(f"Full-size image cache fill failed for {subpath}: {e}")
                     abort(503, description="Service temporarily unavailable - cache population failed")
 
@@ -1815,8 +1871,8 @@ def serve_file(subpath):
                     timeout=_FS_CACHE_FILL_TIMEOUT,
                 )
             except Exception as e:
-                if isinstance(e, OSError):
-                    _mark_mount_offline(_serve_base)
+                # Slow-link timeout → leave mount online; genuine OSError → offline.
+                _mark_offline_if_broken(_serve_base, e)
                 app.logger.error(f"Image cache fill failed for {subpath}: {e}")
                 abort(503, description="Service temporarily unavailable - cache population failed")
 
@@ -1876,8 +1932,8 @@ def serve_file(subpath):
                 file_path = reader.name
             app.logger.info(f"Cached {subpath}")
         except Exception as e:
-            if isinstance(e, OSError):
-                _mark_mount_offline(_serve_base)
+            # Slow-link timeout → leave mount online; genuine OSError → offline.
+            _mark_offline_if_broken(_serve_base, e)
             app.logger.error(f"Cache fill failed for {subpath}: {e}")
             abort(503, description="Service temporarily unavailable - cache population failed")
 
@@ -1989,14 +2045,15 @@ def media_exif(subpath):
         full_path = _nfs_call(check_path, full_path)
     except (ValueError, PermissionError) as e:
         return jsonify({'error': str(e)}), 403
-    except OSError:
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        # Timeout → slow, not broken; genuine OSError → broken mount.
+        _mark_offline_if_broken(base_path, e)
         return jsonify({'error': 'Source filesystem unavailable'}), 503
 
     try:
         source_is_file = _nfs_call(os.path.isfile, full_path)
-    except OSError:
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        _mark_offline_if_broken(base_path, e)
         return jsonify({'error': 'Source filesystem unavailable'}), 503
 
     if not source_is_file:
@@ -2008,8 +2065,8 @@ def media_exif(subpath):
 
     try:
         readable = _nfs_call(_read_image_exif, full_path)
-    except OSError:
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        _mark_offline_if_broken(base_path, e)
         return jsonify({'error': 'Source filesystem unavailable'}), 503
     except Exception as e:
         app.logger.warning(f"EXIF read failed for {subpath}: {e}")
@@ -2035,8 +2092,9 @@ def get_transcript(subpath):
         full_path = _nfs_call(check_path, full_path)
     except (ValueError, PermissionError):
         return "Transcription not found", 404
-    except OSError:
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        # Timeout → slow, not broken; genuine OSError → broken mount.
+        _mark_offline_if_broken(base_path, e)
         return "Source filesystem unavailable", 503
 
     if not str(full_path).lower().endswith('.md'):
@@ -2044,8 +2102,8 @@ def get_transcript(subpath):
 
     try:
         source_is_file = _nfs_call(os.path.isfile, full_path)
-    except OSError:
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        _mark_offline_if_broken(base_path, e)
         return "Source filesystem unavailable", 503
 
     if not source_is_file:
@@ -2053,8 +2111,8 @@ def get_transcript(subpath):
 
     try:
         content = _nfs_call(_read_utf8_file, full_path)
-    except OSError:
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        _mark_offline_if_broken(base_path, e)
         return "Source filesystem unavailable", 503
     return content, 200, {'Content-Type': 'text/markdown; charset=utf-8'}
 
@@ -2602,14 +2660,15 @@ def create_dltoken(subpath):
         full_path = _nfs_call(check_path, full_path)
     except (ValueError, PermissionError) as e:
         return jsonify({'Unauthorized': str(e)}), 403
-    except OSError:
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        # Timeout → slow, not broken; genuine OSError → broken mount.
+        _mark_offline_if_broken(base_path, e)
         return "Source filesystem unavailable", 503
 
     try:
         source_is_file = _nfs_call(os.path.isfile, full_path)
-    except OSError:
-        _mark_mount_offline(base_path)
+    except OSError as e:
+        _mark_offline_if_broken(base_path, e)
         return "Source filesystem unavailable", 503
 
     if not source_is_file:
