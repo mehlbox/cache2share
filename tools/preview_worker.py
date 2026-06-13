@@ -13,8 +13,13 @@ next to this script) so the variants are byte-identical to what the app would
 produce on-demand — provided the same Pillow version is installed.
 
 Usage:
-    python preview_worker.py --config preview_worker.config.json [--dry-run] [-v]
+    python preview_worker.py --config preview_worker_config.json [--dry-run] [-v]
+    python preview_worker.py --config preview_worker_config.json --concurrency 4 -v
     python preview_worker.py --server https://share.example.com --basefolder "Fotografen"
+
+Set --concurrency N (or "concurrency" in the config) to process N images in
+parallel — image-resizing on one overlaps with uploads on another, which is what
+saturates the uplink. One cursor is kept, so workers never duplicate each other.
 
 The API key is read from $PREVIEW_API_KEY (preferred) or the config file.
 """
@@ -23,6 +28,7 @@ import json
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Ensure the bundled config.py / imageproc.py (same dir, or repo root) are importable.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -56,6 +62,25 @@ def load_config(path):
     if not isinstance(data, dict):
         raise SystemExit(f"Config {path} must be a JSON object")
     return data
+
+
+def build_basefolder_map(config):
+    """Derive {basefolder -> local mount point} from the config.
+
+    The ``shares`` list is the single source of truth shared with the mount
+    script: each share that carries a ``basefolder`` is an indexed image source,
+    mapped to its ``local`` path. An explicit ``basefolder_map`` still wins if
+    present (legacy configs), and entries merge so either form works.
+    """
+    mapping = {}
+    for share in config.get("shares") or []:
+        basefolder = share.get("basefolder")
+        local = share.get("local")
+        if basefolder and local:
+            mapping[basefolder] = local
+    # Explicit map takes precedence / supplements the derived one.
+    mapping.update(config.get("basefolder_map") or {})
+    return mapping
 
 
 def resolve_local_path(basefolder_map, basefolder, rel_path):
@@ -122,6 +147,54 @@ def upload_preview(session, server, *, rel_path, fingerprint, variants, timeout,
         return resp
 
 
+def process_item(session, server, item, *, basefolder_map, dry_run, timeout, retries, verbose):
+    """Resolve, fingerprint, generate and (unless dry-run) upload one image.
+
+    Returns a stats key: 'uploaded', 'skipped', 'errors', or 'dry'. Safe to call
+    from a worker thread — it shares the session but keeps no other shared state.
+    """
+    rel_path = item["rel_path"]
+    local = resolve_local_path(basefolder_map, item.get("basefolder"), rel_path)
+
+    if not local or not os.path.isfile(local):
+        log(f"  skip (not found locally): {rel_path}", verbose_only=True, verbose=verbose)
+        return "skipped"
+
+    try:
+        fingerprint = imageproc.build_file_fingerprint(local)
+        if fingerprint is None:
+            log(f"  skip (no fingerprint): {rel_path}", verbose_only=True, verbose=verbose)
+            return "skipped"
+        indexed_fp = item.get("fingerprint")
+        if indexed_fp and indexed_fp != fingerprint:
+            log(f"  note: {rel_path} changed since index (fingerprint differs)",
+                verbose_only=True, verbose=verbose)
+        variants = imageproc.generate_image_variants(local)
+    except Exception as exc:
+        log(f"  error generating preview for {rel_path}: {exc}")
+        return "errors"
+
+    if dry_run:
+        log(f"  would upload: {rel_path} ({fingerprint})")
+        return "dry"
+
+    try:
+        resp = upload_preview(
+            session, server,
+            rel_path=rel_path, fingerprint=fingerprint, variants=variants,
+            timeout=timeout, retries=retries,
+        )
+    except requests.RequestException as exc:
+        log(f"  upload failed for {rel_path}: {exc}")
+        return "errors"
+
+    if resp.status_code == 200:
+        log(f"  uploaded: {rel_path}", verbose_only=True, verbose=verbose)
+        return "uploaded"
+    log(f"  upload rejected ({resp.status_code}) for {rel_path}: {resp.text[:200]}")
+    return "errors"
+
+
 def run(args):
     config = load_config(args.config)
 
@@ -133,9 +206,12 @@ def run(args):
     if not api_key:
         raise SystemExit("API key required: set $PREVIEW_API_KEY or 'api_key' in config")
 
-    basefolder_map = config.get("basefolder_map") or {}
+    basefolder_map = build_basefolder_map(config)
     if not basefolder_map:
-        raise SystemExit("basefolder_map is required in config")
+        raise SystemExit(
+            "No basefolders configured: add 'shares' (each with a 'basefolder' + "
+            "'local') or a 'basefolder_map' to the config"
+        )
 
     batch_size = int(config.get("batch_size", 200))
     max_files = args.limit if args.limit is not None else config.get("max_files")
@@ -144,9 +220,20 @@ def run(args):
     include = "unmapped" if args.unmapped_only else config.get("include")
     since = config.get("since")
     verbose = args.verbose
+    concurrency = max(1, args.concurrency if args.concurrency is not None
+                      else int(config.get("concurrency", 1)))
 
     session = requests.Session()
     session.headers["X-Preview-Api-Key"] = api_key
+    # Size the connection pool to the worker count so concurrent uploads reuse
+    # keep-alive sockets instead of warning / blocking on a full pool.
+    adapter = requests.adapters.HTTPAdapter(
+        pool_connections=concurrency, pool_maxsize=concurrency
+    )
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+
+    log(f"Concurrency: {concurrency}", verbose_only=True, verbose=verbose)
 
     stats = {"processed": 0, "uploaded": 0, "skipped": 0, "errors": 0}
     cursor = 0
@@ -164,55 +251,28 @@ def run(args):
         items = page.get("items", [])
         log(f"Fetched {len(items)} item(s) (cursor={cursor})", verbose_only=True, verbose=verbose)
 
+        # Take only as many items as the max_files budget allows, then process
+        # the page concurrently: one cursor/fetch loop, N images in flight.
+        page_items = []
         for item in items:
             if max_files is not None and stats["processed"] >= max_files:
                 break
             stats["processed"] += 1
-            rel_path = item["rel_path"]
-            local = resolve_local_path(basefolder_map, item.get("basefolder"), rel_path)
+            page_items.append(item)
 
-            if not local or not os.path.isfile(local):
-                stats["skipped"] += 1
-                log(f"  skip (not found locally): {rel_path}", verbose_only=True, verbose=verbose)
-                continue
-
-            try:
-                fingerprint = imageproc.build_file_fingerprint(local)
-                if fingerprint is None:
-                    stats["skipped"] += 1
-                    log(f"  skip (no fingerprint): {rel_path}", verbose_only=True, verbose=verbose)
-                    continue
-                indexed_fp = item.get("fingerprint")
-                if indexed_fp and indexed_fp != fingerprint:
-                    log(f"  note: {rel_path} changed since index (fingerprint differs)",
-                        verbose_only=True, verbose=verbose)
-                variants = imageproc.generate_image_variants(local)
-            except Exception as exc:
-                stats["errors"] += 1
-                log(f"  error generating preview for {rel_path}: {exc}")
-                continue
-
-            if args.dry_run:
-                log(f"  would upload: {rel_path} ({fingerprint})")
-                continue
-
-            try:
-                resp = upload_preview(
-                    session, server,
-                    rel_path=rel_path, fingerprint=fingerprint, variants=variants,
-                    timeout=timeout, retries=retries,
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            futures = [
+                pool.submit(
+                    process_item, session, server, item,
+                    basefolder_map=basefolder_map, dry_run=args.dry_run,
+                    timeout=timeout, retries=retries, verbose=verbose,
                 )
-            except requests.RequestException as exc:
-                stats["errors"] += 1
-                log(f"  upload failed for {rel_path}: {exc}")
-                continue
-
-            if resp.status_code == 200:
-                stats["uploaded"] += 1
-                log(f"  uploaded: {rel_path}", verbose_only=True, verbose=verbose)
-            else:
-                stats["errors"] += 1
-                log(f"  upload rejected ({resp.status_code}) for {rel_path}: {resp.text[:200]}")
+                for item in page_items
+            ]
+            for fut in as_completed(futures):
+                status = fut.result()
+                if status in stats:
+                    stats[status] += 1
 
         next_cursor = page.get("next_cursor")
         if next_cursor is None:
@@ -235,6 +295,8 @@ def main():
     parser.add_argument("--server", help="Override server_base_url")
     parser.add_argument("--basefolder", help="Only process this basefolder")
     parser.add_argument("--limit", type=int, help="Max files to process this run")
+    parser.add_argument("--concurrency", type=int,
+                        help="Images to process in parallel (default 1, or 'concurrency' in config)")
     parser.add_argument("--unmapped-only", action="store_true",
                         help="Only fetch files with no fingerprint mapping yet (bulk first pass)")
     parser.add_argument("--dry-run", action="store_true", help="Resolve + generate but do not upload")
