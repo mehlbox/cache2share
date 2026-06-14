@@ -4,6 +4,7 @@ import os
 import queue
 import shutil
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from collections import OrderedDict
 from pathlib import Path
@@ -515,56 +516,119 @@ log_file_access = enqueue_file_access
 # DB accessors (replace former in-memory accessors)
 # ---------------------------------------------------------------------------
 
-def return_folder_today():
-    """Folders whose path contains today's date, accessed since midnight."""
-    valid_keys = set(session.get("folders", {}).keys())
-    now = datetime.now(timezone.utc).astimezone()
-    today_str = now.strftime("%Y-%m-%d")
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+# Short-lived memo for the deleted-folder existence check below. The generated
+# today/yesterday lists are rebuilt on every browse, so without this each request
+# would re-stat the same folders over NFS. Folder deletions are rare, so a few
+# seconds of staleness is fine; this caps the stat to ~once per TTL per folder
+# regardless of traffic. Aligned with the mount health-check cadence.
+_FOLDER_EXISTS_TTL = 60
+_folder_exists_cache = {}        # physical_path -> (exists: bool, monotonic_ts)
+_folder_exists_lock = threading.Lock()
+
+
+def _folder_exists_cached(physical):
+    """NFS-existence check for a folder, memoized for _FOLDER_EXISTS_TTL seconds.
+
+    Returns True when the folder is present (or when we cannot tell — a slow or
+    broken link fails open so offline cached-browsing still works).
+    """
+    from flask_app.app import _is_mount_online, _nfs_call  # lazy: avoid import cycle
+
+    if not physical or not _is_mount_online(physical):
+        return True  # offline/unknown mount → keep it (legitimate cached browse)
+
+    now = time.monotonic()
+    with _folder_exists_lock:
+        cached = _folder_exists_cache.get(physical)
+        if cached is not None and now - cached[1] < _FOLDER_EXISTS_TTL:
+            return cached[0]
+
+    try:
+        exists = bool(_nfs_call(os.path.exists, physical))
+    except OSError:
+        return True  # slow/broken link — can't tell, don't prune
+
+    with _folder_exists_lock:
+        _folder_exists_cache[physical] = (exists, now)
+        # Bound the cache; entries are tiny and churn slowly.
+        if len(_folder_exists_cache) > 4096:
+            _folder_exists_cache.clear()
+    return exists
+
+
+def _resolve_physical_folder(folder_path, folders):
+    """Resolve a logged folder rel_path to its real on-disk path.
+
+    Mirrors the resolution used everywhere else (see helperfunctions): the first
+    segment is the folder key, the rest is joined onto that key's folderpath.
+    Returns None when the key is unknown.
+    """
+    root, *relative_parts = folder_path.split("/")
+    base = folders.get(root)
+    if base is None:
+        return None
+    return os.path.normpath(os.path.join(base, *relative_parts))
+
+
+def _folders_accessed_on(date_str, start, end):
+    """Folders whose path contains date_str, accessed in [start, end).
+
+    Configured folder roots can overlap (e.g. one root mounts a parent of
+    another), so the same physical event folder is reachable — and access-logged
+    — under several different keys. Dedup by the resolved on-disk path so each
+    event appears once; keep the shortest rel_path as the most direct route.
+    """
+    folders = session.get("folders", {})
+    valid_keys = set(folders.keys())
     db_session = db.SessionFactory()
-    rows = db_session.execute(
-        select(FileAccessLog.rel_path)
-        .where(
-            FileAccessLog.timestamp >= midnight,
-        )
-        .distinct()
-    ).scalars().all()
-    folders = set()
+    query = select(FileAccessLog.rel_path).where(FileAccessLog.timestamp >= start)
+    if end is not None:
+        query = query.where(FileAccessLog.timestamp < end)
+    rows = db_session.execute(query.distinct()).scalars().all()
+
+    by_physical = {}
     for rel_path in rows:
         if not rel_path:
             continue
-        if hf.extract_date_from_string(rel_path) == today_str:
-            folder_path = rel_path.rsplit("/", 1)[0] if "/" in rel_path else rel_path
-            if folder_path.split("/", 1)[0] in valid_keys:
-                folders.add(folder_path)
-    return [{"rel_path": fp} for fp in sorted(folders)]
+        if hf.extract_date_from_string(rel_path) != date_str:
+            continue
+        folder_path = rel_path.rsplit("/", 1)[0] if "/" in rel_path else rel_path
+        if folder_path.split("/", 1)[0] not in valid_keys:
+            continue
+        physical = _resolve_physical_folder(folder_path, folders)
+        key = physical or folder_path
+        existing = by_physical.get(key)
+        if existing is None or (len(folder_path), folder_path) < (len(existing), existing):
+            by_physical[key] = folder_path
+
+    # A folder accessed earlier may since have been deleted on the source. It
+    # still lingers in the access log, so without this it would show in the
+    # generated list and — because the live dir is gone — browsing it would fall
+    # back to the offline cache and serve the deleted entries. Drop folders that
+    # are confirmed missing on an online mount (memoized; see helper). Folders on
+    # offline/unreachable mounts are kept: that's the legitimate cached browse.
+    result = [
+        folder_path
+        for physical, folder_path in by_physical.items()
+        if _folder_exists_cached(physical)
+    ]
+    return [{"rel_path": fp} for fp in sorted(result)]
+
+
+def return_folder_today():
+    """Folders whose path contains today's date, accessed since midnight."""
+    now = datetime.now(timezone.utc).astimezone()
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return _folders_accessed_on(now.strftime("%Y-%m-%d"), midnight, None)
 
 
 def return_folder_yesterday():
     """Folders whose path contains yesterday's date, accessed since yesterday midnight."""
-    valid_keys = set(session.get("folders", {}).keys())
     now = datetime.now(timezone.utc).astimezone()
-    yesterday_str = (now - timedelta(days=1)).strftime("%Y-%m-%d")
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     yesterday_midnight = midnight - timedelta(days=1)
-    db_session = db.SessionFactory()
-    rows = db_session.execute(
-        select(FileAccessLog.rel_path)
-        .where(
-            FileAccessLog.timestamp >= yesterday_midnight,
-            FileAccessLog.timestamp < midnight,
-        )
-        .distinct()
-    ).scalars().all()
-    folders = set()
-    for rel_path in rows:
-        if not rel_path:
-            continue
-        if hf.extract_date_from_string(rel_path) == yesterday_str:
-            folder_path = rel_path.rsplit("/", 1)[0] if "/" in rel_path else rel_path
-            if folder_path.split("/", 1)[0] in valid_keys:
-                folders.add(folder_path)
-    return [{"rel_path": fp} for fp in sorted(folders)]
+    yesterday_str = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+    return _folders_accessed_on(yesterday_str, yesterday_midnight, midnight)
 
 
 def return_file_access():
