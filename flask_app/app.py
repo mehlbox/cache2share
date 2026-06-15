@@ -711,13 +711,11 @@ def cache_stats():
     stats = ca.collect_all_cache_stats(cache_configs)
     total_disk = sum(s['disk_usage_bytes'] or 0 for s in stats)
     total_limit = sum(s['size_limit_bytes'] for s in stats)
-    total_entries = sum(s['entry_count'] or 0 for s in stats)
     return render_template(
         'cache_stats.html',
         stats=stats,
         total_disk_human=ca.human_bytes(total_disk),
         total_limit_human=ca.human_bytes(total_limit),
-        total_entries=total_entries,
         total_pct=round(min(total_disk / total_limit * 100, 100), 1) if total_limit else 0,
         title_short=cfg.get('TITLE_SHORT', ''),
         title_long=cfg.get('TITLE_LONG', ''),

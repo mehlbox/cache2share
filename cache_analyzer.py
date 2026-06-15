@@ -75,6 +75,21 @@ def dir_usage_bytes(path: str) -> int:
     return total
 
 
+def dir_usage_and_files(path: str) -> tuple:
+    """Return (total_bytes, file_count) for a directory tree in a single walk."""
+    total = 0
+    count = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            fp = os.path.join(root, f)
+            try:
+                total += os.path.getsize(fp)
+                count += 1
+            except OSError:
+                pass
+    return total, count
+
+
 def open_ro(db_path: str) -> Optional[sqlite3.Connection]:
     try:
         return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
@@ -480,6 +495,7 @@ def collect_cache_stats(label: str, directory: str, size_limit_bytes: int) -> Di
         "disk_usage_bytes": None,
         "disk_usage_human": "N/A",
         "usage_pct": 0.0,
+        "file_count": None,
         "entry_count": None,
         "payload_bytes": None,
         "payload_human": "N/A",
@@ -506,9 +522,10 @@ def collect_cache_stats(label: str, directory: str, size_limit_bytes: int) -> Di
 
     # Disk usage (filesystem walk)
     try:
-        usage = dir_usage_bytes(directory)
+        usage, file_count = dir_usage_and_files(directory)
         result["disk_usage_bytes"] = usage
         result["disk_usage_human"] = human_bytes(usage)
+        result["file_count"] = file_count
         if size_limit_bytes > 0:
             result["usage_pct"] = round(min(usage / size_limit_bytes * 100, 100), 1)
     except Exception as exc:
