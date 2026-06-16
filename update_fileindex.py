@@ -202,12 +202,6 @@ def updatefileindex(only_folders: Optional[set] = None):
             transcripts_read = 0
             transcript_errors = 0
 
-            site = None
-            if foldername == "Gottesdienste Speyer":
-                site = "Speyer"
-            elif foldername == "Gottesdienste Schwegenheim":
-                site = "Schwegenheim"
-
             start_time = monotonic()
             last_log_time = start_time
             next_log_count = PROGRESS_EVERY_FILES
@@ -271,7 +265,6 @@ def updatefileindex(only_folders: Optional[set] = None):
                         "titel":            titel,
                         "name":             name,
                         "performance_date": performance_date,
-                        "site":             site,
                         "transcript":       transcript,
                         "hitcount":         hit_count,
                     }
@@ -369,7 +362,6 @@ def updatefileindex(only_folders: Optional[set] = None):
                             "titel":            stmt.excluded.titel,
                             "name":             stmt.excluded.name,
                             "performance_date": stmt.excluded.performance_date,
-                            "site":             stmt.excluded.site,
                             "transcript":       stmt.excluded.transcript,
                             "hitcount":         stmt.excluded.hitcount,
                         },

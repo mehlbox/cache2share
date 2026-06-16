@@ -158,7 +158,6 @@ def migrate_fileindex(engine):
                     "titel":            r["titel"],
                     "name":             r["name"],
                     "performance_date": perf_date,
-                    "site":             r["site"],
                     "transcript":       r["transcript"],
                     "hitcount":         r["hitcount"] or 0,
                 }
@@ -182,7 +181,6 @@ def migrate_fileindex(engine):
                 "titel":            stmt.excluded.titel,
                 "name":             stmt.excluded.name,
                 "performance_date": stmt.excluded.performance_date,
-                "site":             stmt.excluded.site,
                 "transcript":       stmt.excluded.transcript,
                 "hitcount":         stmt.excluded.hitcount,
             },

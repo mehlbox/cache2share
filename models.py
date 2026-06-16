@@ -21,7 +21,6 @@ class FileIndexEntry(Base):
     titel            = Column(Text, nullable=True)
     name             = Column(Text, nullable=True)
     performance_date = Column(Date, nullable=True)
-    site             = Column(Text, nullable=True)
     transcript       = Column(Text, nullable=True)
     hitcount         = Column(Integer, default=0, nullable=False)
 

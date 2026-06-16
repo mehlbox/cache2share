@@ -1081,7 +1081,6 @@ def export_to_excel():
             "titel":            r.titel,
             "name":             r.name,
             "performance_date": r.performance_date.strftime("%d.%m.%Y") if r.performance_date else None,
-            "site":             r.site,
             "hitcount":         r.hitcount,
         }
         for r in rows

@@ -3,5 +3,5 @@ gpu_only: false
 
 folder_list:
     # Windows path example
-    - "\\\\REDACTED-IP\\Aufnahme-stereo\\010 Gottesdienste ARCHIV"
-    - "\\\\REDACTED-IP\\Jugend\\Gottesdienste Archiv"
+    - "\\\\192.0.2.10\\Recordings\\Archive"
+    - "\\\\192.0.2.10\\Media\\Archive"

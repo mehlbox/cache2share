@@ -18,7 +18,6 @@ COLUMNS = [
     ("titel",            "Titel"),
     ("name",             "Name"),
     ("performance_date", "Datum"),
-    ("site",             "Ort"),
     ("hitcount",         "Aufrufe"),
 ]
 
@@ -61,7 +60,6 @@ def fileindex_browser_data():
         "titel":            FIE.titel,
         "name":             FIE.name,
         "performance_date": FIE.performance_date,
-        "site":             FIE.site,
         "hitcount":         FIE.hitcount,
     }
 
@@ -117,7 +115,6 @@ def fileindex_browser_data():
             "titel":            r.titel or "",
             "name":             r.name or "",
             "performance_date": r.performance_date.isoformat() if r.performance_date else "",
-            "site":             r.site or "",
             "hitcount":         r.hitcount or 0,
         }
         for r in rows

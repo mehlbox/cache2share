@@ -119,7 +119,6 @@ def _entry_to_dict(entry: FileIndexEntry) -> dict:
         "titel":            entry.titel,
         "name":             entry.name,
         "performance_date": entry.performance_date,
-        "site":             entry.site,
         "transcript":       entry.transcript,
         "hitcount":         entry.hitcount,
     }

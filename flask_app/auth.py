@@ -579,8 +579,8 @@ if __name__ == '__main__':
         "validity": "31.12.2025",
         "folders": [
             {
-                "foldername": "20.04.2025 Ostersonntag",
-                "folderpath": r"\\REDACTED-IP\docker2\sync-share\syncfiles\folders\Gottesdienste Speyer\2025\04. April\20.04.2025 Ostersonntag"
+                "foldername": "Example Folder",
+                "folderpath": r"\\192.0.2.10\share\media\folders\Example Folder"
             }
         ]
     }

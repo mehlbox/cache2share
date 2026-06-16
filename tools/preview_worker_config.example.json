@@ -4,7 +4,7 @@
 
   "_comment_nfs": "NFS shares to mount (temporarily) at run time. 'host'/'options' are the defaults for every share; a share may override either. 'remote' is the path exported by the NAS, 'local' is the host mount point. Add 'basefolder' only for shares that hold indexed images the worker should process — the worker maps each index share name to its 'local' path. Shares without 'basefolder' are mounted but not scanned.",
   "nfs": {
-    "host": "REDACTED-IP",
+    "host": "192.0.2.10",
     "options": "ro,nolock,soft,timeo=5,retrans=3"
   },
   "shares": [
