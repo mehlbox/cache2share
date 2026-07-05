@@ -1010,3 +1010,4 @@ function initGallery() {
 }
 
 window.initGallery = initGallery;
+window.closeGalleryModal = closeGalleryModal;

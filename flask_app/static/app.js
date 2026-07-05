@@ -802,6 +802,14 @@ document.querySelectorAll('.play-file').forEach(link => {
   // Handle back/forward navigation (bind once).
   if (!window.__appPopstateBound) {
     window.addEventListener('popstate', function (event) {
+      // The fullscreen gallery locks body scrolling but pushes no history entry,
+      // so a Back press lands here with the modal still open. Close it first to
+      // restore scrolling before re-rendering the file view.
+      const galleryModal = document.getElementById('gallery-modal');
+      if (galleryModal && galleryModal.style.display === 'flex' &&
+          typeof window.closeGalleryModal === 'function') {
+        window.closeGalleryModal();
+      }
       const subpath = event.state ? event.state.subpath : '';
       loadDirectory(subpath);
     });
@@ -1200,7 +1208,18 @@ function highlightPendingFile(filePath) {
 }
 
 if (window.PageRegistry && typeof window.PageRegistry.register === 'function') {
-  window.PageRegistry.register('app', { init: initAppPage });
+  window.PageRegistry.register('app', {
+    init: initAppPage,
+    // Ensure the gallery's body scroll-lock is released if the user navigates
+    // to another page while the fullscreen viewer is still open.
+    destroy: () => {
+      const galleryModal = document.getElementById('gallery-modal');
+      if (galleryModal && galleryModal.style.display === 'flex' &&
+          typeof window.closeGalleryModal === 'function') {
+        window.closeGalleryModal();
+      }
+    }
+  });
 } else {
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initAppPage);
