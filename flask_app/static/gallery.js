@@ -118,6 +118,91 @@ function escapeHtml(value) {
   }[char]));
 }
 
+// EXIF numbers arrive as strings, either decimal ("0.025") or rational ("1/40").
+function parseNumeric(raw) {
+  const str = String(raw).trim();
+  if (str.includes('/')) {
+    const [num, den] = str.split('/').map(Number);
+    return den ? num / den : NaN;
+  }
+  return Number(str);
+}
+
+// Round to at most `decimals` places, dropping trailing zeros ("8.0" -> "8").
+function trimNumber(value, decimals) {
+  const factor = Math.pow(10, decimals);
+  return String(Math.round(value * factor) / factor);
+}
+
+function formatExposureTime(raw) {
+  const seconds = parseNumeric(raw);
+  if (!isFinite(seconds) || seconds <= 0) {
+    return String(raw).trim();
+  }
+  if (seconds >= 1) {
+    return `${trimNumber(seconds, 1)} s`;
+  }
+  return `1/${Math.round(1 / seconds)} s`;
+}
+
+function formatFNumber(raw) {
+  const n = parseNumeric(raw);
+  if (!isFinite(n) || n <= 0) {
+    return String(raw).trim();
+  }
+  return `f/${trimNumber(n, 1)}`;
+}
+
+function formatFocalLength(raw) {
+  const n = parseNumeric(raw);
+  if (!isFinite(n) || n <= 0) {
+    return String(raw).trim();
+  }
+  return `${trimNumber(n, 1)} mm`;
+}
+
+function formatExposureBias(raw) {
+  const n = parseNumeric(raw);
+  if (!isFinite(n)) {
+    return String(raw).trim();
+  }
+  if (n === 0) {
+    return '0 EV';
+  }
+  return `${n > 0 ? '+' : ''}${trimNumber(n, 1)} EV`;
+}
+
+function formatIso(raw) {
+  const first = String(raw).split(',')[0].trim();
+  const n = parseNumeric(first);
+  if (!isFinite(n)) {
+    return String(raw).trim();
+  }
+  return `ISO ${Math.round(n)}`;
+}
+
+function formatWhiteBalance(raw) {
+  const map = { '0': 'Auto', '1': 'Manual' };
+  const str = String(raw).trim();
+  return map[str] || str;
+}
+
+const EXIF_FORMATTERS = {
+  ExposureTime: formatExposureTime,
+  FNumber: formatFNumber,
+  FocalLength: formatFocalLength,
+  FocalLengthIn35mmFilm: formatFocalLength,
+  ExposureBiasValue: formatExposureBias,
+  ISOSpeedRatings: formatIso,
+  WhiteBalance: formatWhiteBalance
+};
+
+function formatExifValue(key, value) {
+  const raw = Array.isArray(value) ? value.join(', ') : value;
+  const formatter = EXIF_FORMATTERS[key];
+  return formatter ? formatter(raw) : raw;
+}
+
 function renderExifData(exif) {
   const exifPanel = document.getElementById('gallery-exif');
   if (!exifPanel) {
@@ -160,7 +245,7 @@ function renderExifData(exif) {
 
   exifPanel.innerHTML = rows.map(([key, value]) => {
     const safeKey = escapeHtml(key);
-    const safeValue = escapeHtml(Array.isArray(value) ? value.join(', ') : value);
+    const safeValue = escapeHtml(formatExifValue(key, value));
     return `<div class="exif-row"><span class="exif-key">${safeKey}</span><span class="exif-value">${safeValue}</span></div>`;
   }).join('');
 }
