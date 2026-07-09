@@ -18,12 +18,13 @@ Usage (from the project root, working_dir /app in the container):
     docker compose exec flask-app python generate_previews.py                 # all folders
     docker compose exec flask-app python generate_previews.py "Urlaub am Bodensee"
     docker compose exec flask-app python generate_previews.py --concurrency 4 --dry-run -v
-    docker compose exec flask-app python generate_previews.py --write-mapping  # also record rel_path->fingerprint
 
-Only variants matter for fast serving; --write-mapping additionally records the
-path->fingerprint rows the app would otherwise compute on first access (the app
-trusts those rows for one hour, so their serving benefit is short-lived — the
-main, durable win is the warmed cache).
+As it warms each variant it also records the rel_path->fingerprint row. The app's
+thumbnail fast path resolves a preview via the file index or these mapping rows
+and never reads the original just to recompute a fingerprint, so a preview for a
+file not in the index yet would otherwise sit in the cache unserved. Writing the
+mapping keeps every generated preview serveable regardless of index state or the
+order these tools run in.
 """
 import argparse
 import io
@@ -97,7 +98,7 @@ def iter_images(root):
                 yield os.path.join(dirpath, name)
 
 
-def process_one(cache, path, rel_path, *, dry_run, write_mapping, pending_maps):
+def process_one(cache, path, rel_path, *, dry_run, pending_maps):
     """Generate + cache one image's variants. Returns a stats key.
 
     Thread-safe: diskcache handles concurrent writers; DB mapping rows are
@@ -111,8 +112,7 @@ def process_one(cache, path, rel_path, *, dry_run, write_mapping, pending_maps):
             for v in ("image_display", "image_small")}
 
     already = all(k in cache for k in keys.values())
-    if write_mapping:
-        pending_maps.append((rel_path, fingerprint))
+    pending_maps.append((rel_path, fingerprint))
 
     if already:
         return "already"
@@ -159,7 +159,7 @@ def flush_mappings(pending_maps):
         db.SessionFactory.remove()
 
 
-def run(folder_name, folder_path, *, cache, concurrency, dry_run, write_mapping, verbose):
+def run(folder_name, folder_path, *, cache, concurrency, dry_run, verbose):
     if not os.path.isdir(folder_path):
         log(f"WARNING: '{folder_path}' is not a directory — skipping '{folder_name}'")
         return {}
@@ -183,8 +183,7 @@ def run(folder_name, folder_path, *, cache, concurrency, dry_run, write_mapping,
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         futs = {
             pool.submit(process_one, cache, p, rel_of(p),
-                        dry_run=dry_run, write_mapping=write_mapping,
-                        pending_maps=pending_maps): p
+                        dry_run=dry_run, pending_maps=pending_maps): p
             for p in paths
         }
         for fut in as_completed(futs):
@@ -199,7 +198,7 @@ def run(folder_name, folder_path, *, cache, concurrency, dry_run, write_mapping,
                     f"warmed={stats['warmed']} already={stats['already']} "
                     f"would={stats['would']} errors={stats['errors']}")
 
-    if write_mapping and not dry_run:
+    if not dry_run:
         n = flush_mappings(pending_maps)
         log(f"  recorded {n} path->fingerprint mapping(s)")
 
@@ -214,8 +213,6 @@ def main():
     ap.add_argument("folders", nargs="*", help="Only these foldernames (default: all configured)")
     ap.add_argument("--concurrency", type=int, default=3, help="Images processed in parallel (default 3)")
     ap.add_argument("--dry-run", action="store_true", help="Report what would be warmed; write nothing")
-    ap.add_argument("--write-mapping", action="store_true",
-                    help="Also upsert rel_path->fingerprint rows (see module docstring)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
@@ -231,16 +228,14 @@ def main():
     cache, size_limit = open_image_cache()
     log(f"Cache: {IMAGE_CACHE_DIR} (size_limit={size_limit / 1024**3:.0f} GiB, {EVICTION_POLICY})")
     log(f"Concurrency: {args.concurrency}"
-        f"{'  [DRY RUN]' if args.dry_run else ''}"
-        f"{'  [+mapping]' if args.write_mapping else ''}")
+        f"{'  [DRY RUN]' if args.dry_run else ''}")
 
     totals = {"warmed": 0, "already": 0, "would": 0, "errors": 0}
     overall = time.monotonic()
     try:
         for name, path in folders:
             stats = run(name, path, cache=cache, concurrency=args.concurrency,
-                        dry_run=args.dry_run, write_mapping=args.write_mapping,
-                        verbose=args.verbose)
+                        dry_run=args.dry_run, verbose=args.verbose)
             for k, v in stats.items():
                 totals[k] = totals.get(k, 0) + v
     finally:

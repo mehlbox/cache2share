@@ -110,6 +110,27 @@ def _lookup_fingerprint_by_rel_path(rel_path: str, *, max_age: timedelta | None 
     return db_session.execute(stmt).scalar_one_or_none()
 
 
+def _lookup_fingerprint_in_index(rel_path: str) -> str | None:
+    """Return the content fingerprint recorded for rel_path by the file indexer.
+
+    Unlike the path->fingerprint cache, the index has no freshness cutoff and
+    covers every indexed file (the indexer keeps it current via mtime gating),
+    so media requests can reuse a known fingerprint instead of reading the
+    original over NFS just to build a cache key. This is what keeps thumbnail
+    cache-misses from stalling a freshly opened folder.
+    """
+    if not rel_path:
+        return None
+    db_session = db.SessionFactory()
+    stmt = (
+        select(FileIndexEntry.fingerprint)
+        .where(FileIndexEntry.relative_path == rel_path)
+        .where(FileIndexEntry.fingerprint.isnot(None))
+        .limit(1)
+    )
+    return db_session.execute(stmt).scalar_one_or_none()
+
+
 def _upsert_fingerprint_for_rel_path(rel_path: str, fingerprint: str | None) -> None:
     if not rel_path or not fingerprint:
         return
@@ -1694,6 +1715,37 @@ def serve_file(subpath):
     _serve_base = base_path if not dltoken else os.path.dirname(full_path)
     thumbnail = request.args.get('thumbnail') == 'true'
     full_image = request.args.get('download') == 'true'
+
+    # Thumbnail fast path: thumbnails are served ONLY from the content-addressed
+    # cache — a miss returns 204 and the client shows its placeholder. When the
+    # file index already knows the fingerprint, answer straight from cache with no
+    # filesystem access at all: no path check, no stat, and crucially no on-demand
+    # fingerprint read of the original. Without this, opening a folder of not-yet-
+    # cached images stalls while every request reads the original over NFS just to
+    # build a cache key it then misses on.
+    if thumbnail and not dltoken and root in session.get('folders', {}):
+        thumb_fingerprint = (
+            _lookup_fingerprint_in_index(subpath)
+            or _lookup_fingerprint_by_rel_path(subpath)
+        )
+        if thumb_fingerprint:
+            small_key = imageproc.build_media_cache_key(thumb_fingerprint, 'image_small')
+            try:
+                file_path, used_key = _read_cache_entry(cache_image, small_key)
+                if used_key:
+                    cache_image.touch(used_key)
+                response = send_file(file_path, mimetype='image/jpeg', conditional=True)
+                response.headers['Content-Disposition'] = 'inline'
+                response.headers['Cache-Control'] = 'public, max-age=86400'
+                return response
+            except KeyError:
+                pass  # not cached — fall through to the 204 below
+        # No cached thumbnail and no cheaply-known fingerprint: don't read the
+        # original over NFS just to build a cache key we'd miss anyway. Return 204
+        # so the client shows its placeholder instantly; the full image view will
+        # generate the previews on demand.
+        return make_response('', 204)
+
     if not _is_mount_online(_serve_base or ''):
         fp_str = os.path.normpath(full_path)
         return _serve_from_media_cache(
@@ -1814,6 +1866,10 @@ def serve_file(subpath):
         subpath,
         max_age=_PATH_FINGERPRINT_MAX_AGE,
     )
+    if not fingerprint:
+        # Reuse the indexer's fingerprint (no expiry, no NFS) before paying to
+        # read the original just to compute one.
+        fingerprint = _lookup_fingerprint_in_index(subpath)
     if not fingerprint:
         try:
             fingerprint = _nfs_call(_build_file_fingerprint, full_path, file_stat)
