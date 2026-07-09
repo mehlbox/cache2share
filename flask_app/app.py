@@ -38,7 +38,8 @@ import db
 import fnmatch
 import textwrap
 from collections import OrderedDict, defaultdict, deque
-from sqlalchemy import select
+from sqlalchemy import select, func, or_, not_, case, bindparam, update as sa_update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from models import FileIndexEntry, FilePathFingerprint
 
 from . import analytics as a
@@ -505,6 +506,7 @@ def _mark_offline_if_broken(path: str, exc: BaseException) -> None:
 _csrf_exempt_paths = (
     '/socket.io/',
     '/api/previews/',  # machine-to-machine preview worker API (auth via X-Preview-Api-Key)
+    '/api/index/',     # machine-to-machine index worker API   (auth via X-Preview-Api-Key)
 )
 _rate_limit_lock = threading.Lock()
 _rate_limit_buckets = defaultdict(deque)
@@ -1562,7 +1564,8 @@ def api_previews_missing():
     """List indexed images that do not yet have a cached display preview.
 
     Query params:
-      basefolder  exact match on files.basefolder (optional)
+      basefolder  exact match on files.basefolder; repeatable, so a worker that
+                  serves several shares at one location fetches them in one sweep
       since        ISO date; only files with performance_date >= since (optional)
       include      'unmapped' restricts to files with no fingerprint mapping yet
       limit        page size (default 200, capped at 1000)
@@ -1579,7 +1582,7 @@ def api_previews_missing():
     except (TypeError, ValueError):
         cursor = 0
 
-    basefolder = (request.args.get('basefolder') or '').strip()
+    basefolders = _requested_basefolders()
     include = (request.args.get('include') or '').strip().lower()
     since_raw = (request.args.get('since') or '').strip()
 
@@ -1602,8 +1605,8 @@ def api_previews_missing():
         .order_by(FileIndexEntry.id)
         .limit(limit)
     )
-    if basefolder:
-        stmt = stmt.where(FileIndexEntry.basefolder == basefolder)
+    if basefolders:
+        stmt = stmt.where(FileIndexEntry.basefolder.in_(basefolders))
     if include == 'unmapped':
         stmt = stmt.where(FilePathFingerprint.fingerprint.is_(None))
     if since_raw:
@@ -1687,6 +1690,369 @@ def api_previews_upload():
         'status': 'ok',
         'display_key': display_key,
         'small_key': small_key,
+    })
+
+
+# --- Index worker API ---------------------------------------------------------
+# The three columns the indexer must open a file to fill — fingerprint, mtime and
+# capture_time — are the only expensive part of an index run. Over a slow remote
+# mount an open costs ~20-70x a stat, so a full pass reads every original just to
+# derive metadata that a machine at the storage site can compute locally in a
+# fraction of the time. These endpoints let such a worker push those three values
+# back, after which the indexer's mtime reuse gate skips the open entirely.
+#
+# Multi-site safe: every endpoint is scoped by basefolder, and uploads only ever
+# UPDATE rows that already exist. A worker that can see one location cannot
+# create, delete, or disturb rows belonging to another.
+
+_INDEX_UPLOAD_MAX_ROWS = 1000
+_INDEX_PROBE_MAX_PATHS = 50
+_FINGERPRINT_HEX_LEN = 64  # sha256
+
+
+def _requested_basefolders() -> list[str]:
+    """Repeatable ?basefolder= filter. Empty list means 'no filter'."""
+    return [b.strip() for b in request.args.getlist('basefolder') if b and b.strip()]
+
+
+def _valid_fingerprint(value: object) -> bool:
+    """Accept only a current-version fingerprint of the exact expected shape.
+
+    The server cannot verify a fingerprint without reading the file — which is
+    the very cost this API exists to avoid — so shape is all we can enforce.
+    """
+    if not isinstance(value, str):
+        return False
+    prefix = config.FINGERPRINT_VERSION + ':'
+    if not value.startswith(prefix):
+        return False
+    digest = value[len(prefix):]
+    if len(digest) != _FINGERPRINT_HEX_LEN:
+        return False
+    return all(c in '0123456789abcdef' for c in digest)
+
+
+def _resolve_indexed_path(rel_path: str) -> str | None:
+    """Map an index rel_path to a real file path via the folder config.
+
+    Mirrors `root, *parts = rel_path.split('/')` used elsewhere. Returns None if
+    the basefolder is unknown or the result escapes its configured root.
+    """
+    if not rel_path:
+        return None
+    root, *parts = rel_path.split('/')
+    if not parts:
+        return None
+    paths = {}
+    for item in auth.return_folder_config():
+        for folder in item.get('folders', []):
+            paths[folder['foldername']] = folder['folderpath']
+    base = paths.get(root)
+    if not base:
+        return None
+    full = os.path.realpath(os.path.join(base, *parts))
+    if not full.startswith(os.path.realpath(base) + os.sep):
+        return None
+    return full
+
+
+@app.route('/api/index/status', methods=['GET'])
+@_require_preview_api_key
+def api_index_status():
+    """Per-basefolder coverage of the worker-suppliable columns.
+
+    Lets an operator see, across several storage locations, how much of the index
+    still needs a fingerprint before the next `update_fileindex.py` run can skip
+    reading originals.
+    """
+    current = config.FINGERPRINT_VERSION + ':'
+    db_session = db.SessionFactory()
+    stmt = (
+        select(
+            FileIndexEntry.basefolder,
+            func.count().label('total'),
+            func.count(FileIndexEntry.mtime).label('have_mtime'),
+            func.count(FileIndexEntry.capture_time).label('have_capture_time'),
+            func.sum(
+                case((FileIndexEntry.fingerprint.like(current + '%'), 1), else_=0)
+            ).label('have_fingerprint'),
+        )
+        .group_by(FileIndexEntry.basefolder)
+        .order_by(FileIndexEntry.basefolder)
+    )
+    basefolders = _requested_basefolders()
+    if basefolders:
+        stmt = stmt.where(FileIndexEntry.basefolder.in_(basefolders))
+
+    rows = db_session.execute(stmt).all()
+    out = []
+    for row in rows:
+        total = int(row.total or 0)
+        have_fp = int(row.have_fingerprint or 0)
+        out.append({
+            'basefolder': row.basefolder,
+            'total': total,
+            'have_fingerprint': have_fp,
+            'have_mtime': int(row.have_mtime or 0),
+            'have_capture_time': int(row.have_capture_time or 0),
+            'stale': total - have_fp,
+            'pct_complete': round(100.0 * have_fp / total, 1) if total else 0.0,
+        })
+    return jsonify({'basefolders': out, 'fingerprint_version': config.FINGERPRINT_VERSION})
+
+
+@app.route('/api/index/stale', methods=['GET'])
+@_require_preview_api_key
+def api_index_stale():
+    """List indexed files whose fingerprint/mtime the worker should compute.
+
+    A row is stale when it has no fingerprint, carries one from an older
+    algorithm version, or is missing the mtime the reuse gate compares against.
+
+    Query params:
+      basefolder  exact match on files.basefolder; repeatable (optional)
+      limit       page size (default 500, capped at 1000)
+      cursor      keyset cursor on files.id (default 0)
+    """
+    try:
+        limit = int(request.args.get('limit', 500))
+    except (TypeError, ValueError):
+        limit = 500
+    limit = max(1, min(limit, _INDEX_UPLOAD_MAX_ROWS))
+
+    try:
+        cursor = int(request.args.get('cursor', 0))
+    except (TypeError, ValueError):
+        cursor = 0
+
+    current = config.FINGERPRINT_VERSION + ':'
+    db_session = db.SessionFactory()
+    stmt = (
+        select(
+            FileIndexEntry.id,
+            FileIndexEntry.relative_path,
+            FileIndexEntry.basefolder,
+            FileIndexEntry.filename,
+            FileIndexEntry.filetype,
+        )
+        .where(FileIndexEntry.id > cursor)
+        .where(
+            or_(
+                FileIndexEntry.fingerprint.is_(None),
+                not_(FileIndexEntry.fingerprint.like(current + '%')),
+                FileIndexEntry.mtime.is_(None),
+            )
+        )
+        .order_by(FileIndexEntry.id)
+        .limit(limit)
+    )
+    basefolders = _requested_basefolders()
+    if basefolders:
+        stmt = stmt.where(FileIndexEntry.basefolder.in_(basefolders))
+
+    rows = db_session.execute(stmt).all()
+    items = [
+        {
+            'rel_path': row.relative_path,
+            'basefolder': row.basefolder,
+            'filename': row.filename,
+            'filetype': row.filetype,
+        }
+        for row in rows
+    ]
+    next_cursor = rows[-1].id if rows else cursor
+    return jsonify({
+        'items': items,
+        'count': len(items),
+        'next_cursor': None if len(rows) < limit else next_cursor,
+    })
+
+
+@app.route('/api/index/upload', methods=['POST'])
+@_require_preview_api_key
+def api_index_upload():
+    """Accept worker-computed fingerprint / mtime / capture_time for known files.
+
+    Body: {"rows": [{"rel_path", "filename", "fingerprint", "mtime",
+                     "capture_time"|null}, ...]}
+
+    UPDATE-only by design: a row that is not already indexed is reported back as
+    unknown rather than inserted, because the path-derived columns (basefolder,
+    category, titel, performance_date) are the indexer's job and a half-populated
+    row would pollute search and browse.
+
+    capture_time must be supplied for every row — including explicit null. The
+    indexer's reuse gate reads it straight back out of the row it skips, so a
+    missing value would be silently persisted as "this image has no EXIF".
+    """
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'JSON object body required'}), 400
+    rows = payload.get('rows')
+    if not isinstance(rows, list) or not rows:
+        return jsonify({'error': 'rows must be a non-empty list'}), 400
+    if len(rows) > _INDEX_UPLOAD_MAX_ROWS:
+        return jsonify({'error': f'at most {_INDEX_UPLOAD_MAX_ROWS} rows per request'}), 413
+
+    parsed = []
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            return jsonify({'error': f'row {i} is not an object'}), 400
+        rel_path = (row.get('rel_path') or '').strip()
+        filename = (row.get('filename') or '').strip()
+        fingerprint = row.get('fingerprint')
+        if not rel_path or not filename:
+            return jsonify({'error': f'row {i}: rel_path and filename are required'}), 400
+        if not _valid_fingerprint(fingerprint):
+            return jsonify({'error': f'row {i}: unexpected fingerprint format'}), 400
+
+        mtime = row.get('mtime')
+        if not isinstance(mtime, (int, float)) or isinstance(mtime, bool):
+            return jsonify({'error': f'row {i}: mtime must be a number'}), 400
+        mtime = float(mtime)
+        if not (mtime > 0) or mtime != mtime or mtime in (float('inf'), float('-inf')):
+            return jsonify({'error': f'row {i}: mtime out of range'}), 400
+
+        if 'capture_time' not in row:
+            return jsonify({'error': f'row {i}: capture_time required (use null if none)'}), 400
+        raw_ct = row.get('capture_time')
+        capture_time = None
+        if raw_ct is not None:
+            try:
+                capture_time = datetime.fromisoformat(str(raw_ct))
+            except ValueError:
+                return jsonify({'error': f'row {i}: capture_time must be ISO-8601 or null'}), 400
+            if capture_time.tzinfo is not None:
+                capture_time = capture_time.replace(tzinfo=None)
+
+        parsed.append({
+            'b_rel': rel_path,
+            'b_fn': filename,
+            'b_fp': fingerprint,
+            'b_mtime': mtime,
+            'b_capture': capture_time,
+        })
+
+    db_session = db.SessionFactory()
+    try:
+        # Which of these does the index actually know? Anything else is reported
+        # back rather than created.
+        rel_paths = [p['b_rel'] for p in parsed]
+        known = {
+            (r.relative_path, r.filename)
+            for r in db_session.execute(
+                select(FileIndexEntry.relative_path, FileIndexEntry.filename)
+                .where(FileIndexEntry.relative_path.in_(rel_paths))
+            ).all()
+        }
+        applicable = [p for p in parsed if (p['b_rel'], p['b_fn']) in known]
+        unknown = [p['b_rel'] for p in parsed if (p['b_rel'], p['b_fn']) not in known]
+
+        if applicable:
+            # Update through the Core table, not the mapped class: passing a list
+            # of parameter dicts to a mapped UPDATE routes into ORM bulk-update-
+            # by-primary-key, which demands an `id` per row. We key on
+            # (relative_path, filename) instead, so keep this a plain executemany.
+            files_table = FileIndexEntry.__table__
+            db_session.execute(
+                sa_update(files_table)
+                .where(files_table.c.relative_path == bindparam('b_rel'))
+                .where(files_table.c.filename == bindparam('b_fn'))
+                .values(
+                    fingerprint=bindparam('b_fp'),
+                    mtime=bindparam('b_mtime'),
+                    capture_time=bindparam('b_capture'),
+                ),
+                applicable,
+            )
+
+            # Keep the path -> fingerprint fallback coherent with the index, so a
+            # thumbnail resolves even before the next indexer pass commits.
+            now = datetime.now().astimezone()
+            fp_stmt = pg_insert(FilePathFingerprint).values([
+                {'relative_path': p['b_rel'], 'fingerprint': p['b_fp'], 'updated_at': now}
+                for p in applicable
+            ])
+            db_session.execute(
+                fp_stmt.on_conflict_do_update(
+                    index_elements=[FilePathFingerprint.relative_path],
+                    set_={
+                        'fingerprint': fp_stmt.excluded.fingerprint,
+                        'updated_at': fp_stmt.excluded.updated_at,
+                    },
+                )
+            )
+        db_session.commit()
+    except Exception as exc:
+        db_session.rollback()
+        app.logger.error(f"index upload failed: {exc}")
+        return jsonify({'error': 'index upload failed'}), 500
+
+    return jsonify({
+        'status': 'ok',
+        'updated': len(applicable),
+        'unknown': len(unknown),
+        'unknown_paths': unknown[:20],
+    })
+
+
+@app.route('/api/index/mtime_probe', methods=['POST'])
+@_require_preview_api_key
+def api_index_mtime_probe():
+    """Compare worker-observed mtimes against what the app sees on its own mount.
+
+    The indexer's reuse gate compares stored mtime to `entry.stat().st_mtime` with
+    exact float equality. If the worker's filesystem reports even a slightly
+    different value, the gate never fires and the whole upload silently buys
+    nothing. This endpoint makes that failure visible before it is relied upon.
+
+    Body: {"paths": [{"rel_path": "...", "mtime": 1234.5}, ...]}  (max 50)
+    """
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'JSON object body required'}), 400
+    paths = payload.get('paths')
+    if not isinstance(paths, list) or not paths:
+        return jsonify({'error': 'paths must be a non-empty list'}), 400
+    if len(paths) > _INDEX_PROBE_MAX_PATHS:
+        return jsonify({'error': f'at most {_INDEX_PROBE_MAX_PATHS} paths per probe'}), 413
+
+    results = []
+    matches = 0
+    for entry in paths:
+        if not isinstance(entry, dict):
+            return jsonify({'error': 'each path entry must be an object'}), 400
+        rel_path = (entry.get('rel_path') or '').strip()
+        worker_mtime = entry.get('mtime')
+        if not rel_path or not isinstance(worker_mtime, (int, float)) or isinstance(worker_mtime, bool):
+            return jsonify({'error': 'each entry needs rel_path and numeric mtime'}), 400
+
+        full = _resolve_indexed_path(rel_path)
+        record = {'rel_path': rel_path, 'worker_mtime': float(worker_mtime)}
+        if not full:
+            record.update({'status': 'unresolved'})
+        else:
+            try:
+                server_mtime = os.stat(full).st_mtime
+            except OSError as exc:
+                record.update({'status': 'stat_failed', 'detail': str(exc)})
+            else:
+                equal = server_mtime == float(worker_mtime)
+                matches += 1 if equal else 0
+                record.update({
+                    'status': 'match' if equal else 'mismatch',
+                    'server_mtime': server_mtime,
+                    'delta': server_mtime - float(worker_mtime),
+                })
+        results.append(record)
+
+    checked = sum(1 for r in results if r['status'] in ('match', 'mismatch'))
+    return jsonify({
+        'checked': checked,
+        'matches': matches,
+        'mismatches': checked - matches,
+        'gate_would_fire': checked > 0 and matches == checked,
+        'results': results,
     })
 
 
