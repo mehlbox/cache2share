@@ -11,6 +11,7 @@ All tunable values come from ``config`` so there is a single source of truth.
 import hashlib
 import io
 import os
+from datetime import datetime
 from typing import Optional
 
 from PIL import Image, ImageOps
@@ -46,6 +47,48 @@ def build_file_fingerprint(path, *, follow_symlinks: bool = False, stat_result=N
                 digest.update(handle.read(config.FINGERPRINT_CHUNK_SIZE))
         return f"{config.FINGERPRINT_VERSION}:{digest.hexdigest()}"
     except OSError:
+        return None
+
+
+# EXIF tag ids for capture timestamps.
+_EXIF_SUB_IFD = 0x8769           # pointer to the Exif sub-IFD
+_EXIF_DATETIME_ORIGINAL = 36867  # DateTimeOriginal — when the shutter fired
+_EXIF_DATETIME = 306             # DateTime (IFD0) — fallback, usually equal for camera originals
+# Formats that can actually carry capture EXIF; skip opening gif/bmp/etc.
+EXIF_CAPABLE_EXTS = {".jpg", ".jpeg", ".tif", ".tiff", ".heic", ".heif", ".webp", ".png"}
+
+
+def read_capture_time(path: str, filetype: str) -> Optional[datetime]:
+    """Return a photo's capture time as a naive datetime, or None.
+
+    Reads EXIF DateTimeOriginal (falling back to DateTime) for image files.
+    Opening only touches the header/EXIF block, not the pixel data. Any failure
+    — unreadable file, no EXIF, unsupported format, malformed timestamp — yields
+    None so the caller falls back to filename ordering.
+
+    Lives here rather than in the indexer so the remote index worker computes an
+    identical value: both sides must agree, or the indexer's mtime reuse gate
+    would overwrite a good capture time with None.
+    """
+    if filetype not in EXIF_CAPABLE_EXTS:
+        return None
+    try:
+        with Image.open(path) as img:
+            exif = img.getexif()
+            if not exif:
+                return None
+            raw = None
+            try:
+                raw = exif.get_ifd(_EXIF_SUB_IFD).get(_EXIF_DATETIME_ORIGINAL)
+            except Exception:
+                raw = None
+            if not raw:
+                raw = exif.get(_EXIF_DATETIME)
+            if not raw:
+                return None
+            # EXIF datetime format is "YYYY:MM:DD HH:MM:SS".
+            return datetime.strptime(str(raw).strip(), "%Y:%m:%d %H:%M:%S")
+    except Exception:
         return None
 
 

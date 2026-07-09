@@ -4,13 +4,12 @@ To manually trigger an update, run `docker compose exec flask-app python update_
 """
 import os
 import json
-from datetime import date, datetime
+from datetime import date
 from time import monotonic
 from typing import Optional
 
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from PIL import Image
 
 import config
 import db
@@ -150,44 +149,6 @@ def read_text_file(path: str) -> Optional[str]:
                 return handle.read()
         except Exception:
             return None
-    except Exception:
-        return None
-
-
-# EXIF tag ids for capture timestamps.
-_EXIF_SUB_IFD = 0x8769          # pointer to the Exif sub-IFD
-_EXIF_DATETIME_ORIGINAL = 36867  # DateTimeOriginal — when the shutter fired
-_EXIF_DATETIME = 306             # DateTime (IFD0) — fallback, usually equal for camera originals
-# Formats that can actually carry capture EXIF; skip opening gif/bmp/etc.
-_EXIF_CAPABLE_EXTS = {".jpg", ".jpeg", ".tif", ".tiff", ".heic", ".heif", ".webp", ".png"}
-
-
-def read_capture_time(path: str, filetype: str) -> Optional[datetime]:
-    """Return a photo's capture time as a naive datetime, or None.
-
-    Reads EXIF DateTimeOriginal (falling back to DateTime) for image files.
-    Opening only touches the header/EXIF block, not the pixel data. Any failure
-    — unreadable file, no EXIF, unsupported format, malformed timestamp — yields
-    None so the caller falls back to filename ordering.
-    """
-    if filetype not in _EXIF_CAPABLE_EXTS:
-        return None
-    try:
-        with Image.open(path) as img:
-            exif = img.getexif()
-            if not exif:
-                return None
-            raw = None
-            try:
-                raw = exif.get_ifd(_EXIF_SUB_IFD).get(_EXIF_DATETIME_ORIGINAL)
-            except Exception:
-                raw = None
-            if not raw:
-                raw = exif.get(_EXIF_DATETIME)
-            if not raw:
-                return None
-            # EXIF datetime format is "YYYY:MM:DD HH:MM:SS".
-            return datetime.strptime(str(raw).strip(), "%Y:%m:%d %H:%M:%S")
     except Exception:
         return None
 
@@ -345,7 +306,7 @@ def updatefileindex(only_folders: Optional[set] = None):
                     reused_count += 1
                 else:
                     fingerprint = imageproc.build_file_fingerprint(entry_path, stat_result=stat_result)
-                    capture_time = read_capture_time(entry_path, filetype)
+                    capture_time = imageproc.read_capture_time(entry_path, filetype)
 
                 scanned_files.append(
                     {
