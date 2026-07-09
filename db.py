@@ -62,7 +62,11 @@ def _setup_search_log_schema(engine) -> None:
 def _setup_file_index_schema(engine) -> None:
     """Keep file-index schema compatible when the app starts after small changes."""
     ddl = [
+        "ALTER TABLE files ADD COLUMN IF NOT EXISTS capture_time TIMESTAMP",
+        "ALTER TABLE files ADD COLUMN IF NOT EXISTS fingerprint TEXT",
+        "ALTER TABLE files ADD COLUMN IF NOT EXISTS mtime DOUBLE PRECISION",
         "CREATE INDEX IF NOT EXISTS idx_files_hitcount ON files (hitcount)",
+        "CREATE INDEX IF NOT EXISTS idx_files_fingerprint ON files (fingerprint)",
     ]
     with engine.connect() as conn:
         for stmt in ddl:

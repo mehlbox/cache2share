@@ -4,16 +4,23 @@ To manually trigger an update, run `docker compose exec flask-app python update_
 """
 import os
 import json
-from datetime import date
+from datetime import date, datetime
 from time import monotonic
 from typing import Optional
 
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from PIL import Image
 
+import config
 import db
+import imageproc
 import helperfunctions as hf
 from models import Base, FileIndexEntry, FileAccessLog
+
+# A stored fingerprint is trustworthy only if it was produced by the current
+# algorithm version; otherwise the file must be re-read.
+FP_VERSION_PREFIX = config.FINGERPRINT_VERSION + ":"
 
 FOLDER_CONFIG = 'folder_secret_config.json'
 TRANSCRIPT_DIRNAME = "Transkription"
@@ -95,6 +102,28 @@ def get_hit_counts_for_basefolder(db_session, basefolder: str) -> dict[str, int]
     }
 
 
+def get_existing_meta_for_basefolder(db_session, basefolder: str) -> dict:
+    """Return {(relative_path, filename): (fingerprint, mtime, capture_time)} for one basefolder.
+
+    Loaded once per folder so the scan can skip re-reading files whose mtime is
+    unchanged, reusing the stored fingerprint and capture time.
+    """
+    stmt = (
+        select(
+            FileIndexEntry.relative_path,
+            FileIndexEntry.filename,
+            FileIndexEntry.fingerprint,
+            FileIndexEntry.mtime,
+            FileIndexEntry.capture_time,
+        )
+        .where(FileIndexEntry.relative_path.like(f"{basefolder}/%"))
+    )
+    return {
+        (row.relative_path, row.filename): (row.fingerprint, row.mtime, row.capture_time)
+        for row in db_session.execute(stmt).all()
+    }
+
+
 def build_transcript_index(transcript_dir: str, stats: dict):
     try:
         with os.scandir(transcript_dir) as it:
@@ -121,6 +150,44 @@ def read_text_file(path: str) -> Optional[str]:
                 return handle.read()
         except Exception:
             return None
+    except Exception:
+        return None
+
+
+# EXIF tag ids for capture timestamps.
+_EXIF_SUB_IFD = 0x8769          # pointer to the Exif sub-IFD
+_EXIF_DATETIME_ORIGINAL = 36867  # DateTimeOriginal — when the shutter fired
+_EXIF_DATETIME = 306             # DateTime (IFD0) — fallback, usually equal for camera originals
+# Formats that can actually carry capture EXIF; skip opening gif/bmp/etc.
+_EXIF_CAPABLE_EXTS = {".jpg", ".jpeg", ".tif", ".tiff", ".heic", ".heif", ".webp", ".png"}
+
+
+def read_capture_time(path: str, filetype: str) -> Optional[datetime]:
+    """Return a photo's capture time as a naive datetime, or None.
+
+    Reads EXIF DateTimeOriginal (falling back to DateTime) for image files.
+    Opening only touches the header/EXIF block, not the pixel data. Any failure
+    — unreadable file, no EXIF, unsupported format, malformed timestamp — yields
+    None so the caller falls back to filename ordering.
+    """
+    if filetype not in _EXIF_CAPABLE_EXTS:
+        return None
+    try:
+        with Image.open(path) as img:
+            exif = img.getexif()
+            if not exif:
+                return None
+            raw = None
+            try:
+                raw = exif.get_ifd(_EXIF_SUB_IFD).get(_EXIF_DATETIME_ORIGINAL)
+            except Exception:
+                raw = None
+            if not raw:
+                raw = exif.get(_EXIF_DATETIME)
+            if not raw:
+                return None
+            # EXIF datetime format is "YYYY:MM:DD HH:MM:SS".
+            return datetime.strptime(str(raw).strip(), "%Y:%m:%d %H:%M:%S")
     except Exception:
         return None
 
@@ -195,6 +262,8 @@ def updatefileindex(only_folders: Optional[set] = None):
             base_prefix = norm_folderpath + os.sep
             base_len = len(base_prefix)
             hitcount_by_relpath = get_hit_counts_for_basefolder(db_session, foldername)
+            existing_meta = get_existing_meta_for_basefolder(db_session, foldername)
+            reused_count = 0
             scanned_files = []
             current_keys = set()
             scan_stats = {"dirs": 0, "skipped_dirs": 0, "scan_errors": 0}
@@ -255,6 +324,29 @@ def updatefileindex(only_folders: Optional[set] = None):
                 date_str = extract_date(relative_path)
                 performance_date = date.fromisoformat(date_str) if date_str else None
 
+                # Cheap change gate: stat only (no file open). If mtime matches the
+                # stored row and its fingerprint is current-version, reuse the stored
+                # fingerprint and capture time instead of re-reading the file.
+                try:
+                    stat_result = entry.stat()
+                    mtime = stat_result.st_mtime
+                except OSError:
+                    stat_result = None
+                    mtime = None
+
+                prev = existing_meta.get((relative_path, entry.name))
+                if (
+                    prev is not None
+                    and mtime is not None
+                    and prev[1] == mtime
+                    and (prev[0] or "").startswith(FP_VERSION_PREFIX)
+                ):
+                    fingerprint, _, capture_time = prev
+                    reused_count += 1
+                else:
+                    fingerprint = imageproc.build_file_fingerprint(entry_path, stat_result=stat_result)
+                    capture_time = read_capture_time(entry_path, filetype)
+
                 scanned_files.append(
                     {
                         "relative_path":    relative_path,
@@ -265,6 +357,9 @@ def updatefileindex(only_folders: Optional[set] = None):
                         "titel":            titel,
                         "name":             name,
                         "performance_date": performance_date,
+                        "capture_time":     capture_time,
+                        "fingerprint":      fingerprint,
+                        "mtime":            mtime,
                         "transcript":       transcript,
                         "hitcount":         hit_count,
                     }
@@ -299,6 +394,8 @@ def updatefileindex(only_folders: Optional[set] = None):
                 log(f"  scan errors: {scan_stats['scan_errors']}")
             if transcripts_read or transcript_errors:
                 log(f"  transcripts: {transcripts_read} read, {transcript_errors} errors")
+            log(f"  fingerprints: {reused_count} reused (mtime unchanged),"
+                f" {scanned_count - reused_count} (re)computed")
             log("updating database...")
             scan_duration = format_duration(elapsed)
 
@@ -362,6 +459,9 @@ def updatefileindex(only_folders: Optional[set] = None):
                             "titel":            stmt.excluded.titel,
                             "name":             stmt.excluded.name,
                             "performance_date": stmt.excluded.performance_date,
+                            "capture_time":     stmt.excluded.capture_time,
+                            "fingerprint":      stmt.excluded.fingerprint,
+                            "mtime":            stmt.excluded.mtime,
                             "transcript":       stmt.excluded.transcript,
                             "hitcount":         stmt.excluded.hitcount,
                         },

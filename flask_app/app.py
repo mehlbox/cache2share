@@ -885,6 +885,47 @@ def list_directory_contents(directory, subpath):
     return directories, files
 
 
+def _order_gallery_files(files):
+    """Order a directory's files for display, best-effort.
+
+    Images are ordered by EXIF capture time (read from the file index), falling
+    back to filename when no capture time is known — either the folder hasn't
+    been reindexed yet or the image carries no EXIF. Audio and other files keep
+    filename order. Images and non-images render in separate sections on the
+    client, so the order between the two groups is irrelevant; only the order
+    within each group matters. Timed images sort chronologically and untimed
+    ones follow by filename.
+    """
+    images = [f for f in files if f.get('file_type') == 'image']
+    others = [f for f in files if f.get('file_type') != 'image']
+
+    capture_times = {}
+    if images:
+        try:
+            db_session = db.SessionFactory()
+            rows = db_session.execute(
+                select(FileIndexEntry.relative_path, FileIndexEntry.capture_time)
+                .where(FileIndexEntry.relative_path.in_([f['path'] for f in images]))
+            ).all()
+            capture_times = {
+                row.relative_path: row.capture_time
+                for row in rows
+                if row.capture_time is not None
+            }
+        except Exception:
+            # Index unavailable / column missing → fall back to filename order.
+            capture_times = {}
+
+    def image_sort_key(f):
+        ct = capture_times.get(f['path'])
+        # Timed images first (chronological); untimed images after, by filename.
+        return (ct is None, ct or datetime.min, f['name'].lower())
+
+    images.sort(key=image_sort_key)
+    others.sort(key=lambda f: f['name'].lower())
+    return images + others
+
+
 def generate_breadcrumbs(subpath=None):
     breadcrumbs = [{'name': 'Home', 'path': ''}]
     if subpath:
@@ -1383,8 +1424,10 @@ def _api_browse_inner(subpath):
             if fb:
                 return fb
 
+    files = _order_gallery_files(files)
+
     breadcrumbs = generate_breadcrumbs(subpath)
-    
+
     response = {
         'breadcrumbs': breadcrumbs,
         'directories': directories,

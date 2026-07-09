@@ -21,12 +21,16 @@ class FileIndexEntry(Base):
     titel            = Column(Text, nullable=True)
     name             = Column(Text, nullable=True)
     performance_date = Column(Date, nullable=True)
+    capture_time     = Column(DateTime, nullable=True)
+    fingerprint      = Column(Text, nullable=True)   # content id (fp2:...), stable across databases
+    mtime            = Column(Float, nullable=True)  # st_mtime, cheap "has it changed?" gate for reindex
     transcript       = Column(Text, nullable=True)
     hitcount         = Column(Integer, default=0, nullable=False)
 
     __table_args__ = (
         UniqueConstraint("relative_path", "filename", name="uq_rel_path_filename"),
         Index("idx_files_hitcount", "hitcount"),
+        Index("idx_files_fingerprint", "fingerprint"),
     )
 
 
