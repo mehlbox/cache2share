@@ -34,7 +34,7 @@ The project was originally tailored to church media archives, but the code is ge
 - [flask_app/search.py](/docker/webshare/flask_app/search.py): search endpoint logic
 - [update_fileindex.py](/docker/webshare/update_fileindex.py): filesystem and transcript indexer
 - [mount_folder.sh](/docker/webshare/mount_folder.sh): optional SSH tunnel + NFS mount helper
-- [cleanup_cache_orphans.py](/docker/webshare/cleanup_cache_orphans.py): cache disk-usage maintenance
+- [generate_previews.py](/docker/webshare/generate_previews.py): pre-generates image thumbnails and display variants
 - [transcribe_all.py](/docker/webshare/transcribe_all.py): optional bulk transcription
 - [docker-compose.yml](/docker/webshare/docker-compose.yml): container runtime
 
@@ -155,18 +155,16 @@ These files are created or updated by the app:
 - PostgreSQL `file_access_log`: anonymous access log and analytics source
 - `filecache_*` directories: on-disk caches for different file types
 
-Inspect stale payload files that are no longer tracked by diskcache:
+Each `filecache_*` directory is a diskcache store using a `least-recently-used`
+eviction policy, bounded by the matching `filecache_size_limit_*` value in
+`app_config.json`. Entries that diskcache tracks are evicted automatically once a
+cache grows past its limit, so routine cache maintenance needs no command.
 
-```bash
-docker compose exec flask-app python cleanup_cache_orphans.py
-```
-
-After reviewing the dry-run output, remove stale untracked files and bring tracked
-LRU caches back under their configured limits:
-
-```bash
-docker compose exec flask-app python cleanup_cache_orphans.py --delete --cull
-```
+Payload files that diskcache has stopped tracking are not covered by that
+eviction and are not cleaned up by any script shipped with the project. If a
+`filecache_*` directory is much larger on disk than the entry count on the admin
+cache-statistics page suggests, that gap is untracked files and has to be
+reclaimed manually.
 
 ## Search and Transcript Workflow
 
@@ -175,10 +173,34 @@ The search UI depends on the PostgreSQL `files` table, which is built from the f
 Rebuild the index with:
 
 ```bash
-python3 update_fileindex.py
+docker compose exec flask-app python update_fileindex.py
 ```
 
 If transcript markdown files exist in a sibling `Transkription/` folder, the indexer includes them in full-text search.
+
+Besides filenames and transcripts, the indexer records each image's EXIF capture
+time (used to order galleries chronologically) and a content fingerprint (used as
+the media cache key). Files whose `mtime` has not changed since the last run keep
+their stored fingerprint and are not re-read.
+
+## Image Preview Workflow
+
+Thumbnails are served **only** from the image cache. A request for a thumbnail
+that is not cached returns `204 No Content` and the client shows a placeholder;
+the app never resizes an original on demand to answer a thumbnail request. This
+keeps a freshly opened folder from stalling on the media storage.
+
+Warm the cache for all configured folders with:
+
+```bash
+docker compose exec flask-app python generate_previews.py
+```
+
+The script generates the 1920px display and 480px thumbnail variants, writes them
+into `filecache_image`, and records the path-to-fingerprint rows the app needs to
+find them. It is idempotent, so it is safe to re-run after adding photos, for
+example from cron. Restrict it to single folders by name, and see
+`--concurrency`, `--dry-run`, and `-v` for tuning and inspection.
 
 ## Optional Transcription Workflow
 
@@ -237,14 +259,36 @@ After admin login, the app exposes tools for:
 - In production mode, the app runs behind threaded Gunicorn workers on port `5000`.
 - Geo-location lookup uses `GeoLite2-City.mmdb`. If the file is missing, the app attempts to download it automatically.
 
-When upgrading an existing installation to fingerprint-based media cache keys, run
-the one-time migration while the Flask service is stopped:
+## Upgrading an Existing Installation
+
+Schema changes apply themselves. On every start, `db.py` runs idempotent
+`ALTER TABLE ... ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS`
+statements, so an updated instance brings its own `files` table up to date with
+no manual migration step and no separate migration script.
+
+New columns arrive empty, though, and nothing backfills them automatically. After
+updating to a version that adds indexed columns, rebuild the index once:
 
 ```bash
-docker compose stop flask-app
-docker compose run --rm flask-app python migrate_to_fingerprint.py
-docker compose up -d flask-app
+docker compose up -d --build
+docker compose exec flask-app python update_fileindex.py
 ```
+
+Until that run finishes, the app stays healthy but degrades in two visible ways:
+galleries fall back to filename order instead of EXIF capture time, and
+thumbnails whose fingerprint is not yet known are served as placeholders. Running
+`generate_previews.py` also resolves the thumbnails, because it records the same
+path-to-fingerprint rows.
+
+Expect the first index run after such an upgrade to take noticeably longer than a
+normal one. Every file is opened once to compute its fingerprint, since none of
+the stored rows carry one yet. Subsequent runs skip files whose `mtime` is
+unchanged and are fast again.
+
+Note that the whole schema step runs inside a single transaction. The
+`ALTER TABLE` statements take an `ACCESS EXCLUSIVE` lock on the `files` table and
+hold it until the new indexes have finished building, so on a large table the
+first start after an upgrade can block queries against `files` for that period.
 
 ## Development Notes
 

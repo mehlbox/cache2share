@@ -47,15 +47,17 @@ Docker Container (python:3.11-slim)
    │             ├── flask_app/analytics.py              – Statistiken / Logging
    │             ├── flask_app/search.py                 – Suchendpunkt
    │             ├── helperfunctions.py                  – geteilt mit Offline-Skripten
-   │             ├── cache_analyzer.py                   – geteilt/CLI-fähig
+   │             ├── cache_analyzer.py                   – Cache-Statistiken (Bibliothek, read-only)
    │             ├── flask_app/fileindex_analyzer.py     – Ordner-Statistiken
    │             ├── flask_app/fileindex_browser.py      – Rohdaten-Browser (files)
    │             ├── flask_app/fileaccesslog_browser.py  – Rohdaten-Browser (Zugriffslog)
    │             └── flask_app/folder_secret_config_editor.py
    │
    ├── PostgreSQL 16 (separater Container, ./pgdata als Host-Volume)
-   │      ├── files              – Dateiindex + Transkripte
-   │      └── file_access_log    – Zugriffslog (anonym)
+   │      ├── files                   – Dateiindex, Transkripte, EXIF-Zeit, Fingerprint
+   │      ├── file_path_fingerprints  – Pfad→Fingerprint-Zuordnung (Cache-Keys)
+   │      ├── file_access_log         – Zugriffslog (anonym)
+   │      └── search_log              – Suchanfragen-Log
    │
    ├── diskcache (5 separate Caches, je nach Medientyp)
    │      filecache_audio/, filecache_image/, filecache_image_full/,
@@ -80,19 +82,18 @@ Docker Container (python:3.11-slim)
 | `flask_app/auth.py` | Secret-Link-Validierung, Token-Erzeugung/-Prüfung, Admin-Session, `require_admin`/`require_secret` Dekoratoren. Secrets (`SECRET_KEY`, `ADMIN_KEY`, `SALT`) werden ausschließlich aus Umgebungsvariablen gelesen. |
 | `flask_app/analytics.py` | Zugriffslogging (PostgreSQL), GeoIP-Auflösung, Dashboard-Datenquellen |
 | `flask_app/search.py` | Suchendpunkt mit SQLAlchemy-Query-Builder, Input-Validierung, Ordner-Filterung. Nutzt `ILIKE` für case-insensitive Suche. |
-| `db.py` | SQLAlchemy Engine + scoped Session. Richtet beim Start automatisch pg_trgm-GIN-Indexes ein. |
-| `models.py` | SQLAlchemy ORM-Modelle (`FileIndexEntry`, `FileAccessLog`) |
+| `db.py` | SQLAlchemy Engine + scoped Session. Richtet beim Start automatisch pg_trgm-GIN-Indexes ein und wendet idempotente Schema-Migrationen an (`ADD COLUMN IF NOT EXISTS`), sodass aktualisierte Instanzen ohne Migrationsskript starten. |
+| `models.py` | SQLAlchemy ORM-Modelle (`FileIndexEntry`, `FilePathFingerprint`, `FileAccessLog`, `SearchLog`) |
 | `helperfunctions.py` | Datumserkennung aus Dateinamen, Kategorie-Erkennung per Keyword-Matching, Toplist-Cache |
-| `update_fileindex.py` | Filesystem-Walker; befüllt die PostgreSQL-`files`-Tabelle (Offline-Skript) |
-| `migrate_to_postgres.py` | Einmalige Migration von SQLite → PostgreSQL |
-| `cache_analyzer.py` | Liest diskcache-Metadaten für die Admin-Statistikseite |
+| `imageproc.py` | Datei-Fingerprints (`fp2:`-Stichproben-Hash) und Cache-Key-Aufbau, Bildvarianten-Erzeugung |
+| `update_fileindex.py` | Filesystem-Walker; befüllt die PostgreSQL-`files`-Tabelle inkl. EXIF-Aufnahmezeit und Fingerprint (Offline-Skript) |
+| `generate_previews.py` | Erzeugt Thumbnail- und Anzeigevarianten vorab in `filecache_image` (Offline-Skript) |
+| `cache_analyzer.py` | Liest diskcache-Metadaten für die Admin-Statistikseite (read-only, keine CLI) |
 | `fileindex_analyzer.py` | Admin-Analyse: Ordner-Übersichten, Kategorien, Dateitypen |
 | `fileindex_browser.py` | Admin-Rohdaten-Browser für die `files`-Tabelle (paginiert, filterbar) |
 | `fileaccesslog_browser.py` | Admin-Rohdaten-Browser für `file_access_log` (paginiert, filterbar) |
 | `folder_secret_config_editor.py` | CRUD-Operationen auf `folder_secret_config.json` über die Admin-UI |
-| `apply_correction.py` | Nachträgliche Korrekturen an Transkripten |
 | `transcribe_all.py` / `transcribe_single_file.py` | Offline-Whisper-Transkription |
-| `purge_cache_folder.py` | Offline-Werkzeug zum Leeren einzelner Caches |
 
 ### Route-Übersicht (`flask_app/app.py`)
 
