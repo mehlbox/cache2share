@@ -87,7 +87,7 @@ Docker Container (python:3.11-slim)
 | `helperfunctions.py` | Datumserkennung aus Dateinamen, Kategorie-Erkennung per Keyword-Matching, Toplist-Cache |
 | `imageproc.py` | Datei-Fingerprints (`fp2:`-Stichproben-Hash) und Cache-Key-Aufbau, Bildvarianten-Erzeugung |
 | `update_fileindex.py` | Filesystem-Walker; befüllt die PostgreSQL-`files`-Tabelle inkl. EXIF-Aufnahmezeit und Fingerprint (Offline-Skript) |
-| `generate_previews.py` | Erzeugt Thumbnail- und Anzeigevarianten vorab in `filecache_image` (Offline-Skript) |
+| `offsite_worker/worker.py` | Offsite-Worker am Speicherort (langsam angebundener Storage): liefert Fingerprint/mtime/EXIF-Zeit sowie Vorschaubilder per API (`index`, `previews`) |
 | `cache_analyzer.py` | Liest diskcache-Metadaten für die Admin-Statistikseite (read-only, keine CLI) |
 | `fileindex_analyzer.py` | Admin-Analyse: Ordner-Übersichten, Kategorien, Dateitypen |
 | `fileindex_browser.py` | Admin-Rohdaten-Browser für die `files`-Tabelle (paginiert, filterbar) |

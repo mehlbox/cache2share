@@ -34,7 +34,7 @@ The project was originally tailored to church media archives, but the code is ge
 - [flask_app/search.py](/docker/webshare/flask_app/search.py): search endpoint logic
 - [update_fileindex.py](/docker/webshare/update_fileindex.py): filesystem and transcript indexer
 - [mount_folder.sh](/docker/webshare/mount_folder.sh): optional SSH tunnel + NFS mount helper
-- [generate_previews.py](/docker/webshare/generate_previews.py): pre-generates image thumbnails and display variants
+- [offsite_worker/](/docker/webshare/offsite_worker/): index + preview jobs, run at the offsite storage location
 - [transcribe_all.py](/docker/webshare/transcribe_all.py): optional bulk transcription
 - [docker-compose.yml](/docker/webshare/docker-compose.yml): container runtime
 
@@ -183,6 +183,21 @@ time (used to order galleries chronologically) and a content fingerprint (used a
 the media cache key). Files whose `mtime` has not changed since the last run keep
 their stored fingerprint and are not re-read.
 
+### `update_fileindex.py` vs. the offsite worker
+
+They are not alternatives. `update_fileindex.py` runs on the app host and **owns
+the index**: it walks the filesystem, creates and deletes rows, derives the
+path-based columns, and reads transcripts. It is required, and it is what the
+nightly cron runs.
+
+[offsite_worker/](/docker/webshare/offsite_worker/) runs at a storage site and owns nothing. Its
+`index` job only fills in the three columns that require opening a file —
+`fingerprint`, `mtime`, `capture_time` — on rows the indexer already created.
+Doing that where the bytes are local is what lets `update_fileindex.py` skip
+reading originals across the mount, turning a pass that opens every file into a
+metadata-only walk. It is an optional accelerator; without it the indexer simply
+reads the files itself, more slowly.
+
 ## Image Preview Workflow
 
 Thumbnails are served **only** from the image cache. A request for a thumbnail
@@ -190,17 +205,26 @@ that is not cached returns `204 No Content` and the client shows a placeholder;
 the app never resizes an original on demand to answer a thumbnail request. This
 keeps a freshly opened folder from stalling on the media storage.
 
-Warm the cache for all configured folders with:
+The cache is filled **on demand, by viewers**. Opening an image in the full view
+generates both the 1920px display and the 480px thumbnail variant and caches
+them, so a thumbnail appears once anyone has viewed the image. Because the cache
+is a bounded LRU, this is what keeps it holding the images people actually look
+at.
+
+Pre-generating previews is therefore the exception, not the routine. When you do
+need a folder warm ahead of time, run the preview job of the offsite worker **at
+the site where the originals live**, naming the folder explicitly:
 
 ```bash
-docker compose exec flask-app python generate_previews.py
+./run_worker_docker.sh previews --basefolder "Fotografen" \
+    --config offsite_worker/worker_config.json -v
 ```
 
-The script generates the 1920px display and 480px thumbnail variants, writes them
-into `filecache_image`, and records the path-to-fingerprint rows the app needs to
-find them. It is idempotent, so it is safe to re-run after adding photos, for
-example from cron. Restrict it to single folders by name, and see
-`--concurrency`, `--dry-run`, and `-v` for tuning and inspection.
+It refuses to run without `--basefolder`: sweeping a whole library would upload
+tens of thousands of variants and evict the viewer-warmed ones. Generating
+previews on the app host instead would read every full-size original back across
+the mount, which is precisely what the worker exists to avoid. See
+[offsite_worker/README.md](/docker/webshare/offsite_worker/README.md).
 
 ## Optional Transcription Workflow
 
@@ -276,9 +300,9 @@ docker compose exec flask-app python update_fileindex.py
 
 Until that run finishes, the app stays healthy but degrades in two visible ways:
 galleries fall back to filename order instead of EXIF capture time, and
-thumbnails whose fingerprint is not yet known are served as placeholders. Running
-`generate_previews.py` also resolves the thumbnails, because it records the same
-path-to-fingerprint rows.
+thumbnails whose fingerprint is not yet known are served as placeholders. The
+offsite worker's `index` job resolves both without waiting for the slow pass,
+because it uploads the same fingerprints from the storage site.
 
 Expect the first index run after such an upgrade to take noticeably longer than a
 normal one. Every file is opened once to compute its fingerprint, since none of
