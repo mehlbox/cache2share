@@ -4,7 +4,7 @@
 #
 # There is nothing site-specific in this script: the NFS host, mount options and
 # every share (remote export -> local mount point) are read from the same
-# preview_worker_config.json the worker uses, so a single config file describes
+# worker_config.json the worker uses, so a single config file describes
 # both where the originals live and how to reach them.
 #
 # Usage:
@@ -19,7 +19,7 @@ set -u
 
 ACTION="${1:-}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-CONFIG="${2:-${SCRIPT_DIR}/preview_worker_config.json}"
+CONFIG="${2:-${SCRIPT_DIR}/worker_config.json}"
 
 case "$ACTION" in
   up|down) ;;

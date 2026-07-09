@@ -1,0 +1,35 @@
+{
+  "server_base_url": "https://share.example.com",
+  "api_key": "OPTIONAL_set_PREVIEW_API_KEY_env_instead",
+
+  "_comment_sites": "One config per storage LOCATION. List only the shares this machine can actually reach — every request is scoped to these basefolders, and uploads only ever update rows the app already indexed. Several locations can run their own worker independently, in any order; none has to cover the whole index.",
+
+  "_comment_nfs": "NFS shares to mount (temporarily) at run time. 'host'/'options' are the defaults for every share; a share may override either. 'remote' is the path exported by the NAS, 'local' is the host mount point. Add 'basefolder' only for shares that hold indexed files the worker should process — the worker maps each index share name to its 'local' path. Shares without 'basefolder' are mounted but not scanned.",
+  "nfs": {
+    "host": "192.0.2.10",
+    "options": "ro,nolock,soft,timeo=5,retrans=3"
+  },
+  "shares": [
+    {
+      "basefolder": "ShareNameAsIndexed",
+      "remote": "/volume1/SomeExport",
+      "local": "/mnt/SomeExport"
+    },
+    {
+      "basefolder": "AnotherShare",
+      "remote": "/volume1/Another Export With Spaces",
+      "local": "/mnt/Another Export With Spaces"
+    }
+  ],
+
+  "_comment_batches": "batch_size is the preview sweep's page size; index_batch_size is how many index rows are fetched and uploaded per request. The server caps both at 1000.",
+  "batch_size": 200,
+  "index_batch_size": 500,
+
+  "max_files": null,
+  "include": null,
+  "since": null,
+  "request_timeout": 120,
+  "retries": 3,
+  "concurrency": 1
+}
