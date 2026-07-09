@@ -111,25 +111,82 @@ def _lookup_fingerprint_by_rel_path(rel_path: str, *, max_age: timedelta | None 
     return db_session.execute(stmt).scalar_one_or_none()
 
 
-def _lookup_fingerprint_in_index(rel_path: str) -> str | None:
-    """Return the content fingerprint recorded for rel_path by the file indexer.
+def _lookup_fingerprint_in_index(rel_path: str) -> tuple[str | None, float | None]:
+    """Return (fingerprint, mtime) recorded for rel_path by the file indexer.
 
     Unlike the path->fingerprint cache, the index has no freshness cutoff and
-    covers every indexed file (the indexer keeps it current via mtime gating),
-    so media requests can reuse a known fingerprint instead of reading the
-    original over NFS just to build a cache key. This is what keeps thumbnail
-    cache-misses from stalling a freshly opened folder.
+    covers every indexed file, so media requests can reuse a known fingerprint
+    instead of reading the original over NFS just to build a cache key. This is
+    what keeps thumbnail cache-misses from stalling a freshly opened folder.
+
+    The mtime comes back too, because "no freshness cutoff" means the caller has
+    to decide for itself whether the fingerprint still describes the file on
+    disk. Thumbnail requests accept it unchecked — there are too many of them to
+    verify. A single-file request compares it against the stat it has already
+    paid for; see _index_fingerprint_if_unchanged.
     """
     if not rel_path:
-        return None
+        return None, None
     db_session = db.SessionFactory()
     stmt = (
-        select(FileIndexEntry.fingerprint)
+        select(FileIndexEntry.fingerprint, FileIndexEntry.mtime)
         .where(FileIndexEntry.relative_path == rel_path)
         .where(FileIndexEntry.fingerprint.isnot(None))
         .limit(1)
     )
-    return db_session.execute(stmt).scalar_one_or_none()
+    row = db_session.execute(stmt).first()
+    return (row.fingerprint, row.mtime) if row else (None, None)
+
+
+def _index_fingerprint_if_unchanged(rel_path: str, file_stat) -> str | None:
+    """The indexed fingerprint, but only if the file has not changed since.
+
+    Mirrors the indexer's own reuse gate: a stored fingerprint describes the file
+    as it was when its mtime was recorded, so it may be trusted exactly when that
+    mtime still matches. The stat is already in hand, making this check free.
+
+    Blind to a rewrite that preserves mtime — the indexer has the same blind
+    spot, so this never trusts a fingerprint the indexer would not have reused.
+    """
+    fingerprint, indexed_mtime = _lookup_fingerprint_in_index(rel_path)
+    if not fingerprint or indexed_mtime is None:
+        return None
+    if not fingerprint.startswith(config.FINGERPRINT_VERSION + ':'):
+        return None  # produced by an older algorithm; recompute
+    if indexed_mtime != file_stat.st_mtime:
+        return None  # file changed on disk since it was indexed
+    return fingerprint
+
+
+def _refresh_index_fingerprint(rel_path: str, fingerprint: str | None) -> None:
+    """Write a freshly computed fingerprint back into the file index.
+
+    The fingerprint ONLY. `fingerprint`, `mtime` and `capture_time` are recorded
+    together by the indexer as "the values as of the last full read", and a serve
+    request cannot refresh capture_time. Writing mtime here would make the
+    indexer's reuse gate fire on its next run and permanently keep the *previous*
+    file's capture time. Leaving mtime stale keeps that gate missing, so the
+    indexer re-reads the file and restores all three consistently.
+
+    This is what lets a changed file repair its own thumbnail without an index
+    run: the display path caches image_small under the new fingerprint, and the
+    thumbnail fast path resolves that same fingerprint from here.
+    """
+    if not rel_path or not fingerprint:
+        return
+    db_session = db.SessionFactory()
+    try:
+        files_table = FileIndexEntry.__table__
+        db_session.execute(
+            sa_update(files_table)
+            .where(files_table.c.relative_path == rel_path)
+            # Skip the write (and its WAL / index churn) when nothing changed.
+            .where(files_table.c.fingerprint.is_distinct_from(fingerprint))
+            .values(fingerprint=fingerprint)
+        )
+        db_session.commit()
+    except Exception:
+        db_session.rollback()
 
 
 def _upsert_fingerprint_for_rel_path(rel_path: str, fingerprint: str | None) -> None:
@@ -2090,8 +2147,13 @@ def serve_file(subpath):
     # cached images stalls while every request reads the original over NFS just to
     # build a cache key it then misses on.
     if thumbnail and not dltoken and root in session.get('folders', {}):
+        # Deliberately unverified: a grid pulls hundreds of these at once, and
+        # checking each against the filesystem is exactly the stall this path
+        # exists to avoid. A stale thumbnail is repaired the moment someone opens
+        # the file itself — see _refresh_index_fingerprint.
+        indexed_fingerprint, _ = _lookup_fingerprint_in_index(subpath)
         thumb_fingerprint = (
-            _lookup_fingerprint_in_index(subpath)
+            indexed_fingerprint
             or _lookup_fingerprint_by_rel_path(subpath)
         )
         if thumb_fingerprint:
@@ -2228,14 +2290,15 @@ def serve_file(subpath):
         response.headers['Cache-Control'] = 'public, max-age=86400'
         return response
 
+    # One file, not a grid: there is time to be sure the fingerprint still
+    # describes what is on disk. The indexed value is reused only while the file
+    # is demonstrably unchanged; otherwise the original is re-read.
     fingerprint = _lookup_fingerprint_by_rel_path(
         subpath,
         max_age=_PATH_FINGERPRINT_MAX_AGE,
     )
     if not fingerprint:
-        # Reuse the indexer's fingerprint (no expiry, no NFS) before paying to
-        # read the original just to compute one.
-        fingerprint = _lookup_fingerprint_in_index(subpath)
+        fingerprint = _index_fingerprint_if_unchanged(subpath, file_stat)
     if not fingerprint:
         try:
             fingerprint = _nfs_call(_build_file_fingerprint, full_path, file_stat)
@@ -2249,6 +2312,9 @@ def serve_file(subpath):
                 fp_str, subpath, as_attachment, thumbnail=thumbnail, full_image=full_image
             ) or ("Service temporarily unavailable", 503)
         _upsert_fingerprint_for_rel_path(subpath, fingerprint)
+        # Correct the index too, so the unverified thumbnail path stops handing
+        # out the old cache key for a file we just proved has changed.
+        _refresh_index_fingerprint(subpath, fingerprint)
 
     # 4) Image and thumbnail handling first
     if mime.startswith('image/'):
