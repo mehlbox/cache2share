@@ -822,6 +822,18 @@ div.directory-item a, li.directory-item a, li.file-item a, li.link-item a {
   box-shadow: var(--card-shadow);
 }
 
+/* Browse footer: light-toned count summary of the current folder */
+.browse-footer {
+  margin-top: 1rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border-color);
+  color: var(--muted-text);
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-align: center;
+  opacity: 0.8;
+}
+
 /* Link Styles */
 .directory-link,
 .link-link,

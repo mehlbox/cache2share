@@ -418,6 +418,19 @@ function renderContent(data) {
     }
   }
 
+  // Footer: a muted summary of what this folder holds (folders + file types).
+  const musicCount = data.files.filter(f => f.file_type === 'music').length;
+  const otherCount = data.files.filter(f => f.file_type !== 'music' && f.file_type !== 'image').length;
+  const folderCount = data.directories.length;
+  const summaryParts = [];
+  if (folderCount) summaryParts.push(`${folderCount} Ordner`);
+  if (imageFiles.length) summaryParts.push(`${imageFiles.length} ${imageFiles.length === 1 ? 'Bild' : 'Bilder'}`);
+  if (musicCount) summaryParts.push(`${musicCount} ${musicCount === 1 ? 'Audiodatei' : 'Audiodateien'}`);
+  if (otherCount) summaryParts.push(`${otherCount} ${otherCount === 1 ? 'Datei' : 'Dateien'}`);
+  if (summaryParts.length) {
+    contentHTML += `<div class="browse-footer">${summaryParts.join(' · ')}</div>`;
+  }
+
   // Insert generated content
   if (!contentHTML && data.breadcrumbs && data.breadcrumbs.length > 0) {
     contentHTML = `<p class="text-muted text-center">Dieser Ordner ist leer.</p>`;
