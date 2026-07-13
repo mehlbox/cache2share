@@ -19,7 +19,7 @@ __pycache__
 /custom_logo
 /custom_style/
 /transcription_config.yml
-/tools/preview_worker_config.json
+/offsite_worker/worker_config.json
 
 /GeoLite2-City.mmdb
 /GeoLite2-City.mmdb.tmp
