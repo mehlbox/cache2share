@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -7,19 +8,60 @@ from sqlalchemy.orm import scoped_session, sessionmaker
 
 logger = logging.getLogger(__name__)
 
-# Startup DDL must never wait for a lock. An ALTER/CREATE INDEX needs an ACCESS
-# EXCLUSIVE lock, and while it waits, Postgres queues every subsequent reader of
-# that table behind it -- so one long-running transaction elsewhere would take the
-# whole app down, not just the migration. Fail fast and retry on the next start.
+# This DDL re-runs on every worker boot. "IF NOT EXISTS" does NOT make it free:
+# ALTER TABLE still takes an ACCESS EXCLUSIVE lock even when it changes nothing,
+# and while that lock is merely *pending* Postgres queues every subsequent reader
+# of the table behind it. So one long transaction elsewhere (an index run, a
+# pg_dump) turns a no-op migration into a full outage.
+#
+# Two defences, in order:
+#   1. _already_applied() -- skip via a catalog lookup, taking no lock at all.
+#      This is the steady state: after the first boot, nothing here locks anything.
+#   2. lock_timeout -- if we do need the lock and cannot get it promptly, give up
+#      and retry on the next start instead of blocking the app.
 DDL_LOCK_TIMEOUT = os.environ.get("DDL_LOCK_TIMEOUT", "3s")
+
+_ADD_COLUMN_RE = re.compile(
+    r"ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+(\w+)", re.I
+)
+_CREATE_INDEX_RE = re.compile(r"CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)", re.I)
+
+
+def _already_applied(conn, stmt: str) -> bool:
+    """True if stmt is a no-op, decided from the catalog without locking the table.
+
+    Only recognises the two forms that take heavy locks. Anything else returns
+    False and is executed normally (guarded by lock_timeout).
+    """
+    match = _ADD_COLUMN_RE.search(stmt)
+    if match:
+        table, column = match.group(1), match.group(2)
+        return conn.execute(
+            text(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema = current_schema() "
+                "AND table_name = :t AND column_name = :c"
+            ),
+            {"t": table, "c": column},
+        ).first() is not None
+
+    match = _CREATE_INDEX_RE.search(stmt)
+    if match:
+        return conn.execute(
+            text("SELECT to_regclass(:n) IS NOT NULL"), {"n": match.group(1)}
+        ).scalar()
+
+    return False
 
 
 def _run_ddl(engine, ddl) -> None:
-    """Apply idempotent DDL, skipping (not blocking on) anything we cannot lock."""
+    """Apply idempotent DDL: skip what is already applied, never block on a lock."""
     with engine.connect() as conn:
         conn.execute(text(f"SET lock_timeout = '{DDL_LOCK_TIMEOUT}'"))
         for stmt in ddl:
             try:
+                if _already_applied(conn, stmt):
+                    continue
                 conn.execute(text(stmt))
                 # Commit per statement so one skipped item cannot roll back the rest.
                 conn.commit()
