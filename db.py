@@ -1,7 +1,31 @@
+import logging
 import os
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import scoped_session, sessionmaker
+
+logger = logging.getLogger(__name__)
+
+# Startup DDL must never wait for a lock. An ALTER/CREATE INDEX needs an ACCESS
+# EXCLUSIVE lock, and while it waits, Postgres queues every subsequent reader of
+# that table behind it -- so one long-running transaction elsewhere would take the
+# whole app down, not just the migration. Fail fast and retry on the next start.
+DDL_LOCK_TIMEOUT = os.environ.get("DDL_LOCK_TIMEOUT", "3s")
+
+
+def _run_ddl(engine, ddl) -> None:
+    """Apply idempotent DDL, skipping (not blocking on) anything we cannot lock."""
+    with engine.connect() as conn:
+        conn.execute(text(f"SET lock_timeout = '{DDL_LOCK_TIMEOUT}'"))
+        for stmt in ddl:
+            try:
+                conn.execute(text(stmt))
+                # Commit per statement so one skipped item cannot roll back the rest.
+                conn.commit()
+            except SQLAlchemyError as exc:
+                conn.rollback()
+                logger.warning("Skipping DDL (will retry on next start): %s -- %s", stmt, exc)
 
 
 def _build_engine():
@@ -41,10 +65,7 @@ def _setup_search_indexes(engine) -> None:
         "CREATE INDEX IF NOT EXISTS idx_files_performance_date  ON files (performance_date)",
         "CREATE INDEX IF NOT EXISTS idx_files_filetype          ON files (filetype)",
     ]
-    with engine.connect() as conn:
-        for stmt in ddl:
-            conn.execute(text(stmt))
-        conn.commit()
+    _run_ddl(engine, ddl)
 
 
 def _setup_search_log_schema(engine) -> None:
@@ -53,10 +74,7 @@ def _setup_search_log_schema(engine) -> None:
         "ALTER TABLE search_log ADD COLUMN IF NOT EXISTS device_id TEXT",
         "ALTER TABLE search_log ADD COLUMN IF NOT EXISTS daterange TEXT",
     ]
-    with engine.connect() as conn:
-        for stmt in ddl:
-            conn.execute(text(stmt))
-        conn.commit()
+    _run_ddl(engine, ddl)
 
 
 def _setup_file_index_schema(engine) -> None:
@@ -68,10 +86,7 @@ def _setup_file_index_schema(engine) -> None:
         "CREATE INDEX IF NOT EXISTS idx_files_hitcount ON files (hitcount)",
         "CREATE INDEX IF NOT EXISTS idx_files_fingerprint ON files (fingerprint)",
     ]
-    with engine.connect() as conn:
-        for stmt in ddl:
-            conn.execute(text(stmt))
-        conn.commit()
+    _run_ddl(engine, ddl)
 
 
 def _setup_file_path_fingerprint_schema(engine) -> None:
@@ -84,10 +99,7 @@ def _setup_file_path_fingerprint_schema(engine) -> None:
         "ALTER TABLE file_path_fingerprints ALTER COLUMN updated_at SET NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_file_path_fingerprints_fingerprint ON file_path_fingerprints (fingerprint)",
     ]
-    with engine.connect() as conn:
-        for stmt in ddl:
-            conn.execute(text(stmt))
-        conn.commit()
+    _run_ddl(engine, ddl)
 
 
 def _setup_file_access_log_schema(engine) -> None:
@@ -98,10 +110,7 @@ def _setup_file_access_log_schema(engine) -> None:
         "ALTER TABLE file_access_log ADD COLUMN IF NOT EXISTS ip_version SMALLINT",
         "CREATE INDEX IF NOT EXISTS idx_file_access_log_fingerprint ON file_access_log (fingerprint)",
     ]
-    with engine.connect() as conn:
-        for stmt in ddl:
-            conn.execute(text(stmt))
-        conn.commit()
+    _run_ddl(engine, ddl)
 
 
 engine = _build_engine()

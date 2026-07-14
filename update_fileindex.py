@@ -224,6 +224,13 @@ def updatefileindex(only_folders: Optional[set] = None):
             base_len = len(base_prefix)
             hitcount_by_relpath = get_hit_counts_for_basefolder(db_session, foldername)
             existing_meta = get_existing_meta_for_basefolder(db_session, foldername)
+            # Both reads above return plain dicts, so end their transaction here rather
+            # than carrying it through the filesystem walk below. That walk does no DB
+            # work and can run for hours over NFS; holding the transaction open parks
+            # this connection "idle in transaction", and any concurrent DDL then blocks
+            # behind it -- a *pending* ACCESS EXCLUSIVE lock queues every other reader
+            # behind it too, which stalls the whole app.
+            db_session.commit()
             reused_count = 0
             scanned_files = []
             current_keys = set()
